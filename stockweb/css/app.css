@@ -2615,10 +2615,14 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
   font-variant-numeric: tabular-nums; }
 .ovc-raxp { font-size: 12.5px; font-weight: 700; color: var(--accent2);
   min-width: 44px; text-align: right; }
-/* 掛買這一欄必然是 10% 到 90%，是左邊縱軸的重述，所以壓暗一階：
-   它的用途是讓每一列讀得完整，主角是隔壁那一欄。 */
+/* 掛買這一欄必然是 10% 到 90%，是左邊縱軸的重述，所以底色壓暗一階：
+   它的用途是讓每一列讀得完整，主角是隔壁那一欄。
+   打亮的是 50% 以下那半段，與掛賣相反。掛賣打亮高機率（賣得掉的那幾個價），
+   掛買打亮低機率：九成能買到的價等於貼著市價，沒有什麼要決定的；
+   要等回檔才掛得到的那幾個價才是需要權衡的那一段。 */
 .ovc-raxb { font-size: 12px; font-weight: 600; color: var(--text3);
   min-width: 34px; text-align: right; }
+.ovc-raxb.on { color: var(--text); }
 .ovc-raxs { font-size: 12.5px; font-weight: 700; color: var(--text2);
   min-width: 34px; text-align: right; }
 /* 過半才打亮，與夜推債券、左邊清單同一條 50% 的線 */

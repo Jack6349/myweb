@@ -379,7 +379,8 @@ function _ovcPanel(r) {
     var up = fUp ? fUp(q.px) : null;
     h += '<div class="ovc-rax" style="bottom:' + L + '%">'
       + raxCell('ovc-raxp', _ovPx(q.px), '這個價是金線走到 ' + L + '% 的那一點。')
-      + raxCell('ovc-raxb', L + '%', '掛 ' + _ovPx(q.px) + ' 買進，當日最低跌到它的機率約 ' + L + '%。')
+      + raxCell('ovc-raxb' + (L <= OVC_FILL_HI ? ' on' : ''), L + '%',
+          '掛 ' + _ovPx(q.px) + ' 買進，當日最低跌到它的機率約 ' + L + '%。')
       + (fUp ? raxCell('ovc-raxs' + (up != null && up > OVC_FILL_HI ? ' on' : ''),
           up == null ? '—' : Math.round(up) + '%',
           up == null ? '' : '掛 ' + _ovPx(q.px) + ' 賣出，當日最高漲到它的機率約 '
