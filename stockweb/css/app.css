@@ -2862,6 +2862,16 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
   min-width: 26px; text-align: right; }
 .ovb-sg b.ovb-sna { color: var(--text3); font-weight: 400; }
 
+/* 除息橫幅：整條階梯移了位，不講的話等於偷偷換掉看慣的數字。
+   用金色邊框不用紅綠：這一頁的紅綠是買賣方向，借走會讓色彩語彙鬆掉。 */
+.ovb-exbar { margin: 6px 0 2px; padding: 6px 10px; border-radius: 6px;
+  background: rgba(240,204,122,.07); border: 1px solid rgba(240,204,122,.38);
+  color: var(--text2); font-size: 12px; line-height: 1.7; }
+.ovb-exbar b { color: var(--accent2); }
+.ovb-exw { display: block; color: var(--text3); }
+/* 框頭的「還原不完整」：比一般的鍵名重一階，但不搶走平盤價的位置 */
+.ovb-h2w { margin-left: 8px; padding: 0 5px; border-radius: 4px; font-size: 11px;
+  border: 1px solid var(--accent2); color: var(--accent2); }
 .ovb-head2 { position: absolute; top: -14px; right: 14px; background: var(--bg2);
   padding: 0 10px; white-space: nowrap; line-height: 26px; font-size: 17px; color: var(--text2); }
 .ovb-head2 .ovb-h2k { color: var(--th); font-weight: 600; font-size: 13px; margin: 0 6px 0 0; }

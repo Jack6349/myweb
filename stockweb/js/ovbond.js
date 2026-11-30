@@ -195,6 +195,21 @@ function _ovbLabPos(hp, dir) {
 //   否則收盤後快照就是今天的收盤，拿今天比今天，漲跌必定是 0。
 //
 // 成交率的統計與這兩個都無關：每一天各自跟自己的前一日收盤比。
+// 下一個交易日。先排週六日（補班的星期六股市不開），再用辦公日曆排國定假日。
+// 日曆沒涵蓋到的年份只排週末，與分時圖那邊同一套判斷。
+function _ovbNextTradeDay(iso) {
+  if (!iso) return '';
+  var d = new Date(iso + 'T00:00:00Z');
+  for (var i = 0; i < 20; i++) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    var cur = d.toISOString().slice(0, 10), g = d.getUTCDay();
+    if (g === 0 || g === 6) continue;
+    if ((typeof _divIsOff === 'function' ? _divIsOff(cur) : null) === true) continue;
+    return cur;
+  }
+  return '';
+}
+
 function _ovbRef(code, fallback) {
   var lv = (typeof _ovLiveOf === 'function') ? _ovLiveOf(code) : null;
   var bars = (typeof _bsBars !== 'undefined' && _bsBars) ? (_bsBars[code] || []) : [];
@@ -211,8 +226,19 @@ function _ovbRef(code, fallback) {
   // 沒有辦公日曆或資料不夠新時退回舊規則，至少不會比以前差
   if (!anchor && lv && lv.d) anchor = before(lv.d);
   var pb = (lv && lv.d) ? before(lv.d) : null;
+  // 階梯要錨在「下一盤的平盤價」，不是「上一盤的收盤價」。
+  // 平常兩者相同，除息日不同：平盤是除息參考價，前收扣掉息值再捨去到升降單位。
+  // 換的時機跟著上面那個 anchor 走 —— 收盤後 anchor 換成今天的收盤，
+  // 下一盤就是明天，那一刻就要先判斷明天除不除息，而不是等明天開盤才換。
+  // 這是使用者會坐下來決定明天掛什麼價的時間點。
+  var raw = anchor ? anchor.c : fallback;
+  var nx = anchor ? _ovbNextTradeDay(anchor.d) : '';
+  var exA = (nx && typeof _bsExAmt === 'function') ? _bsExAmt(code, nx) : 0;
   return {
-    px: anchor ? anchor.c : fallback,
+    px: (exA > 0 && typeof _bsExRef === 'function') ? _bsExRef(raw, exA) : raw,
+    raw: raw,
+    exAmt: exA,
+    exDay: (exA > 0) ? nx : '',
     d: anchor ? anchor.d : '',
     live: lv || null,
     pxBase: pb ? pb.c : null,
@@ -324,18 +350,35 @@ function _ovbCard(code) {
   head += '<div class="ovb-head2">'
     + '<span class="ovb-h2r">'
     + '<span class="ovb-h2k" title="' + (ref.d ? ref.d + ' 的收盤。' : '')
-    + '這是下一盤開始前最後一個收完的收盤，掛價階梯從它往上下數。'
-    + '盤中是昨天的收盤，收盤之後換成今天的。">前收</span><b'
+    + '這是下一盤的平盤價，掛價階梯從它往上下數。'
+    + '平常就是上一盤的收盤，盤中是昨天的、收盤之後換成今天的。'
+    + '下一盤除息的話換成除息參考價。">'
+    + (ref.exAmt > 0 ? '平盤' : '前收') + '</span><b'
     + (ref.d ? ' title="' + ref.d + '"' : '') + '>' + _bsPx(last) + '</b>'
     + _ovbPxTag(code, ref)
     + '</span>'
     + '<span class="ovb-h2r">'
     + '<span class="ovb-h2k">升降單位</span><b>' + tick.toFixed(2) + '</b>'
     + '<span class="ovb-h2k">樣本</span><b>' + base.n + ' 日</b>'
+    + (base.exN ? '<span class="ovb-h2k" title="樣本裡有 ' + base.exN
+        + ' 天是除息日，那幾天的平盤已經換成除息參考價再算成交率。'
+        + '不還原的話那幾天會被讀成大跌，買進成交率灌水。">除息已還原 '
+        + base.exN + ' 日</span>' : '')
+    + (base.exGap ? '<span class="ovb-h2w" title="配息紀錄的起點晚於樣本起點，'
+        + '前面那一段還原不了。那一段如果有除息日，成交率仍然偏高。">還原不完整</span>' : '')
     + '</span>'
     + '</div>';
 
-  // ── 柱子。由便宜到貴，正中央是前收 ──
+  if (ref.exAmt > 0) {
+    head += '<div class="ovb-exbar">下一盤 <b>' + ref.exDay.slice(5).replace('-', '/')
+      + '</b> 除息，每股 <b>' + ref.exAmt.toFixed(3) + '</b>。'
+      + '整條階梯錨在<b>除息參考價 ' + _bsPx(ref.px) + '</b>（前收 ' + _bsPx(ref.raw)
+      + ' 扣掉息值，捨去到升降單位），不是前收。'
+      + '<span class="ovb-exw">貼息與否這張表不回答：它只算碰不碰得到價，不算划不划算。</span>'
+      + '</div>';
+  }
+
+  // ── 柱子。由便宜到貴，正中央是下一盤的平盤 ──
   var cells = [];
   for (var k = OVB_N; k >= 1; k--) cells.push({ side: 'buy', k: k });
   cells.push({ side: 'mid', k: 0 });
@@ -529,7 +572,9 @@ function _ovbCard(code) {
     axis += '<div class="ovb-col' + (c.side === 'mid' ? ' ovb-mid' : '') + '">'
       + '<div class="ovb-px' + (_ovbTop(main, rate, c) > OVB_HI ? ' ovb-pxhi' : '') + '">'
       + _bsPx(pxOf(c)) + '</div>'
-      + '<div class="ovb-off">' + (c.k === 0 ? '前收' : (c.side === 'buy' ? '−' : '＋') + c.k + ' 檔') + '</div>'
+      + '<div class="ovb-off">'
+      + (c.k === 0 ? (ref.exAmt > 0 ? '參考價' : '前收')
+        : (c.side === 'buy' ? '−' : '＋') + c.k + ' 檔') + '</div>'
       + '</div>';
   });
   axis += '</div>';
@@ -652,6 +697,30 @@ function ovcBondHtml() {
     + '它同樣可能是因為今天一路下跌。也不保證成交順序：掛在同一價位的委託'
     + '照時間排隊，日內最低只碰到一次的那種日子不一定輪得到你。'
     + '要判斷划不划算得看別的東西，這一頁不回答。</dd>'
+
+    + '<dt>除息日</dt><dd>'
+    + '<b>定義</b>：階梯錨在「下一盤的平盤價」。平常那就是上一盤的收盤，除息日換成'
+    + '除息參考價＝前收扣掉每股息值，無條件捨去到升降單位。'
+    + '歷史統計也一樣：樣本裡每一個除息日，都是拿參考價當那一天的平盤，不是拿前收。<br>'
+    + '<b>取位規則從哪來</b>：證交所的除權除息計算結果表，2026-06 到 2026-12 抓了 12 筆對照'
+    + '（00984D、00918、00922、00923、00999A），其中 7 筆的計算結果剛好落在半檔、'
+    + '能分辨捨去與四捨五入，12 筆全部往下。例：00984D 2026-12-01，'
+    + '9.66 − 0.085 = 9.575，證交所給的參考價是 9.57。<br>'
+    + '<b>不還原會怎樣</b>：00984D 每股配 0.085、升降單位 0.01，等於 8.5 檔，'
+    + '而階梯只有上下各 5 檔 —— 整條會落在平盤之上，每一格的成交率都讀反。'
+    + '歷史統計的偏差小得多但方向固定：2026-11-30 實測全期 87 日、其中 4 日除息，'
+    + '買進成交率 −4 與 −5 檔各高估 3.4 個百分點（29.9% → 26.4%、20.7% → 17.2%），'
+    + '賣出成交率平盤與 −1 檔各低估 3.4 個百分點（81.6% → 85.1%、59.8% → 63.2%）。<br>'
+    + '<b>機制</b>：除息當天開盤本來就該比前收低一個息值，那是配息發出去、'
+    + '不是價格走弱。用前收當基準的話，這段必然發生的落差會被算成「日內最低跌到了掛價」，'
+    + '於是買進成交率灌水、賣出成交率縮水。<br>'
+    + '<b>換的時機</b>：跟著框頭那個平盤價走。上一盤收完的那一刻，下一盤就是明天，'
+    + '那時候就要先判斷明天除不除息，不是等明天開盤才換。'
+    + '你會坐下來決定明天掛什麼價的時間點，正好在那之後。<br>'
+    + '<b>不能告訴你什麼</b>：還原的是除息<b>當天</b>的平盤，不處理前後幾天的貼息走勢，'
+    + '那幾天本來就偏弱，仍然混在樣本裡。也不回答貼不貼得回來 —— '
+    + '這張表只算碰不碰得到價，不算划不划算。'
+    + '另外，配息紀錄的起點如果晚於樣本起點，前面那一段還原不了，框頭會標「還原不完整」。</dd>'
 
     + '<dt>過半的那一段</dt><dd>成交率過半（超過 50%）的掛價，價格數字是亮白的，'
     + '其餘的壓暗，而且掛價上面會多一條細 Bar 把連續過半的那一段橫起來。'
