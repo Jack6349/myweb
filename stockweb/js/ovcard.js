@@ -117,6 +117,17 @@ function _ovcCdf(zq, base, mid, sd) {
   };
 }
 
+// 掛賣成交機率：限價委賣掛在 px，當日最高漲到它的機率。
+// 與掛買同一套分布，方向相反 —— 掛買問「最低有沒有跌到」讀累積分布本身，
+// 掛賣問「最高有沒有漲到」讀 100 減掉它。
+function _ovcCdfUp(zq, base, mid, sd) {
+  if (!zq || !(base > 0) || mid == null || !(sd > 0)) return null;
+  return function (px) {
+    var v = ovCdf(zq, ((px / base - 1) * 100 - mid) / sd);
+    return (v == null) ? null : 100 - v;
+  };
+}
+
 function _ovcPctTxt(v, dec) {
   if (v == null) return '—';
   return (v > 0 ? '+' : (v < 0 ? '−' : '')) + Math.abs(v).toFixed(dec == null ? 2 : dec) + '%';
@@ -332,55 +343,49 @@ function _ovcPanel(r) {
       + '" style="bottom:' + g + '%"></div>'
       + '<div class="ovc-yl" style="bottom:' + g + '%">' + g + '%</div>';
   }
-  // 右側跟著走同一組格線，不然「左邊機率、右邊價，同一條線」的對照會斷掉。
-  // 十分位的價格階梯：要掛幾成機率就抄那一行。
+  // ── 右側三欄表：價／掛買／掛賣 ──
+  //
+  // 跟著走同一組格線，不然「左邊機率、右邊價，同一條線」的對照會斷掉。
+  // 價格階梯取金線的十分位：那一欄的掛買機率必然就是 10% 到 90%，
+  // 看起來像在重複左邊的縱軸，但少了它每一列都要把視線拉回縱軸才讀得完，
+  // 而真正的新資訊（掛賣那一欄）就在隔壁，兩欄並排才比得出來。
+  //
+  // 掛賣那一欄是同一個價反過來問：最高漲到它的機率。
+  // 兩欄相加不會是 100%：一天之內最低跌到 A 跟最高漲到 A 可以同時發生，
+  // 也可以都不發生，不是互補事件。
+  var fUp = _ovcCdfUp(r.zh, r.base, r.hMidPct, r.sdh);
+  var raxCell = function (cls, txt, tip) {
+    return '<b class="' + cls + '"' + (tip ? ' title="' + tip + '"' : '') + '>' + txt + '</b>';
+  };
+  h += '<div class="ovc-raxh">'
+    + '<i class="ovc-raxp"></i>'
+    + '<i class="ovc-raxb" title="限價委買掛在左邊那個價，當日最低跌到它的機率。'
+      + '與圖上那條金線同一份回測，這一欄是它在十分位上的讀數。">掛買</i>'
+    + (fUp ? '<i class="ovc-raxs" title="限價委賣掛在左邊那個價，當日最高漲到它的機率。'
+      + '與掛買同一段樣本、同一套分布，只是問的方向相反。'
+      + '兩欄相加不會是 100%：最低跌到那個價與最高漲到那個價可以同時發生，不是互補事件。'
+      + '">掛賣</i>' : '')
+    + '</div>';
   [10, 20, 30, 40, 50, 60, 70, 80, 90].forEach(function (L) {
     var q = raxOf(L);
     if (!q) return;
-    h += q.na
-      ? '<div class="ovc-rax ovc-rax-na" style="bottom:' + L + '%" title="'
-        + L + '% 的價' + q.na + '，掛不進去，所以這裡不寫數字。">—</div>'
-      : '<div class="ovc-rax" style="bottom:' + L + '%" title="掛在 ' + _ovPx(q.px)
-        + ' 買進，當日最低觸及它的機率約 ' + L + '%。">' + _ovPx(q.px) + '</div>';
+    if (q.na) {
+      h += '<div class="ovc-rax ovc-rax-na" style="bottom:' + L + '%" title="'
+        + L + '% 的價' + q.na + '，掛不進去，所以這裡不寫數字。">'
+        + raxCell('ovc-raxp', '—') + raxCell('ovc-raxb', '—')
+        + (fUp ? raxCell('ovc-raxs', '—') : '') + '</div>';
+      return;
+    }
+    var up = fUp ? fUp(q.px) : null;
+    h += '<div class="ovc-rax" style="bottom:' + L + '%">'
+      + raxCell('ovc-raxp', _ovPx(q.px), '這個價是金線走到 ' + L + '% 的那一點。')
+      + raxCell('ovc-raxb', L + '%', '掛 ' + _ovPx(q.px) + ' 買進，當日最低跌到它的機率約 ' + L + '%。')
+      + (fUp ? raxCell('ovc-raxs' + (up != null && up > OVC_FILL_HI ? ' on' : ''),
+          up == null ? '—' : Math.round(up) + '%',
+          up == null ? '' : '掛 ' + _ovPx(q.px) + ' 賣出，當日最高漲到它的機率約 '
+            + Math.round(up) + '%。') : '')
+      + '</div>';
   });
-
-  // ── 右側：買賣兩行的成交機率 ──
-  //
-  // 這兩個數字左邊的清單每一列都有，但選定一檔之後清單那一列就捲在旁邊，
-  // 看圖的時候要把視線移回去再移回來。圖的右邊本來就留了放價格刻度的空白，
-  // 把這兩行接在刻度外側，一次看得到「掛這個價、成交機率多少」。
-  //
-  // 金色＝掛買，與圖上那條金線同一件事（線是整條價格軸的機率，這一行是
-  // 掛買參考價那一點的讀數）。掛賣用中性白：它沒有畫在圖上，顏色不同才不會
-  // 讓人去圖上找一條根本不存在的賣出曲線。紅綠不碰，這一頁的紅綠是漲跌。
-  var pb = function (v) { return v > 0 ? _ovPx(v) : '—'; };
-  var pf = function (v) { return v == null ? '—' : Math.round(v) + '%'; };
-  h += '<div class="ovc-sidep">'
-    + '<div class="ovc-sp ovc-sp-b" title="掛買參考 ' + pb(r.lPx)
-      + '：限價委買掛在這個價，當日最低觸及它的機率約 ' + pf(r.lFill) + '。'
-      + '與圖上那條金線同一份回測，金線是整條價格軸，這一行是掛買參考價那一點。">'
-    + '<span class="ovc-spk">掛買</span>'
-    + '<b class="ovc-spv">' + pb(r.lPx) + '</b>'
-    + '<b class="ovc-spf' + ((r.lFill != null && r.lFill > OVC_FILL_HI) ? ' on' : '') + '">'
-      + pf(r.lFill) + '</b>'
-    + '</div>'
-    + '<div class="ovc-sp ovc-sp-s" title="掛賣參考 ' + pb(r.hPx)
-      + '：限價委賣掛在這個價，當日最高觸及它的機率約 ' + pf(r.hFill) + '。'
-      + '與掛買同一份回測、同一段樣本，只是問的方向相反。'
-      + '它沒有畫在圖上：掛賣還沒有自己的區間倍率，畫出來的曲線會是拿收盤那組'
-      + '倍率量出來的，等於答非所問。'
-      + (r.cal ? '&#10;盤中掛買會依開盤後的偏離再校準一次，掛賣還沒有那一層，'
-          + '所以現在這兩個價的精細度不一樣。' : '') + '">'
-    + '<span class="ovc-spk">掛賣</span>'
-    + '<b class="ovc-spv">' + pb(r.hPx) + '</b>'
-    + '<b class="ovc-spf' + ((r.hFill != null && r.hFill > OVC_FILL_HI) ? ' on' : '') + '">'
-      + pf(r.hFill) + '</b>'
-    + '</div>'
-    // 標籤另起一行靠右：接在掛賣那一行後面會凸出面板右緣 25px（實測），
-    // 而且只有盤中才出現，不佔開盤前的版面。
-    + (r.cal ? '<span class="ovc-spn" title="掛買參考在盤中會依開盤後的偏離再修正一次，'
-        + '掛賣參考還沒有那一層，所以現在這兩個價的精細度不一樣。">掛賣未校準</span>' : '')
-    + '</div>';
 
   // ── 漲跌停：曲線只畫到這裡 ──
   //

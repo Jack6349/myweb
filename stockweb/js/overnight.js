@@ -904,6 +904,9 @@ function ovEstimate(code) {
   // 要同時滿足：快照是「推估這一盤」當天的、有開盤價、現在落在 09:00～13:35、開盤模型存在。
   // 任一項不成立就維持開盤前那條，不做半套。
   var sdo = _ovSdF(fo), sdc = _ovSdF(fc), sdl = _ovSdF(fl);
+  // 日內最高的寬度。原本只算最低與收盤，因為掛賣只需要一個點（hFill）。
+  // 右側那張表要問「每一個價掛賣成交的機率」，那是整條分布，不是一個點。
+  var sdh = _ovSdF(fh);
   var po = ev(fo), pl = ev(fl), ph = ev(fh);
   var cal = null;
   (function () {
@@ -1000,6 +1003,11 @@ function ovEstimate(code) {
     // 機率曲線要的三樣：分布、中心、寬度。中心用校準後的那一個，
     // 與畫出來的區間同一個基準，否則曲線會跟區間邊界錯開。
     zl: fl ? fl.zq : null, zc: fc.zq,
+    // 日內最高的分布。與最低、收盤同一套（殘差標準化後的分位點 ＋ 寬度），
+    // 只是問的方向相反：掛賣成交＝最高漲到掛價，所以讀的是 100 − 累積分布。
+    // 這一條只用來算機率，不用來畫區間：區間倍率還沒為「最高」測過自己的一組
+    // （見上面 hPx 那一段），機率不吃倍率，區間才吃。
+    zh: fh ? fh.zq : null, sdh: sdh, hMidPct: hMid,
     sdl: sdl, sdc: sdc, lMidPct: lMid, cMidPct: cMid,
     sd: sdc, sdFull: fc.sd, cover: fc.cover, coverN: fc.coverN, r2: fc.r2, gate: _ovGate(gs),
     fgnW: fgn, ixOn: ixOn, ixF: addF, ixNow: ixNow,
