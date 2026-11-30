@@ -364,8 +364,15 @@ function invValRow(p) {
 }
 
 // ── 最近／下次除息日 ──
-// 規則：本月有除息 → 顯示本月那次（已過含當天＝灰、尚未到＝亮橘）；
-//       本月沒有 → 顯示下月起到年底最近一次（含股利估算的預估除息日）＝白字；年底前都沒有 → —。
+// 規則（滾動窗口，不看月份也不看年度）：
+//   剛除完 3 個交易日內 → 顯示那一次＝灰（除息當天買進領不到，這件事要留在畫面上）；
+//   否則顯示今天之後最近一次 → 距今 30 日內＝亮橘，更遠＝白字；都沒有 → —。
+//   距除息 3 個交易日內再加閃爍 ★（見 _invExCell）。
+// 為什麼不用「本月」：亮橘是這一欄唯一會讓人停下來的顏色，綁在月份的話，
+// 月底除息的標的在最後買進日當天仍然是白字，隔天變橘已經買不到。
+// 2026-11-30 實測 00984D：12/01 除息，當天最後買進，欄位是白的。
+// 為什麼不用「年底」：原本挑下一次只找到當年 12/31，一進 12 月，下一次落在
+// 隔年的標的整欄變「—」，tooltip 還寫「年底前無除息」，季配的幾檔整個月失明。
 // 資料：已公告紀錄取自 _divRecMap（含 TPEx 預告與手動補登）；預估取自股利估算 _divEstResult 的月度結果
 //      （預估月若無除息日，以發放日往前推 28 天回推，與 _divDerivePay 同一組規則）。
 // 配息政策標註（名稱後面的括號）
@@ -412,11 +419,30 @@ function _invFreqTag(code) {
   return '<span class="inv-freq" title="近兩年實際除息月份">(' + list.join(',') + '月)</span>';
 }
 
+// a（不含）到 b（含）之間有幾個交易日。先排週六日，再用辦公日曆排國定假日。
+// 不能只用辦公日曆：補班的星期六是上班日，股市不開。日曆沒涵蓋到的年份只排週末，
+// 與 _chartPrevTradeDay 同一套判斷。颱風假不在日曆裡，碰上會少算一天。
+function _invTdBetween(a, b) {
+  if (!a || !b || a >= b) return 0;
+  var d = new Date(a + 'T00:00:00Z'), n = 0;
+  for (var i = 0; i < 90; i++) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    var cur = d.toISOString().slice(0, 10), g = d.getUTCDay();
+    if (g !== 0 && g !== 6 && (typeof _divIsOff === 'function' ? _divIsOff(cur) : null) !== true) n++;
+    if (cur >= b) return n;
+  }
+  return 99;
+}
+
+var INV_EX_PAST_TD = 3;      // 剛除完還顯示幾個交易日（與 ★ 的窗口對稱）
+var INV_EX_SOON_D = 30;      // 幾個日曆日內轉亮橘
+var INV_EX_STAR_TD = 3;      // 距除息幾個交易日內閃 ★
+
 function _invExInfo(code) {
   code = String(code);
   var map = (typeof _divRecMap !== 'undefined' && _divRecMap) || {};
   var loaded = !!Object.keys(map).length;
-  var today = _divTwDate().iso, ym = today.slice(0, 7), yearEnd = today.slice(0, 4) + '-12-31';
+  var today = _divTwDate().iso;
 
   // 候選：已公告紀錄 ＋ 股利估算的預估除息（同一天以已公告者為準）
   var cand = {};
@@ -433,29 +459,41 @@ function _invExInfo(code) {
   var list = Object.keys(cand).sort().map(function (k) { return cand[k]; });
   if (!list.length) return { iso: null, loaded: loaded };
 
-  var inMonth = list.filter(function (x) { return x.iso.slice(0, 7) === ym; })[0];
-  if (inMonth) return Object.assign({ cls: inMonth.iso <= today ? 'inv-ex-past' : 'inv-ex-soon',
-    past: inMonth.iso <= today, loaded: true }, inMonth);
-  var nxt = list.filter(function (x) { return x.iso > today && x.iso <= yearEnd; })[0];
-  if (nxt) return Object.assign({ cls: 'inv-ex-next', past: false, loaded: true }, nxt);
+  // 剛除完的先留著：除息當天就跳成下一次的話，「今天買領不到這次」反而沒人提醒。
+  var past = null;
+  for (var i = list.length - 1; i >= 0; i--) if (list[i].iso <= today) { past = list[i]; break; }
+  if (past && _invTdBetween(past.iso, today) <= INV_EX_PAST_TD)
+    return Object.assign({ cls: 'inv-ex-past', past: true, loaded: true }, past);
+
+  var nxt = list.filter(function (x) { return x.iso > today; })[0];
+  if (nxt) {
+    var dCal = Math.round((Date.parse(nxt.iso) - Date.parse(today)) / 86400000);
+    return Object.assign({ cls: dCal <= INV_EX_SOON_D ? 'inv-ex-soon' : 'inv-ex-next',
+      past: false, dCal: dCal, loaded: true }, nxt);
+  }
   return { iso: null, loaded: true, none: true };
 }
 function _invExCell(code) {
   var e = _invExInfo(code);
   if (!e.iso) {
     _invEnsureDiv();   // 股利估算尚未載入 → 背景載一次（配息資料每日快取，之後切頁不再抓）
-    return '<td class="num inv-ex inv-ex-none"' + (e.none ? ' title="年底前無除息（含預估）"' : '') + '>' +
+    return '<td class="num inv-ex inv-ex-none"' +
+      (e.none ? ' title="查無未來除息日（含股利估算的預估）"' : '') + '>' +
       (e.loaded ? '—' : '<i class="spin"></i>') + '</td>';
   }
+  // ★ 的窗口用交易日，不用日曆天。截止點是除息日前一個交易日，之後買進領不到這一次。
+  // 用日曆天會錯在週末與連假：除息日落在週一時，最後買進日是週五、距除息 3 個日曆天，
+  // 舊規則（≤ 2 天）當天不亮，週六週日倒是亮了，而那兩天沒有市場。
+  var td = e.past ? 0 : _invTdBetween(_divTwDate().iso, e.iso);
+  var star = !e.past && td > 0 && td <= INV_EX_STAR_TD;
   var tip = e.iso + (e.est ? '（預估）' : '') +
     (e.amount > 0 ? '　每股 ' + e.amount.toFixed(3) + (e.est ? '（預估）' : '') : '　金額待公告') +
-    (e.past ? '　已除息' : '');
-  // 除息在兩天內（今天之後、含第 2 天）→ 前面加閃爍 ★ 提醒：要買就得在除息日前一個交易日之前完成
-  var dLeft = e.past ? null : Math.round((Date.parse(e.iso) - Date.parse(_divTwDate().iso)) / 86400000);
-  var soon = dLeft != null && dLeft > 0 && dLeft <= 2;
+    (e.past ? '　已除息，這一次領不到了' :
+      (td === 1 ? '　今天是最後買進日，明天買領不到這一次'
+        : '　距除息 ' + td + ' 個交易日，最後買進日還有 ' + (td - 1) + ' 個交易日'));
   // 標記放日期前面：欄位靠右對齊，放後面會把日期往左推、與其他列對不齊
-  return '<td class="num inv-ex ' + e.cls + '" title="' + tip + (soon ? '　還有 ' + dLeft + ' 天除息' : '') + '">' +
-    (soon ? '<span class="inv-ex-star">★</span>' : '') +
+  return '<td class="num inv-ex ' + e.cls + '" title="' + tip + '">' +
+    (star ? '<span class="inv-ex-star">★</span>' : '') +
     (e.est ? '<span class="inv-ex-est">*</span>' : '') + e.iso.slice(5).replace('-', '/') + '</td>';
 }
 // 持股庫存單獨開啟時 _divRecMap 還是空的 → 背景跑一次股利估算載入配息紀錄，完成後重繪本表
