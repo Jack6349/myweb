@@ -195,10 +195,18 @@ function bsFill(code, sel, days) {
   // 看起來像「買得到的價到前收就沒了」。實際上買進成交率對價格單調遞增。
   var buy = BS_OFFS.map(function () { return 0; }), sell = BS_OFFS.map(function () { return 0; });
   var buyU = BS_OFFS.map(function () { return 0; }), sellD = BS_OFFS.map(function () { return 0; });
-  var n = 0;
+  var n = 0, exN = 0, from = null;
   for (var i = win ? bars.length - win + 1 : 1; i < bars.length; i++) {
     var pc = bars[i - 1].c;
     if (!(pc > 0)) continue;
+    if (from == null) from = bars[i].d;
+    // 除息日的平盤是參考價，不是前收。不還原的話，那一天開盤本來就該掉的那幾檔
+    // 會被讀成「跌了很多」，於是記成「掛在低價買到了」。
+    // 2026-11-30 實測 00984D 全期樣本 87 日、其中 4 日除息：買進成交率 −4／−5 檔
+    // 各高估 3.4 個百分點，賣出成交率平盤與 −1 檔各低估 3.4 個百分點，
+    // 四個數列全部往同一邊偏，不是雜訊。
+    var exA = _bsExAmt(code, bars[i].d);
+    if (exA > 0) { pc = _bsExRef(pc, exA); exN++; }
     if (!win) {
       var u = _bsHyg.prev(bars[i].d);
       var hv = (u != null && _bsHyg.rets[u] != null) ? _bsHyg.rets[u] : null;
@@ -216,13 +224,54 @@ function bsFill(code, sel, days) {
     }
   }
   if (n < (win ? 10 : 25)) return null;
+  var exFrom = _bsExFrom(code);
   return {
     n: n, tick: tick, last: lastC.c, lastD: lastC.d,
+    exN: exN, from: from,
+    // 配息紀錄晚於樣本起點＝前面那一段還原不了，畫面要標出來，不能默默算
+    exGap: !!(from && (!exFrom || exFrom > from)),
     buy: buy.map(function (v) { return v / n * 100; }),
     sell: sell.map(function (v) { return v / n * 100; }),
     buyU: buyU.map(function (v) { return v / n * 100; }),
     sellD: sellD.map(function (v) { return v / n * 100; })
   };
+}
+
+// ── 除息還原 ──
+//
+// 掛價階梯是從前收往上下數的，但除息日的平盤不是前收，是除息參考價。
+// 2026-12-01 的 00984D：前收 9.66、每股配 0.085，參考價 9.57，整整差 9 個升降單位，
+// 而階梯只有上下各 5 檔。不還原的話那一天整條階梯都落在平盤之上。
+//
+// 取位規則：參考價 ＝ 前收 − 息值，<b>無條件捨去</b>到升降單位。
+// 不是自己訂的，是從證交所「除權除息計算結果表」反推的：2026-06 到 2026-12 共 12 筆
+// （00984D、00918、00922、00923、00999A），其中 7 筆的計算結果剛好落在半檔
+// （能分辨捨去與四捨五入），12 筆全部往下。例：9.66 − 0.085 = 9.575 → 9.57。
+//
+// 配息紀錄取自本機那份靜態檔（MOPS 為主、Yahoo 補已公告未申報），
+// 它同時有歷史與下一期已公告，所以歷史還原與下一盤的錨點用的是同一份資料。
+function _bsDivRecs(code) {
+  return (typeof _dmMap !== 'undefined' && _dmMap) ? (_dmMap[String(code)] || []) : [];
+}
+// 某一天的息值。不是除息日就回 0。
+function _bsExAmt(code, iso) {
+  var a = _bsDivRecs(code);
+  for (var i = 0; i < a.length; i++) if (a[i].ex === iso && a[i].amt > 0) return a[i].amt;
+  return 0;
+}
+// 配息紀錄最早涵蓋到哪一天。樣本起點早於它就代表還原不完整，要講出來。
+function _bsExFrom(code) {
+  var a = _bsDivRecs(code), lo = null;
+  for (var i = 0; i < a.length; i++) if (a[i].ex && (lo == null || a[i].ex < lo)) lo = a[i].ex;
+  return lo;
+}
+// 除息參考價。浮點數先放大到「分」再捨去：(9.66−0.085)×100 存出來是 957.4999…，
+// 直接四捨五入會變成 9.58，與證交所差一檔。加 1e-6 是為了讓真正落在整數上的值
+// （例如 31.400000000000002）不會被捨成前一檔。
+function _bsExRef(prevC, amt) {
+  if (!(amt > 0) || !(prevC > 0)) return prevC;
+  var tc = Math.round(_bsTick(prevC) * 100);
+  return Math.floor((prevC - amt) * 100 / tc + 1e-6) * tc / 100;
 }
 
 function _bsPx(v, d) { return v == null ? '—' : v.toFixed(d == null ? 2 : d); }
@@ -480,5 +529,6 @@ function bsNoteHtml() {
     + '二、它用的是日線的最高最低，<b>不保證你那個數量排得進去</b>。債券 ETF 的量比股票小，'
     + '掛大筆時實際成交會比表上差。'
     + '三、樣本只有一兩年，而且這段期間利率走勢偏單一方向，升息循環裡的分布會不一樣。'
-    + '四、它不含配息。除息日前後的價格本來就會跳，那幾天的成交率要另外看。</dd>';
+    + '四、除息日已經還原，但只還原<b>除息當天</b>的平盤。'
+    + '除息前後幾天的貼息走勢沒有特別處理，那幾天本來就偏弱，混在樣本裡。</dd>';
 }
