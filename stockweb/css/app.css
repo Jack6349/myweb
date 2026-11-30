@@ -2592,7 +2592,11 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 
 /* 左邊 36px 留給縱軸的 0～100%，右邊留兩段：先是貼在右端的節點數字（約 43px），
    再外面一欄是機率對應的價。兩者不能疊，所以右側一共留 96px。 */
-.ovc-ch { position: relative; margin: 4px 0 0; padding: 0 96px 0 36px; }
+/* 右側留白：52（刻度起算點）＋ 44（刻度字寬）＝ 96 放價格刻度，
+   再加 14 的間距與 116 的買賣兩行。實測視窗 1856 時曲線由 1091 縮到 961，
+   橫軸刻度間隔仍有 192（原 218），價格跨距約 500 個升降單位、每檔 1.92px，
+   曲線的解析度沒有損失。 */
+.ovc-ch { position: relative; margin: 4px 0 0; padding: 0 226px 0 36px; }
 .ovc-pa { position: relative; }
 .ovc-pa svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ovc-hl { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border); opacity: .4; }
@@ -2612,6 +2616,27 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .ovc-rax.ovc-rax-na { color: var(--text3); font-weight: 400; }
 
 /* 橫軸的價格刻度。每一格都落在掛得出去的價上。 */
+/* 右側的買賣兩行。垂直置中：位置固定才掃得快，不跟著機率高低跑。
+   貼齊價格刻度的外側，兩行的價與機率各自靠右，上下對齊。 */
+.ovc-sidep { position: absolute; left: calc(100% + 110px); top: 50%;
+  transform: translateY(-50%); display: flex; flex-direction: column; gap: 7px;
+  width: 116px; }
+.ovc-sp { display: flex; align-items: baseline; gap: 6px; white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
+.ovc-spk { font-size: 11px; color: var(--th); font-weight: 600; flex: none; }
+.ovc-spv { font-size: 14px; font-weight: 700; min-width: 44px; text-align: right; }
+.ovc-spf { font-size: 14px; font-weight: 700; min-width: 34px; text-align: right;
+  color: var(--text3); }
+/* 過半才打亮，與夜推債券、左邊清單同一條 50% 的線 */
+.ovc-spf.on { color: var(--text); }
+/* 掛買金色：與圖上那條金線同一件事。掛賣中性白：它沒畫在圖上，
+   顏色不同才不會讓人去圖上找一條不存在的賣出曲線。 */
+.ovc-sp-b .ovc-spv { color: var(--accent2); }
+.ovc-sp-s .ovc-spv { color: var(--text); }
+/* 只有盤中才出現，另起一行靠右，不擠在掛賣那一行後面（會凸出面板右緣） */
+.ovc-spn { font-size: 10px; color: var(--text3); border: 1px solid var(--border);
+  border-radius: 3px; padding: 0 4px; align-self: flex-end; margin-top: -2px;
+  white-space: nowrap; }
 .ovc-xa { position: relative; height: 17px; margin-top: 2px; }
 .ovc-xt { position: absolute; top: 0; width: 1px; height: 4px; background: var(--border); }
 .ovc-xl { position: absolute; top: 4px; transform: translateX(-50%);
