@@ -2690,11 +2690,16 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 
 /* 座標下方：一組 ＝ 兩個數字 ＋ 它自己的橫 Bar，兩者貼在一起不分開 */
 .ovc-gp { margin-top: 6px; }
-.ovc-gn { position: relative; height: 20px; }
-.ovc-gn span { position: absolute; transform: translateX(-50%); top: 4px;
+.ovc-gn { position: relative; height: 34px; }
+.ovc-gn span { position: absolute; transform: translateX(-50%); top: 1px;
   font-size: 13px; font-weight: 700; white-space: nowrap;
   font-variant-numeric: tabular-nums; }
-.ovc-tk { position: absolute; top: 0; width: 1px; height: 4px; background: var(--border); }
+/* 端點在自己那條曲線上的高度。寫出來是因為「區間」兩個字容易被讀成上下限，
+   實際上兩端外面都還有機率，上緣也不是天花板。字要暗、要小，它是註腳不是主角。 */
+.ovc-gn span.ovc-gpc { top: 16px; font-size: 11px; font-weight: 600;
+  color: var(--text3); }
+/* 刻度改貼著下緣：上面多一行字之後，貼著上緣會插進字裡 */
+.ovc-tk { position: absolute; bottom: 0; width: 1px; height: 4px; background: var(--border); }
 /* 掛買參考在兩條 Bar 上的位置。金色是因為它屬於掛買那一組，
    在收盤那條 Bar 上維持同一個顏色才看得出是同一個價。 */
 .ovc-tk.ovc-tkk { width: 2px; height: 7px; background: var(--accent2); }
