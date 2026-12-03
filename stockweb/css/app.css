@@ -1805,7 +1805,7 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .pv-line { fill: none; stroke-width: 1.6; }
 .pv-line.val { stroke: var(--accent2); }
 .pv-line.rate { stroke: var(--pv-rate); }
-.pv-line.wrate { stroke: var(--pv-wrate); stroke-width: 1.4; }
+.pv-line.wrate { stroke: var(--pv-wrate); stroke-width: 1.4; stroke-dasharray: 5 3; }
 /* 原始成本：比現值細一級，維持「基準線」的層級，但顏色必須離開灰藍系 ——
    原本的 #8fa3ba 與 .ck-ref 完全同色、與 .ck-sep 和 --text2 同族，會被讀成裝飾線。
    選亮粉紅而非橘：橘 #e8731e 色相約 25°，與總現值的 var(--accent2)（約 42°）只差 17°，
@@ -1815,16 +1815,25 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .pv-bar.up { fill: var(--up); opacity: .6; }
 .pv-bar.dn { fill: var(--down); opacity: .6; }
 .pv-ax-r { fill: var(--pv-rate); }
+.pv-legend { margin-top: 6px; padding-left: 4px; line-height: 20px; }
+/* 軸別標籤：它是分組的抬頭不是圖例，所以不給線段記號，而且壓暗 */
+.pv-lgx { font-size: 11px; color: var(--text3); margin-right: 7px; }
+.pv-lgx + .pv-lgx { margin-left: 4px; }
+.pv-legend .pv-lg + .pv-lgx { margin-left: 10px; }
 .pv-lg { font-size: 12px; margin-right: 12px; }
 /* 浮層裡的累計配息是佐證數字，不跟報酬率搶視線 */
 .pv-tip-sub { font-size: 11px; color: var(--text3); margin-left: 3px; }
-.pv-lg::before { content: '━ '; }
+/* 記號改成畫一段線：要讓含息報酬率的虛線在圖例上也是虛線，文字符號做不到 */
+.pv-lg::before { content: ''; display: inline-block; width: 16px; height: 0;
+  vertical-align: middle; margin-right: 5px;
+  border-top: 2px solid currentColor; }
+.pv-lg.wrate::before { border-top-style: dashed; }
 .pv-lg.val { color: var(--accent2); }
 .pv-lg.rate { color: var(--pv-rate); }
 .pv-lg.wrate { color: var(--pv-wrate); }
 .pv-lg.cost { color: var(--pv-cost); }
 .pv-lg.bar { color: var(--up); }
-.pv-lg.bar::before { content: '▌ '; }
+.pv-lg.bar::before { width: 5px; height: 11px; border: 0; background: currentColor; }
 
 /* 頂欄損益表：損益後面接的百分比，同色但小一級 */
 .tt-sub { font-size: .82em; margin-left: 4px; opacity: .85; }

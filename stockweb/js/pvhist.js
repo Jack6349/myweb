@@ -356,11 +356,20 @@ function pvSvg(data) {
   var head = '<div class="chart-info"><span id="pv-tip">' +
     n + ' 日　總現值 <b>' + a.v.toLocaleString('zh-TW') + '</b> → <b>' + z.v.toLocaleString('zh-TW') + '</b>　' +
     '<span class="' + cls + '">' + (dv >= 0 ? '+' : '') + dv.toLocaleString('zh-TW') + '</span>' +
-    '</span>　<span class="pv-lg val">總現值</span><span class="pv-lg cost">原始成本</span>' +
-    '<span class="pv-lg rate">資本報酬率</span>' +
-    (lw.length > 1 ? '<span class="pv-lg wrate">含息報酬率</span>' : '') +
-    '<span class="pv-lg bar">資本損益</span></div>';
-  return head + s;
+    '</span></div>';
+  // 圖例移到圖下面：它是對照表不是結論，擺在標題列會跟上面那排數字搶同一條閱讀動線。
+  // 依左右軸分組，因為兩條百分比線讀的是右邊那一排刻度，跟上面兩條不是同一個單位。
+  // 含息報酬率畫虛線：它跟總現值的顏色太接近（淺藍與金，亮度幾乎一樣），
+  // 交疊時分不出誰是誰，而且它讀的是右軸，線型不同剛好提醒換一把尺看。
+  var leg = '<div class="pv-legend">'
+    + '<span class="pv-lgx">左軸 元</span>'
+    + '<span class="pv-lg val">總現值</span><span class="pv-lg cost">原始成本</span>'
+    + '<span class="pv-lgx">右軸 %</span>'
+    + '<span class="pv-lg rate">資本報酬率</span>'
+    + (lw.length > 1 ? '<span class="pv-lg wrate">含息報酬率</span>' : '')
+    + '<span class="pv-lgx">下方長條</span>'
+    + '<span class="pv-lg bar">資本損益</span></div>';
+  return head + s + leg;
 }
 
 function pvBindHover(data) {
