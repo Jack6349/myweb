@@ -1755,30 +1755,38 @@ function _macroCellHtml(m, intra) {
   }
 }
 
-// 玉山日圓即期單格：換匯實際成交的價格（買入＝銀行跟你買，賣出＝銀行賣你）。
+// 玉山日圓單格：換匯實際成交的價格，不是中間價。顯示的是「你買日圓要付的台幣」。
+// 優惠時段內用網銀／App 優惠賣出，時段外玉山不掛那個價，改用即期賣出，名稱也跟著換：
+// 兩者不是同一個水位，掛著「網銀優惠」的名字顯示即期價會讓人以為換得到更便宜的價。
 // Yahoo 的 JPYTWD=X 是國際中間價，換匯時拿不到，故另列一格供實際判斷。
 function _esunJpyCellHtml() {
-  if (!(_esun && _esun.rates && _esun.rates['日圓'])) return '';
-  var jp = _esun.rates['日圓'];
+  var a = _jpyAsk();
+  if (!a) return '';
   var at = _esun.at ? _esun.at.slice(5, 16).replace('T', ' ').replace('-', '/') : '—';   // 與其他格的 11/04 同格式
-  return '<div class="macro-cell macro-fx" title="玉山銀行 網銀/App優惠 銀行賣出＝線上換匯時你買日圓要付的台幣。' +
-    '　掛牌時間 ' + at + '　同時間即期賣出 ' + (jp.spotSell != null ? jp.spotSell.toFixed(4) : '—') + '">' +
-    '<span class="macro-nm"><span class="macro-name">日圓網銀優惠<span class="macro-dim"> 玉山</span>' +
+  var tip = a.pref
+    ? '玉山銀行 網銀/App優惠 銀行賣出＝線上換匯時你買日圓要付的台幣。'
+      + '　掛牌時間 ' + at
+      + (a.spot != null ? '　同時間即期賣出 ' + a.spot.toFixed(4)
+          + '（優惠便宜 ' + (a.spot - a.v).toFixed(4) + '）' : '')
+    : '玉山銀行 即期 銀行賣出＝現在線上換匯買日圓要付的台幣。　掛牌時間 ' + at + '　' + _jpyOffTxt();
+  return '<div class="macro-cell macro-fx" title="' + tip.replace(/"/g, '&quot;') + '">' +
+    '<span class="macro-nm"><span class="macro-name">' + a.nm + '<span class="macro-dim"> 玉山</span>' +
     '<button class="fx-reload" onclick="event.stopPropagation();esunReload(this)" title="重新抓牌告">↻</button></span>' +
     '<span class="macro-at">掛牌 ' + at +
     // 線與數字不同來源，標在格子上而不是只寫在 tooltip：
     // 不標會被讀成玉山自己的歷史牌告。
     (_jpyMid ? '<span class="macro-dim">　線＝中間價</span>' : '') + '</span></span>' +
     '<span class="macro-fx-pair"><span class="fx-lb">賣出</span><span class="fx-v">' +
-    (jp.prefSell != null ? jp.prefSell.toFixed(4) : '—') + '</span></span>' +
+    a.v.toFixed(4) + '</span></span>' +
     (_jpyMid ? _macroSparkHtml({ bars: _jpyMid.bars, price: _jpyMid.price, asOf: _jpyMid.asOf, fmt: 4,
-      note: '　線是 Yahoo 的 JPYTWD=X 國際中間價，與上面那個玉山網銀優惠賣出不是同一個價' +
+      note: '　線是 Yahoo 的 JPYTWD=X 國際中間價，與上面那個玉山的賣出價不是同一個價' +
         '（差的是銀行價差）。這張圖看方向，絕對價位看數字。' }) : '') +
     '</div>';
 }
 
 // ── 日圓小圖的資料 ──
-// 這一格的數字是玉山的網銀優惠賣出（爬牌告，只有「現在這一筆」）。
+// 這一格的數字是玉山的賣出價（爬牌告，只有「現在這一筆」）：優惠時段內是網銀優惠賣出，
+// 時段外是即期賣出。
 // 玉山不提供歷史牌告，畫不出它自己的走勢，所以線形借用 Yahoo 的 JPYTWD=X 國際中間價。
 //
 // 兩者不是同一個價：實測 2026-11-06 中間價 0.2065、玉山即期買入 0.2067、
@@ -1798,7 +1806,7 @@ async function loadJpyMid() {
   return _jpyMid;
 }
 
-// 玉山牌告的自記歷史。一天一筆（同一天重複開頁就更新成最後看到的值）。
+// 玉山牌告的自記歷史。一天一筆（同一天重複開頁就更新，但優惠價不會被時段外的即期蓋掉）。
 // 上限 400 筆：一年多的交易日，localStorage 放得下，也夠一張月線圖用很久。
 var ESUN_JPY_HIST_LS = 'esun_jpy_hist_v1';
 function _esunJpyHistRead() {
@@ -1807,20 +1815,60 @@ function _esunJpyHistRead() {
 }
 function _esunJpyHistPush() {
   if (!(_esun && _esun.rates && _esun.rates['日圓'])) return;
-  var v = _esun.rates['日圓'].prefSell;
+  var jp = _esun.rates['日圓'];
+  // 優惠時段外記到的會是即期賣出。兩個價不是同一個水位，混在同一條序列裡會畫出假的跳動，
+  // 所以每一筆都標自己是哪一種（pref／spot），之後畫圖時才分得開。
+  var pref = (jp.prefSell != null);
+  var v = pref ? jp.prefSell : jp.spotSell;
   if (v == null) return;
+  // 兩個價同時掛出時順手記下價差：時段外要講「貴多少」才有依據，不必自己編一個數字
+  var g = (pref && jp.spotSell != null) ? +(jp.spotSell - jp.prefSell).toFixed(4) : null;
   // 日期用牌告時間，不是現在：盤後才開頁時記的仍是那天的牌告
   var d = (_esun.at || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
   var a = _esunJpyHistRead();
-  if (a.length && a[a.length - 1].d === d) a[a.length - 1].s = v;
-  else a.push({ d: d, s: v });
+  var e = { d: d, s: v, k: pref ? 'pref' : 'spot' };
+  if (g != null) e.g = g;
+  if (a.length && a[a.length - 1].d === d) {
+    // 舊資料沒有 k，那時只記優惠價，所以沒標的一律當 pref
+    var lk = a[a.length - 1].k || 'pref';
+    if (pref || lk !== 'pref') a[a.length - 1] = e;
+  } else a.push(e);
   if (a.length > 400) a = a.slice(a.length - 400);
   try { localStorage.setItem(ESUN_JPY_HIST_LS, JSON.stringify(a)); } catch (e) { hush('news', e); }
 }
 
+// ── 現在買日圓實際要付的價 ──
+// 玉山的網銀／App 優惠自 2025-07-01 起只在營業日 09:00 到 23:00 掛牌。時段外那兩筆
+// 不是變成 0，是整組從牌告消失（實測 2026-12-03 23:39 抓牌告，日圓只剩即期與現金四筆）。
+// 所以判斷依據是牌告有沒有掛，不是自己寫一個時鐘去對時間：時段哪天再調整，寫死的時鐘會對不上，
+// 牌告不會。掛不到優惠就退回即期賣出，那是 24 小時都能線上成交的價，比優惠貴一點，
+// 但是真的換得到，所以顯示它比顯示空白有用。
+function _jpyAsk() {
+  var jp = _esun && _esun.rates && _esun.rates['日圓'];
+  if (!jp) return null;
+  if (jp.prefSell != null) return { v: jp.prefSell, pref: true, nm: '日圓網銀優惠', spot: jp.spotSell };
+  if (jp.spotSell != null) return { v: jp.spotSell, pref: false, nm: '日圓即期', spot: jp.spotSell };
+  return null;
+}
+// 最近一次兩個價同時掛出時，優惠比即期便宜多少。來源是自己記的牌告，不是估的。
+function _jpyPrefGap() {
+  var a = _esunJpyHistRead();
+  for (var i = a.length - 1; i >= 0; i--) if (a[i].g != null) return a[i];
+  return null;
+}
+// 時段外那一句說明：現在顯示的是哪一個價、優惠什麼時候才有、貴了多少。
+function _jpyOffTxt() {
+  var g = _jpyPrefGap();
+  return '網銀／App 優惠只在營業日 09:00 到 23:00 掛牌，現在不在時段內，玉山沒掛那個價，'
+    + '所以這裡顯示即期賣出，那是 24 小時都換得到的價。'
+    + (g ? '　最近一次兩個價同時掛出是 ' + g.d.slice(5).replace('-', '/')
+        + '，優惠便宜 ' + g.g.toFixed(4) : '　還沒記到兩個價同時掛出的日子，貴多少要等優惠時段再比');
+}
+
 // ── 日圓買入提醒 ──
-// 門檻比的是「網銀優惠賣出」：那是線上換匯時你買日圓實際付的價格，
+// 門檻比的是「現在買日圓實際要付的價」：優惠時段內是網銀優惠賣出，時段外是即期賣出。
 // 不是即期中間價，也不是銀行跟你買的「買入」。數字愈低愈划算，所以是 ≤ 門檻才提醒。
+// 門檻多半是照優惠價訂的，所以時段外幾乎不會達標。那是事實不是故障：那個時間真的要付較貴的價。
 // 只設一個門檻（只買不賣，不需要上下限）。純數字設定，照 sbl 那組的做法存 localStorage。
 var FX_JPY_KEY = 'fx_jpy_alert_v1';
 function fxJpyThr() {
@@ -1835,10 +1883,10 @@ function fxJpySet(v) {
   } catch (e) {}
   if (typeof renderSummary === 'function') renderSummary();
 }
-// 目前牌告的網銀優惠賣出價；沒抓到回 null
+// 現在買日圓實際要付的價；沒抓到回 null
 function fxJpySell() {
-  var jp = _esun && _esun.rates && _esun.rates['日圓'];
-  return (jp && jp.prefSell != null) ? jp.prefSell : null;
+  var a = _jpyAsk();
+  return a ? a.v : null;
 }
 function fxJpyHit() {
   var t = fxJpyThr(), v = fxJpySell();
@@ -1853,12 +1901,14 @@ function fxJpyPairHtml() {
     if (typeof loadEsunFx === 'function') loadEsunFx();   // 還沒抓就順手觸發，下次重繪就有
     return '';
   }
-  var t = fxJpyThr(), hit = fxJpyHit();
+  var t = fxJpyThr(), hit = fxJpyHit(), a = _jpyAsk();
   var dot = hit ? '<span class="fx-hit" title="已達門檻"></span>' : '';
-  var tip = '玉山網銀／App 優惠賣出，線上換匯時你買日圓付的價格'
+  // 名稱跟著實際顯示的價走：時段外顯示的是即期賣出，標成「網銀優惠」會讀成更便宜的那個價
+  var tip = (a && a.pref ? '玉山網銀／App 優惠賣出，線上換匯時你買日圓付的價格'
+      : '玉山即期賣出，現在線上換匯買日圓付的價格。' + _jpyOffTxt())
     + (t != null ? '｜門檻 ' + t.toFixed(4) + (hit ? '（已達）' : '（未達）') : '｜未設門檻，可在設定 → 匯率提醒填');
-  return '<span class="sum-pair" title="' + tip + '">' +
-    '<span class="sum-plabel">日圓網銀優惠</span>' +
+  return '<span class="sum-pair" title="' + tip.replace(/"/g, '&quot;') + '">' +
+    '<span class="sum-plabel">' + (a ? a.nm : '日圓') + '</span>' +
     '<span class="sum-pval"' + (hit ? ' style="color:var(--accent2)"' : '') + '>' +
     dot + v.toFixed(4) + '</span></span>';
 }
