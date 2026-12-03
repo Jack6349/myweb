@@ -891,7 +891,7 @@ function renderWatchBond() {
     h += '<div class="modal-loading">' + (d ? '沒有年殖利率 ≥ ' + d.th + '% 的標的，可調低門檻後重新篩選。' : '尚未篩選。') + '</div>';
     wrap.innerHTML = h; return;
   }
-  var mh = (typeof esWatchHeads === 'function') ? esWatchHeads(ES_WCOLS2, _wtBondSort, 'wtBondSort') : '';
+  var mh = (typeof esWatchHeads === 'function') ? esWatchHeads(ES_WCOLS2, _wtBondSort, 'wtBondSort', true) : '';
   // 11：原本 9 欄加上趨勢與成本年配
   var ncol = 11 + ((typeof ES_WCOLS2 !== 'undefined') ? ES_WCOLS2.length : 0);
   var sh = function (k, label, cls, tip) { return _wtSortTh(_wtBondSort, 'wtBondSort', k, label, cls, tip); };
@@ -927,7 +927,7 @@ function renderWatchBond() {
       '<td class="num">' + ((typeof esCostCell === 'function') ? esCostCell(r.code, r.yY, r.px) : '—') + '</td>' +
       '<td>' + md(r.exDate) + '</td>' +
       '<td>' + md(r.payDate) + '</td>' +
-      ((typeof esWatchCells === 'function') ? esWatchCells(r.code, ES_WCOLS2) : '') +
+      ((typeof esWatchCells === 'function') ? esWatchCells(r.code, ES_WCOLS2, true) : '') +
     '</tr>';
     if (open) h += '<tr class="es-drow"><td colspan="' + ncol + '" class="es-dslot" data-code="' + r.code + '"></td></tr>';
   });
