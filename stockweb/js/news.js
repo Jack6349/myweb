@@ -1847,7 +1847,7 @@ function _jpyAsk() {
   var jp = _esun && _esun.rates && _esun.rates['日圓'];
   if (!jp) return null;
   if (jp.prefSell != null) return { v: jp.prefSell, pref: true, nm: '日圓網銀優惠', spot: jp.spotSell };
-  if (jp.spotSell != null) return { v: jp.spotSell, pref: false, nm: '日圓即期', spot: jp.spotSell };
+  if (jp.spotSell != null) return { v: jp.spotSell, pref: false, nm: '日圓即期匯率', spot: jp.spotSell };
   return null;
 }
 // 最近一次兩個價同時掛出時，優惠比即期便宜多少。來源是自己記的牌告，不是估的。
@@ -2040,7 +2040,7 @@ function renderMacroBar() {
     cells.push('<div class="macro-cell macro-fx" title="玉山銀行牌告即期匯率　掛牌時間 ' +
       (_esun.at ? _esun.at.slice(5, 16).replace('T', ' ') : '—') +
       '　銀行買入＝你賣日圓可換得的台幣；銀行賣出＝你買日圓要付的台幣">' +
-      '<span class="macro-nm"><span class="macro-name">日圓即期<span class="macro-dim"> 玉山</span></span>' +
+      '<span class="macro-nm"><span class="macro-name">日圓即期匯率<span class="macro-dim"> 玉山</span></span>' +
       '<span class="macro-at">掛牌 ' + (_esun.at ? _esun.at.slice(5, 16).replace('T', ' ').replace('-', '/') : '—') + '</span></span>' +
       '<span class="macro-fx-pair"><span class="fx-lb">買入</span><span class="fx-v">' +
       (jp2.spotBuy != null ? jp2.spotBuy.toFixed(4) : '—') + '</span>' +
