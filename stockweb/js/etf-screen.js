@@ -770,6 +770,10 @@ function _esFillTxt(r) {
 //
 // 用亮度不用色相：紅綠在這幾頁是漲跌，不能拿來分級。亮度分級與夜推「說明力」同一套慣例。
 var ES_YB = [10, 15, 20, 25];
+// 兩段補充說明抽成常數：債券分頁不上色，標題提示也要跟著拿掉，
+// 否則那一頁會教使用者看一個那一頁沒有的東西。
+var ES_YB_TIP_E = '&#10;字越亮級距越高：10% 以下／10～15／15～20／20～25／25% 以上，最高那一格另加底色';
+var ES_YB_TIP_C = '&#10;亮度級距與「預估年配」同一把尺，兩欄的亮度差就是配息掉下來的幅度。&#10;數字前面的 ↓ 代表這一欄不到「預估年配」的一半，那個高配息多半是一次性的';
 function esYbWrap(v) {
   if (v == null) return '';
   var i = 0;
@@ -786,7 +790,12 @@ function esYbWrap(v) {
 // 實測 00947 預估 28.32%、保守 1.71%，只有 6% 撐得住；00918 是 22.79% 對 7.36%，32%。
 // 沒有標記的話，這兩檔在畫面上會跟真的配得穩的那些長得一樣亮。
 var ES_CONS_LOW = 50;
-function esConsCell(r) {
+// plain：債券 ETF 分頁不上色也不標記。
+// 2026-12-03 實測 105 檔債券 ETF，104 檔的預估年配在 10% 以下，最高的才 10.58%，
+// 五個級距只用得到第一格，整欄同一個亮度等於沒上色；而且 105 檔沒有一檔的保守年配
+// 掉到預估年配的一半以下，標記欄會是整欄空的佔位。兩個都拿掉，那一頁維持純文字。
+function esConsCell(r, plain) {
+  if (plain) return r.yCons == null ? esSeqNA(r, false) : r.yCons.toFixed(2) + '%';
   if (r.yCons == null) return '<i class="es-cflag"></i>' + esSeqNA(r, false);
   var ratio = (r.yEst > 0) ? r.yCons / r.yEst * 100 : null;
   var low = (ratio != null && ratio < ES_CONS_LOW);
@@ -804,9 +813,9 @@ var ES_COLS = [
   ['score', '綜合', 'f1', '各指標同類百分位加權：一年含息 25、近12月殖利率 25、填息率 20、一年價格 15、規模 10、內扣費用 5'],
   ['px', '現價', 'f2', '盤中每 30 秒更新（券商快照）；殖利率、成長率、折溢價跟著現價重算，排名維持開頁時的計算'],
   ['y1', '單次配', 'amtpct', '最近一期每股配息金額（含已公告未除息）與它的單次殖利率。&#10;兩個數字是同一筆錢，與「預估年配」同一個基準。&#10;金額標黃色＝已公告、還沒除息'],
-  ['yEst', '預估年配', 'yld', '趨勢：最近一期（含已公告未除息）× 一年期數 ÷ 現價。配息調高調低都會立刻反映。&#10;這一欄一律用現價，回答的是「現在買進能領多少」。手上這些實際領多少看右邊的「成本年配」&#10;字越亮級距越高：10% 以下／10～15／15～20／20～25／25% 以上，最高那一格另加底色'],
+  ['yEst', '預估年配', 'yld', '趨勢：最近一期（含已公告未除息）× 一年期數 ÷ 現價。配息調高調低都會立刻反映。&#10;這一欄一律用現價，回答的是「現在買進能領多少」。手上這些實際領多少看右邊的「成本年配」' + ES_YB_TIP_E],
   ['yCost', '成本年配', 'ycost', '最近一期 × 一年期數 ÷ 成本均價：我手上這些一年實際領多少。&#10;未持股留「—」，那一格本來就沒有答案。&#10;與左邊的「預估年配」是不同的問題：那一欄問現在買進能領多少，這一欄問已經買的現在領多少。&#10;成本是還原過的（券商記的已經扣掉領過的配息），與庫存頁同一個數字'],
-  ['yCons', '保守年配', 'cons', '風險：取樣區間內最低一期 × 一年期數 ÷ 現價。&#10;回答「每一期都像最差那一期時，用現在的價格買進是多少」。&#10;區間：年配 2 年、半年配與季配 1 年、雙月配與月配 6 個月&#10;亮度級距與「預估年配」同一把尺，兩欄的亮度差就是配息掉下來的幅度。&#10;數字前面的 ↓ 代表這一欄不到「預估年配」的一半，那個高配息多半是一次性的'],
+  ['yCons', '保守年配', 'cons', '風險：取樣區間內最低一期 × 一年期數 ÷ 現價。&#10;回答「每一期都像最差那一期時，用現在的價格買進是多少」。&#10;區間：年配 2 年、半年配與季配 1 年、雙月配與月配 6 個月' + ES_YB_TIP_C],
   ['trend', '配息走向', 'trend',
     '看最近一次實際調整的方向，持平的期數不打斷走勢：&#10;'
     + '連升＝最近兩次以上調整都是升、轉升＝只最近一次是升、&#10;'
@@ -1023,7 +1032,9 @@ function renderEtfScreen() {
     '<code>10% 以下／10～15／15～20／20～25／25% 以上</code>，最高那一格另加底色。' +
     '不用紅綠是因為那兩個色在這幾頁是漲跌。' +
     '級距取自實測：全市場股票型 ETF 落在這五格的比例是 <code>42／22／15／14／7</code>，每一格都有東西。' +
-    '債券 ETF 幾乎全在第一格，那兩個分頁整欄會是同一個亮度，因為它們本來就在同一個水位。' +
+    '<b>債券 ETF 那一頁不上色</b>：105 檔裡有 104 檔在 10% 以下，最高的才 10.58%，' +
+    '五個級距只用得到第一格，整欄同一個亮度等於沒上色；而且 105 檔沒有一檔的保守年配' +
+    '掉到預估年配的一半以下，標記也是整欄空的。那一頁維持純文字。' +
     '<br>兩欄的亮度差就是配息掉下來的幅度。「保守年配」數字前面的 <b>↓</b> ' +
     '代表它不到「預估年配」的一半，那個高配息多半是一次性的。' +
     '這個門檻是全市場這個比值的第 10 百分位（實測 49%，中位數 95%），不是挑的整數。' +
@@ -1211,7 +1222,7 @@ var ES_WCOLS = ['rank', 'score', 'y1', 'yEst', 'yCost', 'yCons', 'trend', 'y12',
 // 再放一份會在同一列給出兩個不同的百分比——剛公告配息那幾天最明顯。
 var ES_WCOLS2 = ['rank', 'score', 'yCons', 'trend', 'y12', 'fill', 'fillDays',
                  'g6', 'g12', 'tr6', 'tr12', 'size', 'fee', 'prem'];
-function esWatchHeads(cols, sortState, sortFn) {
+function esWatchHeads(cols, sortState, sortFn, plain) {
   cols = cols || ES_WCOLS;
   if (sortState == null) sortState = (typeof _wtSort !== 'undefined') ? _wtSort : '';
   sortFn = sortFn || 'wtSortCol';
@@ -1224,6 +1235,7 @@ function esWatchHeads(cols, sortState, sortFn) {
           + '與左邊「類別排名」的差別：那一欄是在同類全部 ETF 裡的名次，每一檔都有' : c[3]);
     var on = sortState.replace(/(Asc|Desc)$/, '') === k;
     var asc = on && /Asc$/.test(sortState);
+    if (plain) tip = tip.split(ES_YB_TIP_E).join('').split(ES_YB_TIP_C).join('');
     tip = _esStaticTip(k, tip);
     return '<th class="num sort-th' + (on ? ' sorted' : '') + _esStaticCls(k) + '" onclick="' + sortFn + '(\'' + k + '\')"' + (tip ? ' title="' + tip + '"' : '') + '>' + label +
       '<span class="sort-ind">' + (on ? (asc ? '▲' : '▼') : '↕') + '</span></th>';
@@ -1290,7 +1302,7 @@ function esCostCell(code, yPx, px) {
     + c.y.toFixed(2) + '%</span>';
 }
 
-function esWatchCells(code, cols) {
+function esWatchCells(code, cols, plain) {
   cols = cols || ES_WCOLS;
   var r = esMetricsFor(code);
   var dim = function (t) { return '<span class="dm-dim">' + t + '</span>'; };
@@ -1325,9 +1337,9 @@ function esWatchCells(code, cols) {
         + (r.y1Amt != null ? r.y1Amt.toFixed(3) : '—') + '</span>' + r.y1.toFixed(2) + '%'),
     // 這兩欄跟評比表同一個級距與同一個標記：
     // 兩張表的同一個數字兩種亮度，切頁籤就讀不下去了。
-    yEst: (r.yEst == null ? dim('—') : esYbWrap(r.yEst)),
+    yEst: (r.yEst == null ? dim('—') : (plain ? pct(r.yEst) : esYbWrap(r.yEst))),
     yCost: esCostCell(code, r.yEst, r.px),
-    yCons: esConsCell(r),
+    yCons: esConsCell(r, plain),
     trend: r.trend == null ? esSeqNA(r, true) : esTrendHtml(r),
     y12: pct(r.y12),
     fill: r.fill == null ? (_esFillBusy[r.code] ? '<span class="const-spin"></span>' : esFillNA(r)) : _esFillTxt(r),
