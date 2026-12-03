@@ -1035,14 +1035,18 @@ function renderWatchAct() {
                     : gapX('券商快照與 Yahoo 都取不到價'))
           + '</td>'; })() +
       '<td class="num"' + dtip(r) + '>' + yld(r.y1) + '</td>' +
-      '<td class="num"' + dtip(r) + '>' + yld(r.yEst) + '</td>' +
+      // 預估年配套上跟保守年配同一組亮度：這一頁的預估年配是本頁自己畫的，
+      // 不走共用元件，漏掉的話同一列會一欄有亮度一欄白字。單次配不套，它是單期的尺度。
+      '<td class="num"' + dtip(r) + '>'
+        + (r.yEst == null ? '<span class="flat">—</span>'
+           : ((typeof esYbWrap === 'function') ? esYbWrap(r.yEst) : yld(r.yEst))) + '</td>' +
       '<td class="num">' + ((typeof esCostCell === 'function') ? esCostCell(r.code, r.yEst, r.px) : '—') + '</td>' +
       '<td class="num">' + pctR(r.r1, r, '上市不足 20 個交易日，沒有一個月前的錨點') + '</td>' +
       '<td class="num">' + pctR(r.r3, r, '上市不足 60 個交易日，沒有三個月前的錨點') + '</td>' +
       '<td class="num"><b>' + pctR(r.rAll, r, '沒有可用的起點收盤') + '</b></td>' +
       '<td class="num' + (r.days && r.days < 60 ? ' swap-warn' : '') + '">'
         + (r.days ? r.days : gapX('Yahoo 日K 整檔抽不到')) + '</td>' +
-      ((typeof esWatchCells === 'function') ? esWatchCells(r.code, ES_WCOLS2) : '') +
+      ((typeof esWatchCells === 'function') ? esWatchCells(r.code, ES_WCOLS2, false, r.yEst) : '') +
     '</tr>';
     if (open) h += '<tr class="es-drow"><td colspan="' + ncol + '" class="es-dslot" data-code="' + r.code + '"></td></tr>';
   });

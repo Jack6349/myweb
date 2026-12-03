@@ -794,10 +794,13 @@ var ES_CONS_LOW = 50;
 // 2026-12-03 實測 105 檔債券 ETF，104 檔的預估年配在 10% 以下，最高的才 10.58%，
 // 五個級距只用得到第一格，整欄同一個亮度等於沒上色；而且 105 檔沒有一檔的保守年配
 // 掉到預估年配的一半以下，標記欄會是整欄空的佔位。兩個都拿掉，那一頁維持純文字。
-function esConsCell(r, plain) {
+// estRef：主動式分頁自己算一份預估年配，跟評比那一套在剛公告配息那幾天會差一期。
+// 箭頭要跟畫面上看得到的那個數字比，不然會出現「標了箭頭，旁邊兩個數字却沒差一半」。
+function esConsCell(r, plain, estRef) {
   if (plain) return r.yCons == null ? esSeqNA(r, false) : r.yCons.toFixed(2) + '%';
   if (r.yCons == null) return '<i class="es-cflag"></i>' + esSeqNA(r, false);
-  var ratio = (r.yEst > 0) ? r.yCons / r.yEst * 100 : null;
+  var est = (estRef != null) ? estRef : r.yEst;
+  var ratio = (est > 0) ? r.yCons / est * 100 : null;
   var low = (ratio != null && ratio < ES_CONS_LOW);
   // 標記放在數字前面而且固定寬度：放後面會把數字往左推，整欄的小數點就對不齊了
   return '<i class="es-cflag' + (low ? ' on' : '') + '"'
@@ -1302,7 +1305,7 @@ function esCostCell(code, yPx, px) {
     + c.y.toFixed(2) + '%</span>';
 }
 
-function esWatchCells(code, cols, plain) {
+function esWatchCells(code, cols, plain, estRef) {
   cols = cols || ES_WCOLS;
   var r = esMetricsFor(code);
   var dim = function (t) { return '<span class="dm-dim">' + t + '</span>'; };
@@ -1339,7 +1342,7 @@ function esWatchCells(code, cols, plain) {
     // 兩張表的同一個數字兩種亮度，切頁籤就讀不下去了。
     yEst: (r.yEst == null ? dim('—') : (plain ? pct(r.yEst) : esYbWrap(r.yEst))),
     yCost: esCostCell(code, r.yEst, r.px),
-    yCons: esConsCell(r, plain),
+    yCons: esConsCell(r, plain, estRef),
     trend: r.trend == null ? esSeqNA(r, true) : esTrendHtml(r),
     y12: pct(r.y12),
     fill: r.fill == null ? (_esFillBusy[r.code] ? '<span class="const-spin"></span>' : esFillNA(r)) : _esFillTxt(r),
