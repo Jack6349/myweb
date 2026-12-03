@@ -2412,6 +2412,21 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 /* 單次配：金額固定寬右對齊後接殖利率。每一列都有金額，所以同一行不會毀掉整欄對齊 */
 .es-amt { display: inline-block; min-width: 3.4em; margin-right: 5px; text-align: right; color: var(--text2); }
 .es-amt-ann { color: var(--accent2); }
+
+/* 殖利率級距：五階亮度，最高一階加底色。
+   每一格都包同一個殼、同一組 padding，只有底色不同，整欄的右緣才會齊。 */
+.es-yb { display: inline-block; padding: 0 5px; border-radius: 3px;
+  font-variant-numeric: tabular-nums; }
+.es-yb1 { color: var(--text3); }
+.es-yb2 { color: var(--text2); }
+.es-yb3 { color: var(--text); }
+.es-yb4 { color: var(--accent2); }
+.es-yb5 { color: #ffdd92; font-weight: 700; background: rgba(240, 204, 122, 0.16); }
+/* 撐不住的標記。固定寬度而且每一列都有，沒標的是空的佔位符：
+   做成後綴、或只在有標時才佔位，都會把數字推走，整欄的小數點就對不齊了。 */
+.es-cflag { display: inline-block; width: 11px; font-style: normal;
+  text-align: center; color: var(--text3); }
+.es-cflag.on { color: var(--accent2); font-weight: 700; }
 /* 股利估算 展開明細頂端的整檔統計：兩行一組，與月份清單之間留一條分隔 */
 .dvs-row { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 2px 4px; font-size: 13px; }
 .dvs-row + .dvs-row { padding-bottom: 7px; border-bottom: 1px solid var(--border); margin-bottom: 7px; }
