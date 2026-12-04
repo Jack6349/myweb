@@ -621,6 +621,8 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .ad-htable .tx-cf-act { width: 1%; white-space: nowrap; padding-left: 10px; }
 .ad-htable td { color: var(--text2); }
 .ad-hmore { color: var(--text3); font-size: 12px; margin-top: 6px; }
+/* 歷史表只折交割，跟上面那一列的意思不同，要在表頭就講清楚 */
+.ad-hnote { color: var(--text3); font-size: 12px; line-height: 1.6; margin: 2px 0 8px; }
 /* 買賣紀錄：查不到買進的那幾檔要具名講出來。
    用警示色不用紅綠：那兩個色在這張表是買與賣。 */
 /* 區間與欄位標題講的不是同一個日期，這行字就是在講這件事，不收合 */

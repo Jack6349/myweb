@@ -173,10 +173,12 @@ function rtCashHtml() {
   //   －還沒扣的交割、＋還沒發生的預計進出、－本月已發放的配息。
   // 最後一項是因為下面第一列會把本月整個月的配息加進去，其中已發放的那部分
   // 已經在你填的餘額裡，不扣就重複算一次。
-  var start = (typeof abGet === 'function') ? abGet() : null, adj = null;
+  // 起點取折算後的那一個（已含日期比起點早的入金與已入帳配息）。
+  // 用未折算的那個會少掉那幾筆：它們已經不在下面逐列加總的範圍裡了。
+  var f = (typeof abFlow === 'function') ? abFlow(_abSettle || [], { divs: false }) : null;
+  var start = f ? f.start : ((typeof abGet === 'function') ? abGet() : null), adj = null;
   if (start != null) {
     adj = { settle: 0, plan: 0, paidDiv: 0 };
-    var f = (typeof abFlow === 'function') ? abFlow(_abSettle || [], { divs: false }) : null;
     if (f) f.rows.forEach(function (x) {
       if (x.kind === 'settle') adj.settle += x.amt; else if (x.kind === 'plan') adj.plan += x.amt;
     });
@@ -210,7 +212,7 @@ function rtCashHtml() {
       ? '累計餘額<b>從 0 起算</b>，只看這 12 個月的進出，不含你現有的現金。'
         + '到交易資訊「台幣交割」第一列按「確認」填上帳戶餘額，'
         + '這一欄就會變成「帳上實際會有多少」。'
-      : '累計餘額<b>從帳上實際有多少起算</b>：帳戶餘額 ' + abMoney(abGet())
+      : '累計餘額<b>從帳上實際有多少起算</b>：帳戶餘額 ' + abMoney(start - adj.settle - adj.plan + adj.paidDiv)
         + '（於 ' + abAtDay() + ' 輸入）'
         + (adj.settle ? '，' + (adj.settle < 0 ? '減' : '加') + '還沒扣的交割 ' + abMoney(Math.abs(adj.settle)) : '')
         + (adj.plan ? '，' + (adj.plan < 0 ? '減' : '加') + '預計進出 ' + abMoney(Math.abs(adj.plan)) : '')

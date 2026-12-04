@@ -249,9 +249,13 @@ function adHistHtml() {
   if (l.length < 2) return '';
   var rows = l.slice().reverse(), more = 0;
   if (rows.length > AD_HIST_MAX) { more = rows.length - AD_HIST_MAX; rows = rows.slice(0, AD_HIST_MAX); }
-  var h = '<details class="nbox ad-hist"><summary>每日剩餘總額　' + l.length + ' 筆</summary>'
+  var h = '<details class="nbox ad-hist"><summary>每日交割後餘額　' + l.length + ' 筆</summary>'
+    + '<div class="ad-hnote">這張表只折交割，不含入金與配息，所以最後一列可能跟上面的'
+    + '「剩餘帳戶總額」不一樣，差的就是上面已經折進去的入金與已入帳配息。'
+    + '「已確認」那幾列是你對過銀行的數字，什麼都含。</div>'
     + '<table class="tx-settle-table ad-htable"><thead><tr><th>日期</th><th>狀態</th>'
-    + '<th class="num">收盤後總額</th><th></th></tr></thead><tbody>';
+    + '<th class="num" title="前一天的餘額加上當天的交割。只含交割。">收盤後餘額</th>'
+    + '<th></th></tr></thead><tbody>';
   rows.forEach(function (x) {
     h += '<tr><td>' + x.d.slice(5).replace('-', '/') + '</td>'
       + '<td>' + (x.ok ? '<span class="tx-st tx-st-ok">已確認</span>'
@@ -640,13 +644,33 @@ function abFlow(settleRows, opts) {
     var k = { settle: 0, div: 1, plan: 2 };           // 同一天：先交割、再入帳、最後自訂
     return k[a.kind] - k[b.kind];
   });
+  // ── 日期比起點早的入金與已入帳配息，直接折進起點 ──
+  //
+  // 那一列的名字是「剩餘帳戶總額」，所以它必須跟銀行對得起來。
+  // 起點是系統算的時候只含交割，比它早的入金與已入帳配息沒被算進去，
+  // 原本是另外列出來、標「起點未含」，讓使用者自己加。
+  // 2026-12-04 實例：起點顯示 −192,063，底下要再加 382,000＋8,147＋12,740＋57
+  // 才回到實際的 210,881。一個叫「總額」的數字跟帳戶差 402,944，那個名字就是錯的。
+  //
+  // 代價是起點的可信度下降：交割是券商給的，入金是自己填的，配息是估的。
+  // 這是取捨後的選擇，配息有誤差時由使用者自己補一筆調整。
+  // 總額不變，只是把同樣幾筆錢從「底下四列」搬到「起點裡」，所以走完的餘額一樣。
+  var folded = 0;
+  if (anchor && start != null) {
+    items = items.filter(function (x) {
+      if (x.kind === 'settle' || x.d > anchor) return true;   // 交割本來就在起點裡
+      folded += x.amt;
+      return false;
+    });
+    start += folded;
+  }
   var run = start;
   items.forEach(function (x) {
     if (run == null) { x.bal = null; return; }
     run += x.amt;
     x.bal = run;
   });
-  return { start: start, rows: items, end: run, hasDiv: !!divs };
+  return { start: start, rows: items, end: run, hasDiv: !!divs, folded: folded };
 }
 
 // 某一天結束時的預估餘額（下單視窗、提醒用）。沒填帳戶餘額回 null。
