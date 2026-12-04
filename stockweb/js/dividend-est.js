@@ -329,8 +329,14 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
   };
 
   // 一個發放月可能有兩次除息（00981B：3/3、3/19 兩次除息分別在 3、4 月發放；推算發放日若撞月不能互相覆蓋）
-  // → 以「發放月｜除息日」為鍵；taken 記錄已有資料的月份，供下方預估判斷是否補月
-  var byMonth = {}, taken = {};
+  // → 一律以「發放月｜除息日」為鍵，真實紀錄與預估都是。
+  //
+  // 原本預估那兩段另外用一個「這個月有沒有東西」的旗標，撞月就跳過，等於整筆丟掉。
+  // 2026-12-04 實測：全市場 217 檔裡有 10 檔月配因此少算，00406A 2027 年只排得出 11 筆
+  // （2/02 除息、加上這檔實際的 27 天落差變成 3/01 發放，又碰上二二八補假順延到 3/02，
+  // 撞上三月自己那一筆就被丟掉），全年少 13,800。00946、00950B、00953B、00985B 各少兩個月。
+  // 一個月發兩次本來就會發生：這檔 2026 年 10 月真的沒發、11 月真的發了兩次。
+  var byMonth = {};
   recs.forEach(function (r) {
     var pay = payOf(r); if (!pay) return;
     if (+pay.slice(0, 4) !== year) return;   // 只算發放年為今年者
@@ -340,7 +346,6 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
       perShare: r.amount != null ? r.amount : lastAmt,
       status: pay <= todayIso ? 'actual' : 'est'
     };
-    taken[pm] = true;
   });
   // 預估（僅補未填、晚於最後已領月的發放月）
   var lastActualM = 0;
@@ -348,15 +353,21 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
   var hasPrior = recs.some(function (r) { var p = payOf(r); return p && +p.slice(0, 4) === year - 1; });
   if (hasPrior && !forceStep) {
     // 有去年同期：以「去年發放月 ＋12」投影（自然吻合不規則配息的實際月份）
-    recs.forEach(function (r) {
-      var pay = payOf(r); if (!pay || +pay.slice(0, 4) !== year - 1) return;
-      var projPay = _divPayRoll(_addMonths(pay, 12)), pm = +projPay.slice(5, 7);
-      if (taken[pm] || pm <= lastActualM) return;
+    //
+    // 哪幾筆還要投影，照順序對應，不看月份：去年第 1 筆對今年第 1 筆、第 2 筆對第 2 筆。
+    // 今年已經有幾筆真實紀錄，就從去年的第幾筆之後開始投影。
+    // 原本用「這個月有沒有東西」判斷，去年同一個月發兩次時第二次會被當成重複而丟掉；
+    // 公告是照先後順序出來的，所以順序對應既不會重複算已公告的，也不會因為撞月少一筆。
+    var priorPays = recs.map(function (r) { return { r: r, pay: payOf(r) }; })
+      .filter(function (x) { return x.pay && +x.pay.slice(0, 4) === year - 1; })
+      .sort(function (a, b) { return a.pay < b.pay ? -1 : 1; });
+    priorPays.slice(Object.keys(byMonth).length).forEach(function (x) {
+      var projPay = _divPayRoll(_addMonths(x.pay, 12)), pm = +projPay.slice(5, 7);
+      if (pm <= lastActualM) return;     // 已經領完的月份不補，那是過去的事
       // derivedPay 一律 true：這一筆的發放日是「去年那一筆 ＋12 個月」投影出來的，
       // 不管去年那一筆當初有沒有公告過。原本寫 !r.payDate 等於把去年的公告狀態
       // 當成明年的，2026-11-20 實測有 29 格被標成已公告，裡面包含 2027 年的投影。
-      byMonth[pm + '|proj'] = { month: pm, exDate: r.exDate ? _addMonths(r.exDate, 12) : null, payDate: projPay, derivedPay: true, perShare: lastAmt, status: 'est' };
-      taken[pm] = true;
+      byMonth[pm + '|proj|' + x.r.exDate] = { month: pm, exDate: x.r.exDate ? _addMonths(x.r.exDate, 12) : null, payDate: projPay, derivedPay: true, perShare: lastAmt, status: 'est' };
     });
   } else {
     // 新配息檔（無去年資料）：依頻率自最近一次發放往後推
@@ -372,9 +383,10 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
       var ppay = _divPayRoll(new Date(Date.parse(pex) + gap * 86400000).toISOString().slice(0, 10));
       var yy = +ppay.slice(0, 4), mm = +ppay.slice(5, 7);
       if (yy > year) break;
-      if (yy === year && !taken[mm] && mm > lastActualM) {
-        byMonth[mm + '|proj'] = { month: mm, exDate: pex, payDate: ppay, derivedPay: true, perShare: lastAmt, status: 'est' };
-        taken[mm] = true;
+      // 撞到同一個發放月照放，鍵帶除息日所以不會互相覆蓋：每一次除息都是真的會配，
+      // 只是落在哪個月由發放日決定。二月只有 28 天，月配的那一筆很容易被擠到三月。
+      if (yy === year && mm > lastActualM) {
+        byMonth[mm + '|proj|' + pex] = { month: mm, exDate: pex, payDate: ppay, derivedPay: true, perShare: lastAmt, status: 'est' };
       }
     }
   }
@@ -994,6 +1006,11 @@ function renderDividendEst() {
     + '一格裝兩次除息時，只有兩次都公告了才加底線。</dd>'
     + '<dt>月份總覽</dt><dd>本月（上月除息、本月發放）起 12 個月。跨到明年的月份以今年各次配息投影，' +
     '每股金額取最近一次已知值、張數用目前持股。</dd>' +
+    '<dt>月配為什麼會有空月份</dt><dd>歸月看的是<b>發放日</b>，不是除息日。' +
+    '除息到發放隔約四週，二月只有 28 天，月初除息的那一筆常常被擠到三月發放，' +
+    '於是二月空著、三月領兩次。這不是少配一次，那個月的錢在下一格。' +
+    '把連續兩格加起來才是這兩個月的實際進帳。' +
+    '真實紀錄也會這樣：00406A 2026 年 10 月沒有進帳，11 月進帳兩次。</dd>' +
     '<dt>空格的兩種意思</dt><dd><span class="na-gap">✕</span> 是<b>資料源沒給</b>，' +
       '按「重新整理」有機會會有；<span class="dm-dim">—</span> 是<b>資料拿到了但算不出來</b>' +
       '（樣本不足、不適用），重抓也不會變。滑過去會說是哪一種。</dd>' +
