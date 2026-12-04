@@ -361,7 +361,26 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
     var priorPays = recs.map(function (r) { return { r: r, pay: payOf(r) }; })
       .filter(function (x) { return x.pay && +x.pay.slice(0, 4) === year - 1; })
       .sort(function (a, b) { return a.pay < b.pay ? -1 : 1; });
-    priorPays.slice(Object.keys(byMonth).length).forEach(function (x) {
+    // ── 換配息週期的那一年：退場的舊週期不要再投影 ──
+    //
+    // 00770 原本連續七年一月除息，2026 年改制，多出 9/16 那一次。
+    // 去年有兩筆，照順序對應就投影成明年兩筆，但一月那一輪已經不存在了。
+    //
+    // 判斷依據是「這一檔一年該配幾次」，而且只採信可靠來源（手動登錄／MoneyDJ／
+    // 交易所官方規格）。從除息紀錄推出來的頻率不能拿來當上限：換週期那一年的紀錄
+    // 本來就不規則，推出來的頻率是錯的，用錯的數字去砍會砍掉真的會配的。
+    //
+    // 只套用在季配以上。月配與雙月配的發放日往後挪個幾天就可能讓某一個年度多出一筆
+    // （二月只有 28 天，月初除息的常被擠到三月），那筆錢是真的領得到的，不能砍。
+    // 季配間隔三個月，一個年度最多排得下四次，多出來的一定是換週期，不是日期位移。
+    var ovStep = (typeof _divFreqOverride === 'function') ? _divFreqOverride(code) : null;
+    var pend = priorPays.slice(Object.keys(byMonth).length);
+    if (ovStep && ovStep >= 3) {
+      var room = Math.round(12 / ovStep) - Object.keys(byMonth).length;
+      if (room < 0) room = 0;
+      if (pend.length > room) pend = pend.slice(pend.length - room);   // 留新的那一輪
+    }
+    pend.forEach(function (x) {
       var projPay = _divPayRoll(_addMonths(x.pay, 12)), pm = +projPay.slice(5, 7);
       if (pm <= lastActualM) return;     // 已經領完的月份不補，那是過去的事
       // derivedPay 一律 true：這一筆的發放日是「去年那一筆 ＋12 個月」投影出來的，
