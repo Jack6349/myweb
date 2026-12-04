@@ -198,7 +198,8 @@ async function _rmCondNear() {
     return {
       id: 'wn|' + h.code + '|' + h.side + '|' + _rmIso(), k: 'near', lv: 2,
       s: h.code + (buy ? ' 跌到買進提醒價 ' : ' 漲到賣出提醒價 ') + h.th
-         + '，現價 ' + (h.px != null ? h.px : '—'),
+         + '，現價 ' + (h.px != null ? h.px : '—')
+         + (h.latched ? '（已退回門檻另一側，還在一個升降單位之內，仍算成立）' : ''),
       w: '門檻在「關注股票 → 近期關注」設定'
     };
   });
