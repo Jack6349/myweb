@@ -158,51 +158,33 @@ async function _rmCondSettle() {
   return out;
 }
 
-// 三、停損停利觸發（門檻在停損停利那一頁設定，這裡只讀結果）
+// 三、停損停利的含息獲利率門檻
+//
+// 價格門檻（停利價／停損價／買進價）不在這裡了，搬到頂欄的「警示」抽屜：
+// 價格要當下就看到，混在這六條裡會被洗掉。這一條只留獲利率，
+// 它跟現價不是同一種東西，「門檻 20、現價 20.1」那種一列的格式套不上去。
 function _rmCondAlert() {
-  if (typeof loadAlerts !== 'function' || typeof evalAlert !== 'function') return [];
+  if (typeof loadAlerts !== 'function') return [];
   var all = loadAlerts(), out = [];
   var pos = (typeof _positions !== 'undefined' && _positions) ? _positions : [];
   pos.forEach(function (p) {
-    var code = String(p.code);
-    if (!all[code]) return;
-    // 價格與獲利率的來源跟即時持股同一套：即時報價優先，沒有才用券商的 last_price。
+    var code = String(p.code), a = all[code];
+    if (!a || (a.tpRate == null && a.slRate == null)) return;
     // 獲利率一定要用含息（invMetrics 的 wrate），停損停利頁的門檻就是對含息比的。
-    var r0 = (typeof _rows === 'object' && _rows) ? _rows[code] : null;
-    var px = (r0 && r0.close != null) ? r0.close : (p.last_price != null ? p.last_price : null);
-    if (px == null) return;
     var m0 = (typeof invMetrics === 'function') ? invMetrics(p) : null;
     var pr = m0 ? m0.wrate : null;
-    var hit = evalAlert(code, px, pr);
+    if (pr == null) return;
+    var hit = null;
+    if (a.tpRate != null && pr >= a.tpRate) hit = { w: '停利', th: a.tpRate };
+    else if (a.slRate != null && pr <= a.slRate) hit = { w: '停損', th: a.slRate };
     if (!hit) return;
     out.push({
-      id: 'al|' + code + '|' + hit + '|' + _rmIso(), k: 'alert', lv: 2,
-      s: code + ' 觸及' + (hit === 'sell' ? '停利停損' : '買進') + '門檻，現價 ' + px,
-      w: '門檻在「停損停利」頁設定'
+      id: 'alr|' + code + '|' + hit.w + '|' + _rmIso(), k: 'alert', lv: 2,
+      s: code + ' 含息獲利率 ' + pr.toFixed(2) + '% 觸及' + hit.w + '門檻 ' + hit.th + '%',
+      w: '門檻在「停損停利」頁設定；價格門檻看頂欄的「警示」'
     });
   });
   return out;
-}
-
-// 三之二、近期關注的買進／賣出提醒價
-//
-// 與上面那一條（停損停利）的差別：那一條只掃持股，比對的還有含息獲利率；
-// 這一條掃「近期關注」清單，只比價格，而且那幾檔多半不是持股。
-// 價格由 wnAlertHits 負責取得（訂閱中的用訂閱價，沒訂閱的自己抓快照），
-// 所以不在那一頁也會響。
-async function _rmCondNear() {
-  if (typeof wnAlertHits !== 'function') return [];
-  var hits = await wnAlertHits();
-  return hits.map(function (h) {
-    var buy = h.side === 'buy';
-    return {
-      id: 'wn|' + h.code + '|' + h.side + '|' + _rmIso(), k: 'near', lv: 2,
-      s: h.code + (buy ? ' 跌到買進提醒價 ' : ' 漲到賣出提醒價 ') + h.th
-         + '，現價 ' + (h.px != null ? h.px : '—')
-         + (h.latched ? '（已退回門檻另一側，還在一個升降單位之內，仍算成立）' : ''),
-      w: '門檻在「關注股票 → 近期關注」設定'
-    };
-  });
 }
 
 // 四、除息最後買進日
@@ -401,7 +383,6 @@ async function rmTick() {
     try { list = list.concat(await _rmCondRod()); } catch (e) { hush('remind', e); }
     try { list = list.concat(await _rmCondSettle()); } catch (e) { hush('remind', e); }
     try { list = list.concat(_rmCondAlert()); } catch (e) { hush('remind', e); }
-    try { list = list.concat(await _rmCondNear()); } catch (e) { hush('remind', e); }
     try { list = list.concat(_rmCondEx()); } catch (e) { hush('remind', e); }
     try { list = list.concat(_rmCondUsage()); } catch (e) { hush('remind', e); }
     try { list = list.concat(_rmCondDivSrc()); } catch (e) { hush('remind', e); }
@@ -410,6 +391,9 @@ async function rmTick() {
     _rmFire(list);
     rmRenderBadge();
     if (_rmOpen) rmRenderPanel();
+    // 價格警示跟著同一輪跑，不另開計時器：
+    // 另開一套會讓近期關注那幾檔的快照每輪被抓兩次。
+    try { if (typeof paTick === 'function') await paTick(); } catch (e) { hush('remind', e); }
   } finally {
     _rmBusy = false;
     clearTimeout(_rmTimer);
@@ -433,12 +417,15 @@ function rmToggle() {
   var p = document.getElementById('rm-pop');
   if (!p) return;
   p.hidden = !_rmOpen;
-  if (_rmOpen) { rmRenderPanel(); rmTick(); }
+  if (_rmOpen) {
+    if (typeof _paOpen !== 'undefined' && _paOpen && typeof paToggle === 'function') paToggle();
+    rmRenderPanel(); rmTick();
+  }
 }
 
 function _rmRow(c, when) {
   return '<div class="rm-row rm-lv' + (c.lv || 1) + '">'
-    + '<span class="rm-k">' + ({ rod: '委託', settle: '交割', alert: '門檻', near: '關注', ex: '除息', usage: '流量', night: '夜盤', sox: '費半' }[c.k] || '—') + '</span>'
+    + '<span class="rm-k">' + ({ rod: '委託', settle: '交割', alert: '報酬', ex: '除息', usage: '流量', divsrc: '配息', night: '夜盤', sox: '費半' }[c.k] || '—') + '</span>'
     + '<span class="rm-s">' + c.s + (when ? '<i class="rm-when">' + when + '</i>' : '') + '</span>'
     + '<span class="rm-w">' + (c.w || '') + '</span></div>';
 }
@@ -457,19 +444,20 @@ function rmRenderPanel() {
     + (now || '<div class="rm-none">沒有成立的條件</div>')
     + '<div class="rm-sec">最近觸發（只在條件從未觸發變成觸發那一刻記一次，保留兩天）</div>'
     + (log || '<div class="rm-none">兩天內沒有觸發紀錄</div>')
-    + '<div class="nb">七條的判斷方式與它們的限制。'
+    + '<div class="nb">六條的判斷方式與它們的限制。'
+    + '價格門檻不在這裡，在左邊的「警示」抽屜：價格要當下就看到，混在這六條裡會被洗掉。'
     + '<b>委託</b>：收盤前 ' + RM_ROD_MIN + ' 分鐘內還有未成交的委託就成立。ROD 當日有效，收盤即失效。'
     + '<b>交割</b>：券商 settlements 的應付金額與日期。'
     + '這裡看不到銀行餘額（account_balance 回 0 並附「非信用銀行帳戶」），所以只報金額，不判斷夠不夠。'
-    + '<b>門檻</b>：停損停利頁設定的價格與報酬率門檻，只掃持股，這裡只讀結果，不在這裡設定。'
-    + '<b>關注</b>：「關注股票 → 近期關注」那一頁設的買進價與賣出價，掃的是那一份清單（多半不是持股）。'
-    + '那幾檔沒訂閱報價時自己抓快照，所以不在那一頁也會響。只比價格，不管配息，也不管為什麼跌到那裡。'
+    + '<b>報酬</b>：停損停利頁設定的含息獲利率門檻，只掃持股，這裡只讀結果，不在這裡設定。'
+    + '同一頁的價格門檻在「警示」那邊。'
     + '<b>除息</b>：下一個交易日除息的持股與關注標的，今天是最後買進日。'
     + '<b>流量</b>：Shioaji 每日 500MB，開盤日早上 8:00 重置。超過時行情查詢回空值不報錯，'
     + '所以用現場量到的消耗速率外推到 13:30，推出來會超過才說話，不拍一個百分比當門檻。'
     + '<b>夜盤與費半</b>：門檻取各自兩年日報酬分布的 p5 與 p95，雙向都標——'
     + '多頭上漲時一樣會下單，只標跌會漏掉一半的場合。'
-    + '<b>共同限制</b>：這一頁關著就不會判斷，沒有推播。國定假日只靠星期判斷，'
+    + '<b>共同限制</b>：這一頁關著就不會判斷，也沒有推播（通知只有「警示」那邊有）。'
+    + '國定假日只靠星期判斷，'
     + '會被當成交易日，但那天一條都不會成立。</div>';
 }
 

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=510">
+<link rel="stylesheet" href="css/app.css?v=511">
 </head>
 <body>
 
@@ -52,9 +52,13 @@
   <button data-view="watch" onclick="openWatch()">關注股票</button>
   <button data-view="rebound" onclick="openRebound()">進場訊號板</button>
   <button data-view="params" onclick="openParams()">參數設定</button>
-  <button id="rm-btn" class="rm-btn" onclick="rmToggle()">提醒<span id="rm-badge" class="rm-badge" style="display:none"></span></button>
+  <!-- 兩顆抽屜鈕包在一起：功能列是橫向捲動的，分開各自 sticky 會互相擠掉 -->
+  <span class="hdr-dw">
+    <button id="pa-btn" class="pa-btn" onclick="paToggle()" title="價格警示：近期關注的買賣提醒價與停損停利的價格門檻">警示<span id="pa-badge" class="rm-badge" style="display:none"></span><span id="pa-dot" class="pa-dot" style="display:none"></span></button>
+    <button id="rm-btn" class="rm-btn" onclick="rmToggle()">提醒<span id="rm-badge" class="rm-badge" style="display:none"></span></button>
+  </span>
 </nav>
-<div class="rm-anchor"><div id="rm-pop" class="rm-pop" hidden></div></div>
+<div class="rm-anchor"><div id="pa-pop" class="rm-pop pa-pop" hidden></div><div id="rm-pop" class="rm-pop" hidden></div></div>
 
 <!-- 頂欄抽屜：零高度的定位容器，抽屜浮在內容上方，展開時下方表格不位移 -->
 <div class="dw-anchor"><div id="dw" class="dw" hidden></div></div>
@@ -517,7 +521,7 @@
 <script src="js/style-drift.js?v=20"></script>
 <script src="js/style-drift-doc.js?v=19"></script>
 <script src="js/watch.js?v=64"></script>
-<script src="js/watch-near.js?v=3"></script>
+<script src="js/watch-near.js?v=4"></script>
 <script src="js/etf-screen.js?v=68"></script>
 <script src="js/etf-new.js?v=7"></script>
 <script src="js/chart.js?v=39"></script>
@@ -540,7 +544,8 @@
 <script src="js/ovcard.js?v=39"></script>
 <script src="js/ovbond.js?v=34"></script>
 <script src="js/news.js?v=94"></script>
-<script src="js/remind.js?v=11"></script>
+<script src="js/price-alert.js?v=1"></script>
+<script src="js/remind.js?v=12"></script>
 <script src="js/trend.js?v=35"></script>
 <script src="js/signals.js?v=32"></script>
 <script src="js/alerts.js?v=45"></script>
