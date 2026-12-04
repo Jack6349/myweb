@@ -209,7 +209,8 @@ function paTestNoti() {
   _paTestTimer = setTimeout(function () {
     try {
       new Notification('價格警示　測試', {
-        body: '測試通知。真正的警示只在分頁退到背景時才發。', tag: 'pa|test'
+        // 內文要短：Windows 的通知只給兩行，長了會從中間斷掉
+        body: '收到這則就代表通知可用', tag: 'pa|test'
       });
     } catch (e) { hush('price-alert', e); }
   }, 5000);
