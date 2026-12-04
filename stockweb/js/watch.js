@@ -142,16 +142,43 @@ function _wtRenderSug() {
   var el = document.getElementById('wt-sug');
   if (!el) return;
   if (!_wtSug.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
-  var have = {}; _wtLoad().forEach(function (c) { have[c] = true; });
+  // 搜尋框由「關注股票」與「近期關注」共用，所以「已加入」要比對當下那一份清單，
+  // 按下去也要加進當下那一份。共用是因為兩邊要找的東西完全一樣（全市場三千多檔），
+  // 複製一份搜尋框只會多一個要同步維護的地方。
+  var near = (typeof _wtTab !== 'undefined' && _wtTab === 'near' && typeof wnAddFromSearch === 'function');
+  var have = {};
+  (near ? _wnCodes() : _wtLoad()).forEach(function (c) { have[c] = true; });
   el.innerHTML = _wtSug.map(function (x) {
     var added = have[x.c];
-    return '<div class="wt-sug-item' + (added ? ' added' : '') + '" onclick="' + (added ? '' : 'wtAdd(\'' + x.c + '\')') + '">' +
+    var fn = near ? 'wnAddFromSearch' : 'wtAdd';
+    return '<div class="wt-sug-item' + (added ? ' added' : '') + '" onclick="' + (added ? '' : fn + '(\'' + x.c + '\')') + '">' +
       '<span class="wt-sug-c">' + x.c + '</span><span class="wt-sug-n">' + x.n + '</span>' +
       '<span class="wt-sug-a">' + (added ? '已加入' : '＋ 加入') + '</span></div>';
   }).join('');
   el.style.display = '';
 }
 function wtClearSug() { _wtSug = []; _wtRenderSug(); var i = document.getElementById('wt-inp'); if (i) i.value = ''; }
+
+// 切頁籤時把搜尋框對齊現在這一份清單：提示字與右邊的計數都要跟著換，
+// 不然在「近期關注」看到的是「關注 4/30」，按下去卻加到另一份，數字對不起來。
+function wtSyncSearchBar() {
+  var near = (_wtTab === 'near');
+  var inp = document.getElementById('wt-inp');
+  if (inp) {
+    inp.placeholder = near ? '搜尋加入「近期關注」（例：2330、台積電、00919）'
+                           : '輸入代碼或名稱搜尋（例：2330、台積電、00919）';
+  }
+  var info = document.getElementById('watch-info');
+  if (info) {
+    // 切回「關注股票」要把計數換回去，不然那一頁會掛著另一份清單的數字。
+    // 這裡重算不會蓋掉連線狀態以外的東西，連線字樣由 startWatch 下次更新時補回。
+    info.textContent = (_wtIdx || []).length.toLocaleString('zh-TW')
+      + (near ? ' 檔可搜尋｜近期關注 ' + ((typeof _wnCodes === 'function') ? _wnCodes().length : 0)
+                + '/' + ((typeof WN_MAX !== 'undefined') ? WN_MAX : 30)
+              : ' 檔可搜尋｜關注 ' + _wtLoad().length + '/' + WT_MAX);
+  }
+  wtClearSug();
+}
 
 // ── 清單增刪 ──
 async function wtAdd(code) {
@@ -527,7 +554,9 @@ function wtShowTab(tab) {
     var b = document.getElementById('wt-subtab-' + t);
     if (b) b.classList.toggle('active', t === tab);
   });
-  document.getElementById('wt-search-bar').style.display = (tab === 'list') ? '' : 'none';
+  var bar = document.getElementById('wt-search-bar');
+  if (bar) bar.style.display = (tab === 'list' || tab === 'near') ? '' : 'none';
+  if (tab === 'list' || tab === 'near') wtSyncSearchBar();
   document.getElementById('watch-wrap').style.display = (tab === 'list') ? '' : 'none';
   document.getElementById('wt-near-wrap').style.display = (tab === 'near') ? '' : 'none';
   document.getElementById('wt-bond-wrap').style.display = (tab === 'bond') ? '' : 'none';

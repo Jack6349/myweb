@@ -95,6 +95,13 @@ function wnAdd(code) {
   if (_wnTabOn()) startWatchNear().catch(function (e) { hush('watch-near', e); });
   return true;
 }
+// 從共用的搜尋框加入。跟明細裡那顆按鈕的差別只有善後：加成功才清掉搜尋字，
+// 被上限擋掉就留著，使用者看得到自己剛剛按的是哪一檔。
+function wnAddFromSearch(code) {
+  if (!wnAdd(code)) return;
+  if (typeof wtSyncSearchBar === 'function') wtSyncSearchBar();
+  else if (typeof wtClearSug === 'function') wtClearSug();
+}
 function wnRemove(code) {
   code = String(code);
   var list = _wnLoad(), i = -1;
@@ -104,7 +111,7 @@ function wnRemove(code) {
   _wnSave();
   _wnUnsub(code);
   _wnNote = code + ' 已移出近期關注';
-  if (_wnTabOn()) renderWatchNear();
+  if (_wnTabOn()) { renderWatchNear(); if (typeof wtSyncSearchBar === 'function') wtSyncSearchBar(); }
 }
 function _wnTabOn() {
   var v = document.getElementById('watch-view');
@@ -257,8 +264,8 @@ function renderWatchNear() {
   var h = '';
   if (_wnNote) h += '<div class="wt-note">' + _wnNote + '</div>';
   if (!codes.length) {
-    h += '<div class="modal-loading">近期關注還是空的。到任一頁籤點開某一檔的明細，'
-      + '名稱後面有〔＋ 近期關注〕。上限 ' + WN_MAX + ' 檔。</div>';
+    h += '<div class="modal-loading">近期關注還是空的。用上方搜尋框以代碼或名稱加入，'
+      + '或到任一頁籤點開某一檔的明細，名稱後面有〔＋ 近期關注〕。上限 ' + WN_MAX + ' 檔。</div>';
     wrap.innerHTML = h;
     return;
   }
@@ -295,8 +302,9 @@ function renderWatchNear() {
       + '共用一份資料會互相覆蓋，而且兩邊問的事情不同。'
       + '<br>不能告訴你什麼：它只比價格，不管配息、不管為什麼跌到那裡。'
       + '觸發只代表你設的價到了，接下來要看的還是這張表上的其他欄。</dd>' +
-    '<dt>怎麼加進來</dt><dd>任一頁籤點開某一檔的明細，名稱後面有〔＋ 近期關注〕。'
-      + '上限 ' + WN_MAX + ' 檔。</dd>' +
+    '<dt>怎麼加進來</dt><dd>兩個入口。一是上方搜尋框，打代碼或名稱，全市場都找得到，'
+      + '適合心裡已經有那一檔的時候。二是任一頁籤點開某一檔的明細，名稱後面有〔＋ 近期關注〕，'
+      + '適合看完指標才決定要不要追蹤。上限 ' + WN_MAX + ' 檔。</dd>' +
     '<dt>即時性</dt><dd>現價與漲跌盤中即時（進頁籤訂閱、離開退訂）。</dd>' +
     (typeof esStaticNote === 'function' ? esStaticNote(WN_COLS) : '') +
     '<dt>儲存</dt><dd>清單與提醒價都存於本機瀏覽器。</dd>' +
