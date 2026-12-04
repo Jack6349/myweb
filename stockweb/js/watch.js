@@ -191,6 +191,7 @@ function _wtUnsub(code) {
 function stopWatch() {                      // 離開頁面：退訂本頁新訂閱者，歸還額度
   _wtSubbed.slice().forEach(function (code) { _wtUnsub(code); });
   _wtSubbed = [];
+  if (typeof stopWatchNear === 'function') stopWatchNear();   // 近期關注那一份也要還
 }
 
 // ── 進入頁面 ──
@@ -318,7 +319,8 @@ function wtOnShares() {
   var v = document.getElementById('watch-view');
   if (!v || v.style.display === 'none') return;
   try {
-    if (_wtTab === 'bond') { if (typeof renderWatchBond === 'function') renderWatchBond(); }
+    if (_wtTab === 'near') { if (typeof renderWatchNear === 'function') renderWatchNear(); }
+    else if (_wtTab === 'bond') { if (typeof renderWatchBond === 'function') renderWatchBond(); }
     else if (_wtTab === 'act') { if (typeof renderWatchAct === 'function') renderWatchAct(); }
     else if (_wtTab === 'screen') { if (typeof renderEtfScreen === 'function') renderEtfScreen(); }
     else if (_wtTab === 'new') { if (typeof renderEtfNew === 'function') renderEtfNew(); }
@@ -382,7 +384,15 @@ function _wtHeldTag(code) {
     ' onclick="event.stopPropagation();openTradeDetail(\'' + code + '\',' + id + ')">持</button>';
 }
 
-function _wtRowHtml(code) {
+// opt 讓「近期關注」那張表共用這一段，不另外複製一份：
+//   open/toggle＝它自己的展開狀態與切換函式、cols＝它自己的指標欄（少了一年價與一年含息）、
+//   tailCells＝接在指標欄後面的額外儲存格（提醒價那兩欄）、remove＝移除要呼叫誰。
+// 複製一份的話，日後動了「持」標記、漲跌色或徽章只會改到其中一張。
+function _wtRowHtml(code, opt) {
+  opt = opt || {};
+  var isOpen = (opt.open != null) ? opt.open : (_wtOpen === code);
+  var fnToggle = opt.toggle || 'wtToggleDetail';
+  var fnRemove = opt.remove || 'wtRemove';
   var c = _contracts[code], r = _rows[code];
   var price = (r && r.close != null) ? r.close : null;
   var ref = c && c.reference;
@@ -399,9 +409,9 @@ function _wtRowHtml(code) {
   // 才把名稱欄拿掉的，兩顆文字鈕等於把省下來的寬度又吃回去。
   // 展開狀態改用按鈕的選取樣式表示，不再靠 ▼／▶ 兩個字元。
   return '<td class="inv-detail">'
-      + '<button class="btn-detail btn-1w' + (_wtOpen === code ? ' active' : '')
-      + '" title="' + (_wtOpen === code ? '收合明細' : '展開明細：歷年配息、近 12 個月填息、一年走勢')
-      + '" onclick="wtToggleDetail(\'' + code + '\')">細</button>'
+      + '<button class="btn-detail btn-1w' + (isOpen ? ' active' : '')
+      + '" title="' + (isOpen ? '收合明細' : '展開明細：歷年配息、近 12 個月填息、一年走勢')
+      + '" onclick="' + fnToggle + '(\'' + code + '\')">細</button>'
       + (isEtf ? '<button class="btn-detail btn-1w" style="margin-left:4px" title="成份股"'
           + ' onclick="openConstituents(\'' + code + '\')">成</button>' : '')
       + '</td>' +
@@ -415,17 +425,26 @@ function _wtRowHtml(code) {
       + (price != null ? '<span class="rb-bpx">' + price.toFixed(2) + '</span>' : '—') + '</td>' +
     '<td class="num ' + ccls + '">' + (chgAmt == null ? '—'
       : chgMarkSpan(fmtChg(chgAmt), chgPct) + '　' + chgMarkSpan(fmtPct(chgPct), chgPct)) + '</td>' +
-    (typeof esWatchCells === 'function' ? esWatchCells(code) : '') +      // ETF 評比指標（etf-screen.js）
-    '<td><button class="swap-mini" onclick="wtRemove(\'' + code + '\')">移除</button></td>';
+    (typeof esWatchCells === 'function' ? esWatchCells(code, opt.cols) : '') +      // ETF 評比指標（etf-screen.js）
+    (opt.tailCells || '') +
+    '<td><button class="swap-mini" onclick="' + fnRemove + '(\'' + code + '\')">移除</button></td>';
 }
 
 // SSE tick：單列即時更新
 function renderWatchRow(code) {
-  var tr = document.getElementById('wt-tr-' + String(code));
+  code = String(code);
+  _wtRedrawRow(document.getElementById('wt-tr-' + code), code, null);
+  // 近期關注那張表也要跟著動：同一檔可能同時在兩份清單裡
+  if (typeof _wnRowHtml === 'function') _wtRedrawRow(document.getElementById('wn-tr-' + code), code, _wnRowHtml);
+}
+// 盤中每筆 tick 都會進來。這一列裡有正在輸入的提醒價時不重畫：
+// 重畫會把輸入框換成新的一個，游標跟還沒打完的數字一起消失。
+function _wtRedrawRow(tr, code, fn) {
   if (!tr) return;
-  tr.innerHTML = _wtRowHtml(String(code));
-  // 單列重畫（盤中每筆 tick）也要補，否則徽章會變回空框。
-  // rbDayBars 有快取，不會重複發請求。
+  var a = document.activeElement;
+  if (a && a !== document.body && tr.contains(a)) return;
+  tr.innerHTML = fn ? fn(code) : _wtRowHtml(code);
+  // 單列重畫也要補徽章，否則會變回空框。rbDayBars 有快取，不會重複發請求。
   if (typeof rbStreakFill === 'function') rbStreakFill(tr);
 }
 
@@ -499,22 +518,24 @@ var WT_TAB_LS = 'watch_tab_v1';
 function wtRestoreTab() {
   var t = null;
   try { t = localStorage.getItem(WT_TAB_LS); } catch (e) {}
-  if (/^(list|bond|act|screen)$/.test(t || '') && t !== 'list') wtShowTab(t);
+  if (/^(list|near|bond|act|screen|new)$/.test(t || '') && t !== 'list') wtShowTab(t);
 }
 function wtShowTab(tab) {
   _wtTab = tab;
   try { localStorage.setItem(WT_TAB_LS, tab); } catch (e) {}
-  ['list', 'bond', 'act', 'screen', 'new'].forEach(function (t) {
+  ['list', 'near', 'bond', 'act', 'screen', 'new'].forEach(function (t) {
     var b = document.getElementById('wt-subtab-' + t);
     if (b) b.classList.toggle('active', t === tab);
   });
   document.getElementById('wt-search-bar').style.display = (tab === 'list') ? '' : 'none';
   document.getElementById('watch-wrap').style.display = (tab === 'list') ? '' : 'none';
+  document.getElementById('wt-near-wrap').style.display = (tab === 'near') ? '' : 'none';
   document.getElementById('wt-bond-wrap').style.display = (tab === 'bond') ? '' : 'none';
   document.getElementById('wt-act-wrap').style.display = (tab === 'act') ? '' : 'none';
   document.getElementById('wt-screen-wrap').style.display = (tab === 'screen') ? '' : 'none';
   document.getElementById('wt-new-wrap').style.display = (tab === 'new') ? '' : 'none';
-  if (tab === 'new') { if (typeof startEtfNew === 'function') startEtfNew(false); }
+  if (tab === 'near') { if (typeof startWatchNear === 'function') startWatchNear().catch(function (e) { hush('watch', e); }); }
+  else if (tab === 'new') { if (typeof startEtfNew === 'function') startEtfNew(false); }
   else if (tab === 'screen') { if (typeof startEtfScreen === 'function') { renderEtfScreen(); startEtfScreen(false); } }
   else if (tab === 'bond') { _wtBondLoad(); renderWatchBond(); wtBondRefreshPx(); _wtMetricsPrep('bond'); }
   else if (tab === 'act') { _wtActLoadCache(); renderWatchAct(); wtActRefreshPx(); _wtMetricsPrep('act'); }

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=508">
+<link rel="stylesheet" href="css/app.css?v=509">
 </head>
 <body>
 
@@ -274,6 +274,7 @@
   <div id="watch-view" style="display:none">
     <div class="tx-subtabs">
       <button id="wt-subtab-list" class="tx-subtab active" onclick="wtShowTab('list')">關注股票</button>
+      <button id="wt-subtab-near" class="tx-subtab" onclick="wtShowTab('near')">近期關注</button>
       <button id="wt-subtab-bond" class="tx-subtab" onclick="wtShowTab('bond')">債券 ETF</button>
       <button id="wt-subtab-act" class="tx-subtab" onclick="wtShowTab('act')">主動式 ETF</button>
       <button id="wt-subtab-screen" class="tx-subtab" onclick="wtShowTab('screen')">ETF 評比</button>
@@ -289,6 +290,7 @@
       <span id="watch-info" style="font-size:13px;color:var(--text2)"></span>
     </div>
     <div id="watch-wrap"></div>
+    <div id="wt-near-wrap" style="display:none"></div>
     <div id="wt-bond-wrap"></div>
     <div id="wt-act-wrap"></div>
     <div id="wt-screen-wrap" style="display:none"></div>
@@ -514,8 +516,9 @@
 <script src="js/asset.js?v=11"></script>
 <script src="js/style-drift.js?v=20"></script>
 <script src="js/style-drift-doc.js?v=19"></script>
-<script src="js/watch.js?v=62"></script>
-<script src="js/etf-screen.js?v=67"></script>
+<script src="js/watch.js?v=63"></script>
+<script src="js/watch-near.js?v=1"></script>
+<script src="js/etf-screen.js?v=68"></script>
 <script src="js/etf-new.js?v=7"></script>
 <script src="js/chart.js?v=39"></script>
 <script src="js/pvhist.js?v=31"></script>
@@ -537,7 +540,7 @@
 <script src="js/ovcard.js?v=39"></script>
 <script src="js/ovbond.js?v=34"></script>
 <script src="js/news.js?v=94"></script>
-<script src="js/remind.js?v=9"></script>
+<script src="js/remind.js?v=10"></script>
 <script src="js/trend.js?v=35"></script>
 <script src="js/signals.js?v=32"></script>
 <script src="js/alerts.js?v=45"></script>

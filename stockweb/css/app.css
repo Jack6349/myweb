@@ -473,10 +473,17 @@ html, body { overflow-x: clip; }
    整列鋪底色會把現價、損益那些要讀的數字壓在色塊上，同時觸發兩三檔時整個表像壞掉。 */
 .inv-table tr.alert-sell td.inv-code, .live-table tr.alert-sell td.inv-code { background: rgba(255,70,70,.30) !important; }
 .inv-table tr.alert-buy  td.inv-code, .live-table tr.alert-buy  td.inv-code { background: rgba(30,200,90,.28) !important; }
-.al-table .al-in { width: 68px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; padding: 4px 6px; border-radius: 6px; text-align: right; font-family: var(--font); }
-.al-table .al-in:focus { border-color: var(--accent); outline: none; }
-.al-table th.al-red { color: var(--up); }
-.al-table th.al-green { color: var(--down); }
+.al-table .al-in, .wn-table .al-in { width: 68px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; padding: 4px 6px; border-radius: 6px; text-align: right; font-family: var(--font); }
+.al-table .al-in:focus, .wn-table .al-in:focus { border-color: var(--accent); outline: none; }
+.al-table th.al-red, .wn-table th.al-red { color: var(--up); }
+.al-table th.al-green, .wn-table th.al-green { color: var(--down); }
+/* 觸發中的提醒價：只亮邊框。紅綠在這幾張表是漲跌，不能拿來標狀態 */
+.wn-table .al-in.wn-hit { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2) inset; }
+/* 展開明細裡的〔＋ 近期關注〕：接在名稱後面，不另外開一欄 */
+.es-dadd { margin-left: 10px; background: var(--bg); border: 1px solid var(--border); color: var(--text2);
+  font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer; font-family: var(--font); }
+.es-dadd:hover { border-color: var(--accent2); color: var(--text); }
+.es-dadd.on { border-color: var(--accent2); color: var(--accent2); }
 
 /* ── 籌碼淨值（L2+L3） ── */
 .sig-card { background: var(--bg3); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
