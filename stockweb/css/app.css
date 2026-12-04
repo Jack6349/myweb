@@ -3245,8 +3245,33 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
    沒有 data-view 的提醒鈕會因此被擠到最前面，所以用 flex order 固定在最右。
    功能列本身是 overflow-x:auto，按鈕多的時候最右邊會被捲出畫面——
    提醒鈕捲掉就失去意義，所以同時 sticky 在右緣，底色蓋住捲過去的按鈕。 */
-.rm-btn { order: 999; margin-left: auto; position: sticky; right: 0; z-index: 1;
+.hdr-dw { order: 999; margin-left: auto; position: sticky; right: 0; z-index: 1;
+          display: flex; align-items: center; gap: 6px; flex-shrink: 0;
           background: var(--bg2); box-shadow: -10px 0 10px 2px var(--bg2); }
+.rm-btn { flex-shrink: 0; }
+/* 警示：價格門檻專用，跟提醒分開，因為價格要當下就看到 */
+.pa-btn { flex-shrink: 0; position: relative; }
+.pa-btn.pa-on { border-color: var(--warn); color: var(--warn); }
+/* 小點：第一區空的、但第二區有還沒看過的紀錄。
+   進行中的警示跟「剛剛發生過但你不在座位」是兩件事，不混成同一個數字。 */
+.pa-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+          background: var(--text3); margin-left: 6px; vertical-align: 1px; }
+.pa-pop .pa-noti { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+                   padding: 6px 0 2px; }
+.pa-nb { background: var(--bg3); border: 1px solid var(--border); color: var(--text2);
+         font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+         font-family: var(--font); }
+.pa-nb:hover { border-color: var(--accent2); color: var(--text); }
+.pa-nt { font-size: 11.5px; color: var(--text3); }
+.pa-row { display: grid; grid-template-columns: 44px 1fr; gap: 8px;
+          padding: 5px 2px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+.pa-k { font-size: 11px; font-weight: 700; color: var(--text3); padding-top: 2px; }
+.pa-s { color: var(--warn); font-weight: 700; }
+/* 已回落：暗色。紅綠在這個專案是漲跌，不能拿來標狀態 */
+.pa-row.pa-dim .pa-s { color: var(--text3); font-weight: 400; }
+.pa-when { font-style: normal; color: var(--text3); font-size: 11px; font-weight: 400; margin-left: 8px; }
+.pa-stale { display: block; font-style: normal; color: var(--text2);
+            font-size: 11.5px; font-weight: 400; }
 .rm-btn.rm-on { border-color: var(--warn); color: var(--warn); }
 .rm-badge { display: inline-block; min-width: 16px; height: 16px; line-height: 16px;
             margin-left: 6px; padding: 0 4px; border-radius: 8px;

@@ -15,7 +15,6 @@
 var WN_LS = 'watch_near_v1';            // [{ c, e }]：代號與交易所（提醒要自己抓價，先存起來才不用再查合約）
 var WN_AL_LS = 'watch_near_alert_v1';   // { code: { buy, sell } }
 var WN_SORT_LS = 'watch_near_sort_v1';
-var WN_LATCH_LS = 'watch_near_latch_v1';   // { 'code|side': 'YYYY-MM-DD' }：今天已觸發且還鎖著的
 var WN_MAX = 30;                        // 比照「關注股票」；訂閱額度 200 檔，持股與兩份清單加起來還有餘裕
 
 // 欄位：比照「關注股票」自選，去掉一年價（g12）與一年含息（tr12）
@@ -23,7 +22,6 @@ var WN_COLS = ['rank', 'score', 'y1', 'yEst', 'yCost', 'yCons', 'trend', 'y12', 
                'g6', 'tr6', 'size', 'fee', 'prem'];
 
 var _wnList = null, _wnAl = null, _wnOpen = null, _wnSubbed = [], _wnNote = '';
-var _wnLatch = null;
 var _wnPx = {};        // 提醒自己抓回來的快照價（不寫進 _rows，免得跟訂閱那一份打架）
 var _wnSort = (function () { try { return localStorage.getItem(WN_SORT_LS) || ''; } catch (e) { return ''; } })();
 
@@ -71,82 +69,19 @@ function wnSetAlert(code, side, value) {
   a[side] = (v == null || isNaN(v)) ? null : v;
   all[code] = a;
   _wnAlSave();
-  // 門檻改了就是新的一題，舊的鎖不能留：55 鎖著的時候改成 50，
-  // 不清掉就會用舊事件的鎖去判斷新門檻。
-  var L = _wnLatchLoad();
-  if (L[code + '|' + side]) { delete L[code + '|' + side]; _wnLatchSave(); }
+  // 門檻改了就是新的一題：正在成立的那一筆由「警示」自己丟掉，這裡不必處理。
   if (typeof rmTick === 'function') rmTick();      // 設完立刻重算，不等下一輪輪詢
 }
 function _wnAlOf(code) { return _wnAlLoad()[String(code)] || {}; }
 
-// ── 防抖：越過門檻就鎖住，要退回超過一個最小升降單位才解除 ──
+// ── 提醒價的判斷不在這裡 ──
 //
-// 要解決的事：價格停在門檻上來回跳的時候，同一檔會反覆出現又消失在「現在成立」裡。
-// 55.00 成立、55.05 解除、55.00 又成立，一條真實事件被報成好幾次，
-// 而且每解除一次就重新武裝，紀錄清單也跟著多一列。
+// 成不成立、退回多少才算解除、兩區怎麼分，全部在 price-alert.js（頂欄「警示」抽屜）。
+// 這一頁只負責兩件事：讓你設門檻，以及把每一個門檻配上它現在的價交出去。
+// 為什麼不各留一份：狀態留兩份就會互相矛盾，表格說成立、抽屜說解除，兩個都在畫面上。
 //
-// 退回多少才算真的離開：取這一檔的最小升降單位，也就是交易所規定的檔位。
-// 這個數字不是我訂的，是制度給的，而且它本來就隨價位變。
-// 選它的理由：價格能做的最小動作就是一檔，所以「只動一檔」本來就不該算離開門檻；
-// 要再寬就得自己發明一個百分比，那是沒有依據的數字。
-//
-// 它擋不掉什麼：真的往反方向走了兩檔以上再回頭，照樣算新的一次。
-// 那是價格真的離開又回來，不是雜訊，報兩次是對的。
-//
-// 鎖只在當天有效，日期一換就重新算，所以不會有昨天的提醒掛在今天。
-function _wnTickSize(code, px) {
-  px = +px || 0;
-  // ETF（受益憑證）兩檔：未滿 50 元 0.01、50 元以上 0.05
-  if (/^0/.test(String(code))) return px < 50 ? 0.01 : 0.05;
-  // 個股六檔
-  if (px < 10) return 0.01;
-  if (px < 50) return 0.05;
-  if (px < 100) return 0.1;
-  if (px < 500) return 0.5;
-  if (px < 1000) return 1;
-  return 5;
-}
-function _wnLatchLoad() {
-  if (_wnLatch) return _wnLatch;
-  try { _wnLatch = JSON.parse(localStorage.getItem(WN_LATCH_LS)) || {}; } catch (e) { _wnLatch = {}; }
-  return _wnLatch;
-}
-function _wnLatchSave() { try { localStorage.setItem(WN_LATCH_LS, JSON.stringify(_wnLatchLoad())); } catch (e) {} }
-function _wnDay() {
-  return (typeof _divTwDate === 'function') ? _divTwDate().iso
-    : new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-}
-
-// 觸發判定：低於等於買進價、高於等於賣出價。兩邊都可能同時成立（買進價設得比賣出價高），
-// 那是使用者自己設的，照實兩條都報，不替他決定哪一條才算。
-//
-// commit＝要不要把鎖的狀態寫回去。只有提醒那條路（wnAlertHits）會寫，
-// 畫表格時一律唯讀：每一筆 tick 都在重畫，讓畫面去改狀態等於讓顯示決定判斷結果。
-function _wnEval(code, px, commit) {
-  code = String(code);
-  if (!(px > 0)) return [];
-  var a = _wnAlOf(code), L = _wnLatchLoad(), day = _wnDay(), out = [], dirty = false;
-  ['buy', 'sell'].forEach(function (side) {
-    var k = code + '|' + side, th = a[side];
-    if (th == null) { if (commit && L[k]) { delete L[k]; dirty = true; } return; }
-    var tick = _wnTickSize(code, th);
-    var over = (side === 'buy') ? (px <= th) : (px >= th);        // 門檻這一側
-    var back = (side === 'buy') ? (px > th + tick) : (px < th - tick);  // 退回超過一檔
-    var held = (L[k] === day);                                     // 今天鎖著
-    var on = over || (held && !back);
-    if (commit) {
-      if (on && !held) { L[k] = day; dirty = true; }
-      else if (!on && L[k]) { delete L[k]; dirty = true; }
-    }
-    if (on) out.push({ side: side, th: th, latched: !over });
-  });
-  if (commit) {
-    // 清掉不是今天的鎖，免得這份資料無限長大
-    Object.keys(L).forEach(function (k) { if (L[k] !== day) { delete L[k]; dirty = true; } });
-    if (dirty) _wnLatchSave();
-  }
-  return out;
-}
+// 兩邊都可能同時成立（買進價設得比賣出價高），那是使用者自己設的，照實兩條都交出去，
+// 不替他決定哪一條才算。
 
 // ── 清單增刪 ──
 function wnAdd(code) {
@@ -300,8 +235,9 @@ function _wnTh(key, label, cls, tip) {
 // ── 渲染 ──
 function _wnAlCell(code, side) {
   var v = _wnAlOf(code)[side];
-  var hit = _wnEval(code, (_rows[code] && _rows[code].close != null) ? _rows[code].close : null)
-    .filter(function (h) { return h.side === side; })[0];
+  // 成不成立問「警示」，不自己算：那邊才有狀態（上一輪成不成立、退回多少算解除）
+  var hit = (typeof paIsOn === 'function')
+    ? paIsOn(code, side === 'buy' ? 'near-buy' : 'near-sell') : null;
   return '<td class="num">'
     + '<input type="number" step="0.01" class="al-in' + (hit ? ' wn-hit' : '')
     + ((hit && hit.latched) ? ' wn-latch' : '') + '"'
@@ -370,17 +306,14 @@ function renderWatchNear() {
       + '共用一份資料會互相覆蓋，而且兩邊問的事情不同。'
       + '<br>不能告訴你什麼：它只比價格，不管配息、不管為什麼跌到那裡。'
       + '觸發只代表你設的價到了，接下來要看的還是這張表上的其他欄。</dd>' +
-    '<dt>為什麼不會一直跳</dt><dd>價格停在門檻上來回跳的時候，'
-      + '一條真實事件會被報成好幾次：55.00 成立、55.05 解除、55.00 又成立。'
-      + '所以越過門檻之後會鎖住，要退回<b>超過一個最小升降單位</b>才解除'
-      + '（門檻 55 的 ETF 一檔是 0.05，所以 55.05 還算成立、55.10 才解除）。'
-      + '鎖著的時候那一格的框線是虛線。'
-      + '<br>為什麼用一檔：那是交易所規定的檔位，不是自訂的數字，'
-      + '而且價格能做的最小動作就是一檔，只動一檔本來就不該算離開門檻。'
-      + '要再寬就得自己發明一個百分比。'
-      + '<br>擋不掉什麼：真的往反方向走兩檔以上再回頭，照樣算新的一次。'
-      + '那是價格真的離開又回來，報兩次是對的。'
-      + '<br>鎖只在當天有效，不會有昨天的提醒掛在今天。改了門檻數字，舊的鎖也清掉。</dd>' +
+    '<dt>觸發之後在哪裡看</dt><dd>頂欄的「警示」抽屜，在「提醒」左邊。'
+      + '現價還在門檻那一側的排在上面、亮色；跌回來的掉到下面、暗色，只留最近 20 筆。'
+      + '同一個門檻在上面只有一列，現價每輪覆蓋。'
+      + '<br>這張表這一格的框線也跟著走：成立時亮框，'
+      + '現價已退回門檻另一側但還沒超過一個升降單位（還算成立）時是虛線框。'
+      + '<br>解除要退回<b>超過一個最小升降單位</b>（門檻 55 的 ETF 一檔是 0.05，'
+      + '所以 55.05 還算成立、55.10 才解除）。這樣價格停在門檻上來回跳的時候，'
+      + '一條真實事件不會被報成好幾次。改了門檻數字就是新的一題，正在成立的那一筆丟掉重算。</dd>' +
     '<dt>怎麼加進來</dt><dd>兩個入口。一是上方搜尋框，打代碼或名稱，全市場都找得到，'
       + '適合心裡已經有那一檔的時候。二是任一頁籤點開某一檔的明細，名稱後面有〔＋ 近期關注〕，'
       + '適合看完指標才決定要不要追蹤。上限 ' + WN_MAX + ' 檔。</dd>' +
@@ -396,13 +329,16 @@ function renderWatchNear() {
   if (typeof esMountDetail === 'function') esMountDetail(wrap.querySelector('.es-dslot'), keep);
 }
 
-// ── 右上角提醒要用的資料 ──
+// ── 交給「警示」的資料：每一個設了門檻的（代號＋方向）配上它現在的價 ──
+//
+// 這裡不判斷成不成立，只負責取價。
 //
 // 為什麼要自己抓價：這幾檔不是持股，進頁籤才訂閱、離開就退訂。
-// 不自己抓的話，你一離開那一頁提醒就永遠不會響，那等於沒有這個功能。
+// 不自己抓的話，你一離開那一頁警示就永遠不會響，那等於沒有這個功能。
 // 抓的是本機行情伺服器的快照，不經外部代理、沒有配額成本，評比頁本來就每 30 秒在做一樣的事。
 // 訂閱中的價比快照新，所以有訂閱就用訂閱那一份。
-async function wnAlertHits() {
+// 取不到價時 px 給 null 交出去，由「警示」決定怎麼處理，不在這裡假裝沒事。
+async function wnAlertQuotes() {
   var all = _wnAlLoad();
   var armed = _wnLoad().filter(function (x) {
     var a = all[x.c];
@@ -423,9 +359,10 @@ async function wnAlertHits() {
   armed.forEach(function (x) {
     var r = (typeof _rows !== 'undefined' && _rows[x.c]) || null;
     var px = (r && r.close > 0) ? r.close : _wnPx[x.c];
-    _wnEval(x.c, px, true).forEach(function (h) {
-      out.push({ code: x.c, side: h.side, th: h.th, px: px, latched: h.latched });
-    });
+    if (px == null) px = null;
+    var a = all[x.c] || {};
+    if (a.buy != null) out.push({ code: x.c, kind: 'near-buy', th: a.buy, px: px });
+    if (a.sell != null) out.push({ code: x.c, kind: 'near-sell', th: a.sell, px: px });
   });
   return out;
 }
