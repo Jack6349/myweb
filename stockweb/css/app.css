@@ -479,6 +479,8 @@ html, body { overflow-x: clip; }
 .al-table th.al-green, .wn-table th.al-green { color: var(--down); }
 /* 觸發中的提醒價：只亮邊框。紅綠在這幾張表是漲跌，不能拿來標狀態 */
 .wn-table .al-in.wn-hit { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2) inset; }
+/* 鎖著（現價已退回門檻另一側，但沒超過一個升降單位）：虛線，跟真的在門檻那一側分得開 */
+.wn-table .al-in.wn-hit.wn-latch { border-style: dashed; box-shadow: none; }
 /* 展開明細裡的〔＋ 近期關注〕：接在名稱後面，不另外開一欄 */
 .es-dadd { margin-left: 10px; background: var(--bg); border: 1px solid var(--border); color: var(--text2);
   font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer; font-family: var(--font); }
