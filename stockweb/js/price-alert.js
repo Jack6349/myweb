@@ -198,6 +198,24 @@ function paDisableNoti() {
   try { localStorage.removeItem(PA_NOTI_LS); } catch (e) {}
   paRenderPanel();
 }
+// 測試用：按了之後 5 秒發一則，給你時間切到別的視窗。
+// 為什麼需要這顆：真正的警示要等價格到門檻才會發，那可能是好幾天以後的事，
+// 等於沒辦法確認「允許」到底有沒有生效。這顆不看分頁在不在前景，直接發，
+// 驗的是作業系統那一關會不會出現。
+var _paTestTimer = null;
+function paTestNoti() {
+  if (paNotiState() !== 'on') { paRenderPanel(); return; }
+  clearTimeout(_paTestTimer);
+  _paTestTimer = setTimeout(function () {
+    try {
+      new Notification('價格警示　測試', {
+        body: '測試通知。真正的警示只在分頁退到背景時才發。', tag: 'pa|test'
+      });
+    } catch (e) { hush('price-alert', e); }
+  }, 5000);
+  var el = document.getElementById('pa-test-hint');
+  if (el) el.textContent = '5 秒後發出，現在切到別的視窗';
+}
 function paNotify(list) {
   if (paNotiState() !== 'on') return;
   if (!document.hidden) return;
@@ -265,7 +283,9 @@ function paRenderPanel() {
   var hist = _paHistLoad().map(function (r) { return _paRow(r, true); }).join('');
   var st = paNotiState(), noti = '';
   if (st === 'on') noti = '<span class="pa-nt">通知已開啟（分頁在背景時才跳）</span>'
-    + '<button class="pa-nb" onclick="paDisableNoti()">關掉通知</button>';
+    + '<button class="pa-nb" onclick="paTestNoti()">測試通知</button>'
+    + '<button class="pa-nb" onclick="paDisableNoti()">關掉通知</button>'
+    + '<span class="pa-nt" id="pa-test-hint"></span>';
   else if (st === 'off' || st === 'ask') noti = '<button class="pa-nb" onclick="paEnableNoti()">開啟通知</button>'
     + '<span class="pa-nt">分頁退到背景時，作業系統會跳出新警示</span>';
   else if (st === 'denied') noti = '<span class="pa-nt">這個網站的通知被瀏覽器封鎖了，要到瀏覽器的網站設定裡解除</span>';
