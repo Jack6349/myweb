@@ -1411,7 +1411,8 @@ function esMountDetail(slot, keep) {
   var code = slot.getAttribute('data-code');
   if (keep && keep.getAttribute('data-code') === code) { slot.appendChild(keep); _esFitDetail(slot, keep); return; }
   slot.innerHTML = '<div class="es-detail" data-code="' + code + '">' +
-    '<div class="es-dhead"><span class="es-dcode">' + code + '</span><span class="es-dname">' + _esNameOf(code) + '</span></div>' +
+    '<div class="es-dhead"><span class="es-dcode">' + code + '</span><span class="es-dname">' + _esNameOf(code) + '</span>'
+      + ((typeof wnBtnHtml === 'function') ? wnBtnHtml(code) : '') + '</div>' +
     '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div><div class="divest-hist" data-code="' + code + '"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
     '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div><div class="es-evt"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
   '</div>';
