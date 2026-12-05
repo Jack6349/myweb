@@ -807,8 +807,11 @@ function _ovCost(code) {
 function _ovPx(v) { return v == null ? '—' : v.toFixed(2); }
 
 // 一檔的三個推估：開盤跳空、日內最低、收盤。都相對前一日收盤。
-function ovEstimate(code) {
-  var d = _rbData, sox = d && d.sox;
+// src＝資料來源（{ series, sox }）。不給就用「進場訊號板」那一份全域資料，行為不變。
+// 近期關注的明細會帶自己那一份進來：它的標的不在那一頁的清單裡，
+// 而把半成品塞進 _rbData 會讓那一頁把「還沒載入」誤判成「載入了但沒有標的」。
+function ovEstimate(code, src) {
+  var d = src || _rbData, sox = d && d.sox;
   if (!d || !_ovNight) return null;
   // raw：只要有收盤就算數，用來挑基準價。
   // bars：還要有日內高低才能跑迴歸（開盤、最低那兩條）。
