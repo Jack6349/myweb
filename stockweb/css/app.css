@@ -1597,8 +1597,14 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 @media (max-width: 1200px) { .es-detail.es-d3 { grid-template-columns: 1fr; } }
 /* 三欄版：配息走勢那一欄撐滿列高，圖跟著長高。min-height:0 不能省，
    否則 flex 子項會以內容高度為下限，圖畫多高容器就跟著多高，變成互相追。 */
-.es-detail.es-d3 .es-dl { display: flex; flex-direction: column; min-height: 0; }
-.es-detail.es-d3 .es-dl .divest-hist { flex: 1 1 auto; min-height: 220px; }
+/* 三欄版：配息走勢與配息紀錄都撐滿列高，下緣跟最左欄的掛單參考對齊。
+   flex-basis 要給 0 不給 auto：給 auto 的話容器高度會跟著內容走，
+   而圖高又是照容器算的，每畫一次就各長高一截，兩者互相追。
+   配息紀錄原本固定 300 高，列一長就自己停在半空中，改成吃滿剩下的空間、超出的在欄內捲動。 */
+.es-detail.es-d3 .es-dl,
+.es-detail.es-d3 .es-dr { display: flex; flex-direction: column; min-height: 0; }
+.es-detail.es-d3 .es-dl .divest-hist { flex: 1 1 0; min-height: 220px; }
+.es-detail.es-d3 .es-dr .es-evt { flex: 1 1 0; min-height: 200px; max-height: none; }
 .ws-box { font-size: 12px; }
 .ws-na { color: var(--text2); font-size: 12px; line-height: 1.6; padding: 4px 2px; }
 .ws-note { color: var(--text3); font-size: 11px; line-height: 1.5; margin: 4px 0 0; }

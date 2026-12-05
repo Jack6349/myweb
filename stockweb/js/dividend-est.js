@@ -1239,7 +1239,16 @@ function _divHistDraw(el, code) {
   // 版面
   // 高度跟著容器走。三欄版的明細由最高的那一欄（掛單參考）決定列高，
   // 圖固定 220 的話旁邊會空一大塊。容器沒有明確高度時退回 220。
-  var H = Math.max(220, Math.round(el.clientHeight || 0)), mt = 34, mb = 26, ml = 46, mr = 52;
+  //
+  // 三欄版要再扣掉容器裡那些不是圖的東西（「歷年配息」那一行標題、底下的附註）。
+  // 直接拿容器高當圖高的話，圖會比容器高出標題那一截，而且容器高度本來是跟著內容走的，
+  // 每畫一次就長高一次，兩者互相追。容器那一邊改成不看內容（CSS 的 flex-basis 給 0），
+  // 這一邊負責把圖縮到剩下的空間，兩邊才收斂。
+  // 其他地方（股利估算那一頁）的容器是隨內容長的，扣了會愈畫愈矮，所以只有三欄版走這一條。
+  var fit = !!(el.closest && el.closest('.es-detail.es-d3'));
+  var box = Math.round(el.clientHeight || 0);
+  var H = fit ? Math.max(180, box - _divHistChrome(el)) : Math.max(220, box);
+  var mt = 34, mb = 26, ml = 46, mr = 52;
   var pw = W - ml - mr, ph = H - mt - mb, n = pts.length;
   var slot = pw / n, bw = Math.min(38, slot * 0.6);
   // 左軸取「整齊刻度」：四等分的每格取 1/2/2.5/5×10^k，否則 0.0864 會標成 0.00/0.02/0.04/0.06/0.09 看起來不等距
@@ -1308,6 +1317,29 @@ function _divHistDraw(el, code) {
       (histComplete && all[0].exDate >= startIso ? '（上市未滿兩年，自首次除息起）' : '') + '</span></div>' +   // 區間前完全沒有紀錄才算；半年配剛好落在區間外不算
     '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" class="divest-hist-svg">' + lg + g + '</svg>' +
     (note ? '<div class="detail-note nb-keep">' + note + '</div>' : '');
+
+  // 標題與附註要畫出來才量得到實際高度，所以量完再補畫一次。
+  // 容器高度不隨內容變，所以第二次一定對得上，不會一直補下去；旗標再保一層。
+  if (fit && !_divHistFitting) {
+    _divHistFitting = 1;
+    try {
+      var want = Math.max(180, Math.round(el.clientHeight || 0) - _divHistChrome(el));
+      if (Math.abs(want - H) > 2) _divHistDraw(el, code);
+    } finally { _divHistFitting = 0; }
+  }
+}
+// 容器裡不是圖的那些東西佔掉多少高（標題、附註），含上下外距。
+// 「讀取中」那一行不算：它等一下就被換掉，算進去會讓第一次畫的圖偏矮。
+var _divHistFitting = 0;
+function _divHistChrome(el) {
+  var used = 0;
+  [].forEach.call(el.children, function (c) {
+    if (c.tagName.toLowerCase() === 'svg') return;
+    if (c.classList && c.classList.contains('modal-loading')) return;
+    var cs = getComputedStyle(c);
+    used += c.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+  });
+  return used;
 }
 
 // 出借中股數（股）：從 _positions 的 lentShares 取（與持股庫存「借出」欄同一來源）。
