@@ -1611,6 +1611,26 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .ws-lad .ws-mid { color: var(--text); font-weight: 700; }
 .ws-lad .ws-dim td { color: var(--text3); }
 .ws-kv td:first-child { color: var(--text2); }
+
+/* 買／賣標記的強調：只給那一半加中性底色，另一半維持原樣，不壓暗。
+   掛買與掛賣本來就要對照著看才知道區間有多寬，壓暗其中一半會讓對照變吃力。
+   不用框線：要強調的格子散在三張表裡，上面那張是一列、階梯是一欄、區間表又是一列，
+   一個框圈不起來；而且清單那一格的框線已經是「警示觸發中」的意思，不能再借。
+   底色用現成的表頭那兩階，沒有新色相進場（紅綠是漲跌、金色是觸發中、藍色是選中態）。 */
+.ws-mks { margin-left: 8px; display: inline-flex; gap: 4px; vertical-align: 1px; }
+.ws-mk { background: var(--bg); border: 1px solid var(--border); color: var(--text3);
+  font-size: 11px; line-height: 1.2; padding: 2px 8px; border-radius: 999px;
+  cursor: pointer; font-family: var(--font); }
+.ws-mk:hover { border-color: var(--border-strong); color: var(--text2); }
+.ws-mk.on { background: var(--thbg2); border-color: var(--border-strong); color: var(--text); font-weight: 700; }
+.ws-t tr.ws-on > td, .ws-t td.ws-on { background: var(--bg3); }
+.ws-t th.ws-on { background: var(--thbg2); }
+
+/* 清單那一列代號後面的小標：固定寬度並留佔位符，沒標記的那幾列不會塌掉 */
+.wn-mk { display: inline-block; min-width: 15px; margin-left: 6px; text-align: center;
+  font-size: 11px; vertical-align: 1px; }
+.wn-mk-no { color: var(--text3); opacity: .4; }
+.wn-mk-buy, .wn-mk-sell { color: var(--text); background: var(--thbg2); border-radius: 3px; padding: 0 3px; }
 .es-detail { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 16px; padding: 12px 14px; white-space: normal; cursor: default;
   position: sticky; left: 0; box-sizing: border-box; }   /* 寬度由 JS 設為可視寬度，左右捲動時留在畫面內 */
 .es-dl .divest-hist { min-height: 220px; }

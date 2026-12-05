@@ -12,7 +12,7 @@
 // 共用一份資料會互相覆蓋，而且兩邊問的事情不同：那一頁問要不要出場，
 // 這一頁問要不要換過去。
 
-var WN_LS = 'watch_near_v1';            // [{ c, e }]：代號與交易所（提醒要自己抓價，先存起來才不用再查合約）
+var WN_LS = 'watch_near_v1';            // [{ c, e, m }]（m＝買／賣標記）：代號與交易所（提醒要自己抓價，先存起來才不用再查合約）
 var WN_AL_LS = 'watch_near_alert_v1';   // { code: { buy, sell } }
 var WN_SORT_LS = 'watch_near_sort_v1';
 var WN_MAX = 30;                        // 比照「關注股票」；訂閱額度 200 檔，持股與兩份清單加起來還有餘裕
@@ -75,6 +75,38 @@ function wnSetAlert(code, side, value) {
   if (typeof rmTick === 'function') rmTick();      // 設完立刻重算，不等下一輪輪詢
 }
 function _wnAlOf(code) { return _wnAlLoad()[String(code)] || {}; }
+
+// ── 買／賣標記 ──
+//
+// 記的是「這一檔留在清單裡是為了什麼」：準備買進，還是手上有、在等價錢出。
+// 跟清單同一份資料存在一起，不另開一份：它只對清單裡的標的有意義，
+// 移出清單的時候跟著消失才對，分兩份存會留下沒有主人的標記。
+//
+// 它只影響呈現。掛單參考那三張表會把對應的那一半加上底色，清單那一列的代號後面多一個字。
+// 不影響數字、不影響排序、不影響警示：標記是備註，不是條件。
+function wnMarkOf(code) {
+  code = String(code);
+  var f = _wnLoad().filter(function (x) { return x.c === code; })[0];
+  return (f && (f.m === 'buy' || f.m === 'sell')) ? f.m : null;
+}
+function wnSetMark(code, side) {
+  code = String(code);
+  var f = _wnLoad().filter(function (x) { return x.c === code; })[0];
+  if (!f) return null;
+  if (f.m === side) delete f.m; else f.m = side;    // 點同一顆＝取消，點另一顆＝換邊
+  _wnSave();
+  return f.m || null;
+}
+// 清單那一列的小標。固定寬度並留佔位符，沒標記的那幾列代號後面也不會塌掉。
+function wnMkChip(code) {
+  code = String(code);
+  var mk = wnMarkOf(code);
+  var tip = mk ? ('這一檔標成' + (mk === 'buy' ? '買進' : '賣出')
+    + '目的。展開明細的掛單參考會把對應的那一半加底色。在那裡改') : '';
+  return '<span class="wn-mk ' + (mk ? 'wn-mk-' + mk : 'wn-mk-no') + '" data-code="' + code + '"'
+    + (tip ? ' title="' + tip + '"' : '') + '>'
+    + (mk === 'buy' ? '買' : (mk === 'sell' ? '賣' : '—')) + '</span>';
+}
 
 // ── 提醒價的判斷不在這裡 ──
 //
@@ -254,6 +286,7 @@ function _wnRowHtml(code) {
     open: _wnOpen === code,
     toggle: 'wnToggleDetail',
     cols: WN_COLS,
+    codeTail: wnMkChip(code),
     tailCells: _wnAlCell(code, 'buy') + _wnAlCell(code, 'sell'),
     remove: 'wnRemove'
   });
@@ -304,6 +337,14 @@ function renderWatchNear() {
       + '第一次要幾秒。算不出來時會寫原因（債券型不適用、樣本不足、夜盤拿不到）。<br>'
       + '不能告訴你什麼：它算的是價格走到哪裡的機率，不是該不該買。'
       + '說明力那一欄是夜盤與費半解釋了多少隔日漲跌，它從來不高。</dd>' +
+    '<dt>買／賣標記</dt><dd>掛單參考的標題旁有兩顆按鈕。標成「買」，'
+      + '下面三張表裡跟買價有關的那幾格會上底色；標成「賣」就換成賣的那幾格。'
+      + '再點同一顆取消，同時只會有一邊成立。標記存在清單裡，'
+      + '收合之後代號後面也看得到是哪一邊。<br>'
+      + '另一半不會被壓暗：掛買與掛賣要對照著看才知道區間有多寬，'
+      + '壓暗其中一半會讓這件事變難。底色用的是現成的表頭那一階，沒有新顏色進場。<br>'
+      + '不能告訴你什麼：它只是你自己寫的備註，不會改變任何數字，'
+      + '不會把估出來的價填進提醒價，也不會變成警示條件，清單排序同樣不受它影響。</dd>' +
     '<dt>為什麼沒有一年價、一年含息與成本年配</dt><dd>換股看的是接下來這一段。'
       + '一年期的兩個數字在「ETF 評比」那一頁已經有，這一頁只留半年以內的。'
       + '成本年配是用你的成本算的，問的是手上這一筆划不划算，對還沒買的候選標的一律是空的。'

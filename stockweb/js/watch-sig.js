@@ -30,6 +30,43 @@ var _wsBars = {};     // code → 兩年日線
 
 function _wsNum(v, d) { return (v == null) ? '—' : v.toFixed(d == null ? 2 : d); }
 
+// ── 買／賣標記的兩顆按鈕（掛進標題旁，不佔表格的寬度）──
+function wsMarkBtns(code) {
+  code = String(code);
+  if (typeof wnMarkOf !== 'function') return '';
+  var mk = wnMarkOf(code);
+  var b = function (side, label, tip) {
+    return '<button class="ws-mk' + (mk === side ? ' on' : '') + '"'
+      + ' data-wsmk="' + code + '" data-side="' + side + '" title="' + tip + '"'
+      + ' onclick="wsMarkClick(event,\'' + code + '\',\'' + side + '\')">' + label + '</button>';
+  };
+  return '<span class="ws-mks">'
+    + b('buy', '買', '標成買進目的：下面三張表跟買價有關的那幾格加底色。再點一下取消。')
+    + b('sell', '賣', '標成賣出目的：下面三張表跟賣價有關的那幾格加底色。再點一下取消。')
+    + '</span>';
+}
+// 只換這一塊的內容，不重畫整列：重畫會把明細收起來，而且要再跑一次備料。
+function wsMarkClick(ev, code, side) {
+  if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+  code = String(code);
+  if (typeof wnSetMark !== 'function') return;
+  var mk = wnSetMark(code, side);
+  document.querySelectorAll('.ws-mk[data-wsmk="' + code + '"]').forEach(function (b) {
+    b.classList.toggle('on', b.getAttribute('data-side') === mk);
+  });
+  document.querySelectorAll('.ws-box[data-code="' + code + '"]').forEach(function (el) {
+    if (_wsCache[code]) el.innerHTML = _wsHtml(_wsCache[code], mk);
+  });
+  document.querySelectorAll('.wn-mk[data-code="' + code + '"]').forEach(function (s) {
+    s.className = 'wn-mk ' + (mk ? 'wn-mk-' + mk : 'wn-mk-no');
+    s.textContent = (mk === 'buy') ? '買' : ((mk === 'sell') ? '賣' : '—');
+    if (mk) {
+      s.title = '這一檔標成' + (mk === 'buy' ? '買進' : '賣出')
+        + '目的。展開明細的掛單參考會把對應的那一半加底色。在那裡改';
+    } else { s.removeAttribute('title'); }
+  });
+}
+
 // ── 備料 ──
 async function _wsPrep(code) {
   code = String(code);
@@ -90,10 +127,15 @@ async function _wsPrep(code) {
 }
 
 // ── 畫 ──
-function _wsHtml(st) {
+// mark＝'buy' / 'sell' / null：把對應的那一半加底色，另一半原樣不動。
+// 不壓暗另一半，因為掛買與掛賣要對照著看才知道區間有多寬。
+function _wsHtml(st, mark) {
   if (!st) return '<div class="modal-loading">計算掛單參考…</div>';
   if (st.err) return '<div class="ws-na">' + st.err + '</div>';
   var r = st.r;
+  var mk = (mark === 'buy' || mark === 'sell') ? mark : null;
+  var onB = (mk === 'buy') ? ' ws-on' : '';
+  var onS = (mk === 'sell') ? ' ws-on' : '';
   var pc = function (v) { return (v > 0 && r.base > 0) ? (v / r.base - 1) * 100 : null; };
   var col = function (v) {
     return (v == null || typeof _rbCol !== 'function') ? 'var(--text3)' : _rbCol(v);
@@ -104,10 +146,10 @@ function _wsHtml(st) {
   var h = '<table class="ws-t"><thead><tr><th></th><th class="num">價</th>'
     + '<th class="num" title="對前收 ' + _wsNum(r.base) + ' 的幅度，也就是要等多深的回檔、或要漲多少。">對前收</th>'
     + '<th class="num" title="掛在那個價，當日最低跌到它（掛買）或最高漲到它（掛賣）的機率。">機率</th></tr></thead><tbody>'
-    + '<tr><td>掛買</td><td class="num"><b>' + _wsNum(r.lPx) + '</b></td>'
+    + '<tr' + (onB ? ' class="ws-on"' : '') + '><td>掛買</td><td class="num"><b>' + _wsNum(r.lPx) + '</b></td>'
       + '<td class="num" style="color:' + col(pc(r.lPx)) + '">' + pct(pc(r.lPx)) + '</td>'
       + '<td class="num">' + (r.lFill == null ? '—' : Math.round(r.lFill) + '%') + '</td></tr>'
-    + '<tr><td>掛賣</td><td class="num"><b>' + _wsNum(r.hPx) + '</b></td>'
+    + '<tr' + (onS ? ' class="ws-on"' : '') + '><td>掛賣</td><td class="num"><b>' + _wsNum(r.hPx) + '</b></td>'
       + '<td class="num" style="color:' + col(pc(r.hPx)) + '">' + pct(pc(r.hPx)) + '</td>'
       + '<td class="num">' + (r.hFill == null ? '—' : Math.round(r.hFill) + '%') + '</td></tr>'
     + '</tbody></table>';
@@ -126,20 +168,22 @@ function _wsHtml(st) {
     var q = (typeof _ovcRaxOf === 'function') ? _ovcRaxOf(r, L) : null;
     if (!q) return;
     if (q.na) {
-      lad += '<tr class="ws-dim"><td>' + L + '%</td><td class="num" title="' + L + '% 的價' + q.na
-        + '，掛不進去。">—</td><td class="num">—</td></tr>';
+      lad += '<tr class="ws-dim"><td class="' + onB + '">' + L + '%</td>'
+        + '<td class="num" title="' + L + '% 的價' + q.na + '，掛不進去。">—</td>'
+        + '<td class="num' + onS + '">—</td></tr>';
       return;
     }
     var up = fUp ? fUp(q.px) : null;
-    lad += '<tr><td' + (L === 50 ? ' class="ws-mid"' : '') + '>' + L + '%</td>'
+    var lc = (L === 50 ? 'ws-mid' : '') + onB;
+    lad += '<tr><td' + (lc ? ' class="' + lc + '"' : '') + '>' + L + '%</td>'
       + '<td class="num">' + _wsNum(q.px) + '</td>'
-      + '<td class="num">' + (up == null ? '—' : Math.round(up) + '%') + '</td></tr>';
+      + '<td class="num' + onS + '">' + (up == null ? '—' : Math.round(up) + '%') + '</td></tr>';
   });
   if (lad) {
     h += '<table class="ws-t ws-lad"><thead><tr>'
-      + '<th title="限價委買掛在右邊那個價，當日最低跌到它的機率。這一欄是回測殘差累積分布的十分位。">掛買機率</th>'
+      + '<th class="' + onB + '" title="限價委買掛在右邊那個價，當日最低跌到它的機率。這一欄是回測殘差累積分布的十分位。">掛買機率</th>'
       + '<th class="num">價</th>'
-      + '<th class="num" title="同一個價反過來問：當日最高漲到它的機率。'
+      + '<th class="num' + onS + '" title="同一個價反過來問：當日最高漲到它的機率。'
         + '兩欄相加不會是 100%，最低跌到那個價與最高漲到那個價可以同時發生，不是互補事件。">掛賣機率</th>'
       + '</tr></thead><tbody>' + lad + '</tbody></table>';
   }
@@ -151,15 +195,17 @@ function _wsHtml(st) {
   var rng = function (f, a, b) {
     return _wsNum(a) + ' (' + gq(f, a) + ') – ' + _wsNum(b) + ' (' + gq(f, b) + ')';
   };
-  var kv = function (k, v, tip) {
-    return '<tr><td' + (tip ? ' title="' + tip + '"' : '') + '>' + k + '</td>'
+  var kv = function (k, v, tip, on) {
+    return '<tr' + (on ? ' class="ws-on"' : '') + '><td' + (tip ? ' title="' + tip + '"' : '') + '>' + k + '</td>'
       + '<td class="num">' + v + '</td></tr>';
   };
   h += '<table class="ws-t ws-kv"><tbody>'
     + (fLow ? kv('掛買區間', rng(fLow, r.lLoPx, r.lHiPx),
-        '括號是掛在那個價的成交機率。兩端不是上下限，掛得比下緣更低一樣有機會成交，只是機率更小。') : '')
+        '括號是掛在那個價的成交機率。兩端不是上下限，掛得比下緣更低一樣有機會成交，只是機率更小。',
+        onB) : '')
     + (fCls ? kv('收盤區間', rng(fCls, r.loPx, r.hiPx),
-        '括號是收盤低於那個價的機率，兩者相減就是收盤落在這一段裡的機率。上緣不是天花板。') : '')
+        '括號是收盤低於那個價的機率，兩者相減就是收盤落在這一段裡的機率。上緣不是天花板。',
+        onS) : '')
     + kv('前收 ・ 估收', _wsNum(r.base) + ' ・ ' + _wsNum(r.cPx))
     + kv('成本 ・ 折溢價', (r.cost > 0 ? _wsNum(r.cost) : '—') + ' ・ '
         + '<span style="color:' + col(r.prem) + '">' + pct(r.prem) + '</span>', '沒持股就沒有成本。')
@@ -180,7 +226,8 @@ function _wsHtml(st) {
 async function wsFill(el, code) {
   if (!el) return;
   code = String(code);
-  if (_wsCache[code]) { el.innerHTML = _wsHtml(_wsCache[code]); return; }
+  var mk = (typeof wnMarkOf === 'function') ? wnMarkOf(code) : null;
+  if (_wsCache[code]) { el.innerHTML = _wsHtml(_wsCache[code], mk); return; }
   el.innerHTML = _wsHtml(null);
   if (!_wsBusy[code]) {
     _wsBusy[code] = _wsPrep(code).then(function (st) {
@@ -195,5 +242,5 @@ async function wsFill(el, code) {
     });
   }
   var st = await _wsBusy[code];
-  if (el.isConnected) el.innerHTML = _wsHtml(st);
+  if (el.isConnected) el.innerHTML = _wsHtml(st, (typeof wnMarkOf === 'function') ? wnMarkOf(code) : null);
 }
