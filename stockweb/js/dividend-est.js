@@ -1320,6 +1320,19 @@ function _divHistDraw(el, code) {
 
   // 標題與附註要畫出來才量得到實際高度，所以量完再補畫一次。
   // 容器高度不隨內容變，所以第二次一定對得上，不會一直補下去；旗標再保一層。
+  // 列高是最高的那一欄（掛單參考）定下來的，而那一欄要抓兩年日線，幾秒後才算完。
+  // 圖畫的時候容器還是最小高度，之後才被撐開，所以要盯著容器、變高了就重畫。
+  // 容器高度不看圖的內容（CSS 的 flex-basis 給 0），所以重畫不會再把容器頂高，不會互相追。
+  if (fit && !el._dhRo && typeof ResizeObserver === 'function') {
+    el._dhRo = new ResizeObserver(function () {
+      if (!el.isConnected) return;
+      var sv = el.querySelector('svg.divest-hist-svg');
+      if (!sv) return;
+      var w2 = Math.max(180, Math.round(el.clientHeight || 0) - _divHistChrome(el));
+      if (Math.abs(w2 - (+sv.getAttribute('height') || 0)) > 2) _divHistDraw(el, code);
+    });
+    el._dhRo.observe(el);
+  }
   if (fit && !_divHistFitting) {
     _divHistFitting = 1;
     try {
