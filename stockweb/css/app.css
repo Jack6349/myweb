@@ -1595,6 +1595,10 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
    配息紀錄原本被撐到 950，它的最小寬度只有 500，所以讓出 370 給最左欄，兩邊都不必犧牲。 */
 .es-detail.es-d3 { grid-template-columns: minmax(0, 340fr) minmax(0, 620fr) minmax(0, 580fr); }
 @media (max-width: 1200px) { .es-detail.es-d3 { grid-template-columns: 1fr; } }
+/* 三欄版：配息走勢那一欄撐滿列高，圖跟著長高。min-height:0 不能省，
+   否則 flex 子項會以內容高度為下限，圖畫多高容器就跟著多高，變成互相追。 */
+.es-detail.es-d3 .es-dl { display: flex; flex-direction: column; min-height: 0; }
+.es-detail.es-d3 .es-dl .divest-hist { flex: 1 1 auto; min-height: 220px; }
 .ws-box { font-size: 12px; }
 .ws-na { color: var(--text2); font-size: 12px; line-height: 1.6; padding: 4px 2px; }
 .ws-note { color: var(--text3); font-size: 11px; line-height: 1.5; margin: 4px 0 0; }

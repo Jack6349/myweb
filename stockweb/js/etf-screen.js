@@ -1425,7 +1425,13 @@ function esMountDetail(slot, keep) {
   _esFitDetail(slot, slot.firstChild);
   _esLoadDetail(slot.firstChild, code);
   var ws = slot.querySelector('.ws-box');
-  if (ws && typeof wsFill === 'function') wsFill(ws, code).catch(function (e) { hush('etf-screen', e); });
+  // 掛單參考是非同步算出來的，算完列高才定下來，所以那時候要再畫一次圖。
+  if (ws && typeof wsFill === 'function') {
+    wsFill(ws, code).then(function () {
+      var he = slot.querySelector('.divest-hist');
+      if (he && he.isConnected && typeof _divHistDraw === 'function') _divHistDraw(he, code);
+    }).catch(function (e) { hush('etf-screen', e); });
+  }
 }
 async function _esLoadDetail(el, code) {
   try { if (typeof _divGetRecs === 'function') await _divGetRecs(code); } catch (e) { hush('etf-screen', e); }
