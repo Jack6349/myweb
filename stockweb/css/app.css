@@ -1626,6 +1626,9 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 /* 用 --thbg2 不用 --bg3：--bg3 跟表頭底色是同一個值，拿它當強調底色，
    被標起來的那一列會長得跟表頭一樣。--thbg2 比表頭亮一階，讀起來才是「被選起來」。 */
 .ws-t tr.ws-on > td, .ws-t td.ws-on, .ws-t th.ws-on { background: var(--thbg2); }
+/* 機率 50% 以下那幾列提亮：底色說的是現在在看哪一半，提亮說的是那一半裡哪幾列
+   價錢划算（買得深、賣得高）。兩層疊在同一欄，各回答一個問題。 */
+.ws-lad td.ws-hot { color: var(--text); font-weight: 600; }
 
 /* 清單那一列代號後面的小標：固定寬度並留佔位符，沒標記的那幾列不會塌掉 */
 .wn-mk { display: inline-block; min-width: 15px; margin-left: 6px; text-align: center;
