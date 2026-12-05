@@ -1237,7 +1237,9 @@ function _divHistDraw(el, code) {
   });
 
   // 版面
-  var H = 220, mt = 34, mb = 26, ml = 46, mr = 52;
+  // 高度跟著容器走。三欄版的明細由最高的那一欄（掛單參考）決定列高，
+  // 圖固定 220 的話旁邊會空一大塊。容器沒有明確高度時退回 220。
+  var H = Math.max(220, Math.round(el.clientHeight || 0)), mt = 34, mb = 26, ml = 46, mr = 52;
   var pw = W - ml - mr, ph = H - mt - mb, n = pts.length;
   var slot = pw / n, bw = Math.min(38, slot * 0.6);
   // 左軸取「整齊刻度」：四等分的每格取 1/2/2.5/5×10^k，否則 0.0864 會標成 0.00/0.02/0.04/0.06/0.09 看起來不等距
