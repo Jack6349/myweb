@@ -174,10 +174,17 @@ function _wsHtml(st, mark) {
       return;
     }
     var up = fUp ? fUp(q.px) : null;
-    var lc = (L === 50 ? 'ws-mid' : '') + onB;
+    // 標了買就把掛買機率 50% 以下那幾列提亮（價比較深、買得便宜），標了賣就提亮掛賣機率
+    // 50% 以下那幾列（價比較高、賣得貴）。提亮的是那一欄的機率與它右邊的價。
+    // 兩邊的 50% 來源不一樣：掛買機率是列標題本身，固定就是 50、40、30、20、10 那五列；
+    // 掛賣機率是算出來的，每一檔不同，所以亮幾列要看那一檔的分布。
+    var hot = (mk === 'buy') ? (L <= 50) : ((mk === 'sell') ? (up != null && up <= 50) : false);
+    var hc = hot ? ' ws-hot' : '';
+    var lc = ((L === 50 ? 'ws-mid' : '') + onB + (mk === 'buy' ? hc : '')).trim();
     lad += '<tr><td' + (lc ? ' class="' + lc + '"' : '') + '>' + L + '%</td>'
-      + '<td class="num">' + _wsNum(q.px) + '</td>'
-      + '<td class="num' + onS + '">' + (up == null ? '—' : Math.round(up) + '%') + '</td></tr>';
+      + '<td class="num' + hc + '">' + _wsNum(q.px) + '</td>'
+      + '<td class="num' + onS + (mk === 'sell' ? hc : '') + '">'
+      + (up == null ? '—' : Math.round(up) + '%') + '</td></tr>';
   });
   if (lad) {
     h += '<table class="ws-t ws-lad"><thead><tr>'
