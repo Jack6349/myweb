@@ -1027,7 +1027,15 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .swap-months { font-size: 12px; }
 .swap-mrow { display: flex; align-items: center; gap: 10px; padding: 5px 2px; border-bottom: 1px solid var(--border); }
 .swap-mrow:last-child { border-bottom: none; }
-.swap-mlabel { width: 62px; color: var(--text2); flex-shrink: 0; }
+/* 62 放寬到 84：合計列的「預估年收股利」在 62 擠不下。放寬的是整欄，
+   上面每一個月份跟著一起移，右邊三個數字欄的對齊不會散掉。 */
+.swap-mlabel { width: 84px; color: var(--text2); flex-shrink: 0; }
+/* 合計列：12 個月的總和。上緣加粗線跟逐月那幾列分開，不然會被當成第 13 個月。 */
+.swap-mfoot { border-top: 2px solid var(--border-strong); margin-top: 2px; padding-top: 7px; }
+.swap-mfoot .swap-mlabel { color: var(--text); font-weight: 700; }
+.swap-mfoot .swap-mval { color: var(--text); font-weight: 700; }
+.swap-mfoot .swap-mval.swap-mafter { color: var(--accent2); }
+.swap-mnote { flex: 1; min-width: 80px; color: var(--text3); font-size: 11px; }
 .swap-mval { width: 82px; text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--text2); }
 .swap-mafter { color: var(--accent2); font-weight: 700; }
 .swap-marrow { color: var(--text3); flex-shrink: 0; }

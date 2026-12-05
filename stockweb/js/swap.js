@@ -839,6 +839,23 @@ function _swapResultHtml(c) {
         '<span class="swap-bar-a" style="width:' + Math.round(a / maxV * 100) + '%"></span></span>' +
     '</div>';
   }
+  // ── 合計列：預估年收股利 ──
+  //
+  // 就是上面 12 格的總和，也就是頁首摘要那兩格的年配息（前）／（後），同一個數字。
+  // 放在這裡是因為看完逐月分布之後，下一個問題就是「一整年總共多少」，
+  // 不該為了這個數字再捲回頁首去對。
+  var sB = 0, sA = 0;
+  for (var k = 0; k < SWAP_N; k++) { sB += c.before[k]; sA += c.after[k]; }
+  var sD = sA - sB;
+  h += '<div class="swap-mrow swap-mfoot">' +
+    '<span class="swap-mlabel" title="上面 12 個月加起來，與頁首摘要的年配息（前）／（後）是同一個數字">預估年收股利</span>' +
+    '<span class="swap-mval">' + (sB ? fmtMoney(sB) : '—') + '</span>' +
+    '<span class="swap-marrow">→</span>' +
+    '<span class="swap-mval swap-mafter">' + (sA ? fmtMoney(sA) : '—') + '</span>' +
+    '<span class="swap-mdiff ' + colorClass(sD) + '">' + (sD ? _swapSigned(sD) : '—') + '</span>' +
+    '<span class="swap-mnote">' + _swapYmLabel(c.startYm) + '–' + _swapYmLabel(c.startYm + SWAP_N - 1) +
+      '　下個月起 12 個月，不是當年曆年</span>' +
+  '</div>';
   h += '</div>';
 
   // 逐檔明細（僅列股數有變動者）
