@@ -413,7 +413,8 @@ function _wtHeldTag(code) {
 
 // opt 讓「近期關注」那張表共用這一段，不另外複製一份：
 //   open/toggle＝它自己的展開狀態與切換函式、cols＝它自己的指標欄（少了一年價與一年含息）、
-//   tailCells＝接在指標欄後面的額外儲存格（提醒價那兩欄）、remove＝移除要呼叫誰。
+//   tailCells＝接在指標欄後面的額外儲存格（提醒價那兩欄）、remove＝移除要呼叫誰、
+//   codeTail＝接在代號後面的小標（近期關注的買／賣標記）。
 // 複製一份的話，日後動了「持」標記、漲跌色或徽章只會改到其中一張。
 function _wtRowHtml(code, opt) {
   opt = opt || {};
@@ -443,7 +444,8 @@ function _wtRowHtml(code, opt) {
           + ' onclick="openConstituents(\'' + code + '\')">成</button>' : '')
       + '</td>' +
     '<td class="inv-code' + (lim ? ' lim-' + lim : '') + '">' + _wtHeldTag(code)
-      + '<span class="code-link" title="' + (name ? name.replace(/"/g, '&quot;') + '（點代號看線圖）' : '看線圖') + '" onclick="openChartPop(\'' + code + '\')">' + code + '</span></td>' +
+      + '<span class="code-link" title="' + (name ? name.replace(/"/g, '&quot;') + '（點代號看線圖）' : '看線圖') + '" onclick="openChartPop(\'' + code + '\')">' + code + '</span>'
+      + (opt.codeTail || '') + '</td>' +
     // 徽章用精簡版（不帶天數，22px）：這幾張表當初是砲了不橫向捲動才挤出來的，
     // 完整版 34px 會超出容器。天數收到提示裡。
     '<td class="inv-st-cell">'

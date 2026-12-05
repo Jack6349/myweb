@@ -1417,7 +1417,8 @@ function esMountDetail(slot, keep) {
   slot.innerHTML = '<div class="es-detail' + (near ? ' es-d3' : '') + '" data-code="' + code + '">' +
     '<div class="es-dhead"><span class="es-dcode">' + code + '</span><span class="es-dname">' + _esNameOf(code) + '</span>'
       + ((typeof wnBtnHtml === 'function') ? wnBtnHtml(code) : '') + '</div>' +
-    (near ? '<div class="es-ds"><div class="sub-title">掛單參考（明天）</div>'
+    (near ? '<div class="es-ds"><div class="sub-title">掛單參考（明天）'
+      + ((typeof wsMarkBtns === 'function') ? wsMarkBtns(code) : '') + '</div>'
       + '<div class="ws-box" data-code="' + code + '"></div></div>' : '') +
     '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div><div class="divest-hist" data-code="' + code + '"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
     '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div><div class="es-evt"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
