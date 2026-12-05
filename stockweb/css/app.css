@@ -1591,6 +1591,22 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .es-row { cursor: pointer; }
 .es-row-open > td { background: rgba(245,216,122,.07); }
 .es-drow > td { padding: 0 !important; background: var(--bg); }
+/* 三欄版（近期關注）：掛單參考 ／ 配息走勢 ／ 配息紀錄。
+   配息紀錄原本被撐到 950，它的最小寬度只有 500，所以讓出 370 給最左欄，兩邊都不必犧牲。 */
+.es-detail.es-d3 { grid-template-columns: minmax(0, 340fr) minmax(0, 620fr) minmax(0, 580fr); }
+@media (max-width: 1200px) { .es-detail.es-d3 { grid-template-columns: 1fr; } }
+.ws-box { font-size: 12px; }
+.ws-na { color: var(--text2); font-size: 12px; line-height: 1.6; padding: 4px 2px; }
+.ws-note { color: var(--text3); font-size: 11px; line-height: 1.5; margin: 4px 0 0; }
+.ws-t { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.ws-t th { font-size: 11px; font-weight: 600; color: var(--th); background: var(--thbg);
+           padding: 3px 6px; text-align: left; white-space: nowrap; }
+.ws-t td { padding: 3px 6px; border-bottom: 1px solid rgba(255,255,255,.05); white-space: nowrap; }
+.ws-t th.num, .ws-t td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.ws-lad td { color: var(--text2); }
+.ws-lad .ws-mid { color: var(--text); font-weight: 700; }
+.ws-lad .ws-dim td { color: var(--text3); }
+.ws-kv td:first-child { color: var(--text2); }
 .es-detail { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 16px; padding: 12px 14px; white-space: normal; cursor: default;
   position: sticky; left: 0; box-sizing: border-box; }   /* 寬度由 JS 設為可視寬度，左右捲動時留在畫面內 */
 .es-dl .divest-hist { min-height: 220px; }

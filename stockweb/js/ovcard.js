@@ -258,6 +258,20 @@ function _ovcAxis1(r) {
 // 曲線直接數回測殘差的累積分布，不是補間出來的形狀，所以區間的上下緣必定落在曲線上，
 // 不會出現「區間說在裡面、曲線說機率很低」這種自相矛盾。
 // Bar 兩端的百分比是拿畫曲線的同一個函式去讀端點的價，所以標的數字與曲線永遠對得起來。
+// 機率 L% 對應的價。近期關注的明細把同一組數字列成表，所以抽出來共用：
+// 兩邊各算一次的話，哪天改了漲跌停的處理就會有一邊沒跟上。
+function _ovcRaxOf(r, L) {
+  if (!r || !r.zl || r.lMidPct == null || !(r.sdl > 0) || !(r.base > 0)) return null;
+  var z = (typeof ovQz === 'function') ? ovQz(r.zl, L) : null;
+  if (z == null) return null;
+  var p = _ovcTickPx(r.base * (1 + (r.lMidPct + z * r.sdl) / 100));
+  if (!(p > 0)) return null;
+  // 落在漲跌停外面就不寫價。寫夾回來的那個價是錯的：在跌停那一點的機率
+  // 比 L 高（跌停以下的全堆在那裡），拿它當「L% 的價」會把機率講低。
+  if (r.limDn > 0 && p < r.limDn) return { na: '低於跌停 ' + _ovPx(r.limDn) };
+  if (r.limUp > 0 && p > r.limUp) return { na: '高於漲停 ' + _ovPx(r.limUp) };
+  return { px: p };
+}
 function _ovcPanel(r) {
   var Pc = function (v) { return (v > 0 && r.base > 0) ? (v / r.base - 1) * 100 : null; };
   var SPAN = _ovcAxis1(r);
@@ -324,18 +338,7 @@ function _ovcPanel(r) {
   // 兩欄價格並排會變成要先分辨哪一欄是哪一條。
   // 只標 25/50/75：0% 與 100% 是漸近線，那裡的價是視窗邊緣不是真的價。
   // 價對齊升降單位，跟掛買參考同一個處理，才抄得進委託單。
-  var raxOf = function (L) {
-    if (!r.zl || r.lMidPct == null || !(r.sdl > 0) || !(r.base > 0)) return null;
-    var z = (typeof ovQz === 'function') ? ovQz(r.zl, L) : null;
-    if (z == null) return null;
-    var p = _ovcTickPx(r.base * (1 + (r.lMidPct + z * r.sdl) / 100));
-    if (!(p > 0)) return null;
-    // 落在漲跌停外面就不寫價。寫夾回來的那個價是錯的：在跌停那一點的機率
-    // 比 L 高（跌停以下的全堆在那裡），拿它當「L% 的價」會把機率講低。
-    if (r.limDn > 0 && p < r.limDn) return { na: '低於跌停 ' + _ovPx(r.limDn) };
-    if (r.limUp > 0 && p > r.limUp) return { na: '高於漲停 ' + _ovPx(r.limUp) };
-    return { px: p };
-  };
+  var raxOf = function (L) { return _ovcRaxOf(r, L); };
 
   // 十個百分點一格。原本 25 一格，而決策區大概在一成五到八成五之間，
   // 整個決策區只有三條線，60% 跟 65% 在軸上分不出來。

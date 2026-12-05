@@ -1410,14 +1410,22 @@ function esMountDetail(slot, keep) {
   if (!slot) return;
   var code = slot.getAttribute('data-code');
   if (keep && keep.getAttribute('data-code') === code) { slot.appendChild(keep); _esFitDetail(slot, keep); return; }
-  slot.innerHTML = '<div class="es-detail" data-code="' + code + '">' +
+  // 近期關注多一欄「掛單參考」，其他四個頁籤維持兩欄。
+  // 判斷用 slot 的位置，不加參數：這個函式有五個呼叫點，多一個參數等於五處都要改，
+  // 而「在哪一頁」本來就看得出來。
+  var near = !!slot.closest('#wt-near-wrap');
+  slot.innerHTML = '<div class="es-detail' + (near ? ' es-d3' : '') + '" data-code="' + code + '">' +
     '<div class="es-dhead"><span class="es-dcode">' + code + '</span><span class="es-dname">' + _esNameOf(code) + '</span>'
       + ((typeof wnBtnHtml === 'function') ? wnBtnHtml(code) : '') + '</div>' +
+    (near ? '<div class="es-ds"><div class="sub-title">掛單參考（明天）</div>'
+      + '<div class="ws-box" data-code="' + code + '"></div></div>' : '') +
     '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div><div class="divest-hist" data-code="' + code + '"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
     '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div><div class="es-evt"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
   '</div>';
   _esFitDetail(slot, slot.firstChild);
   _esLoadDetail(slot.firstChild, code);
+  var ws = slot.querySelector('.ws-box');
+  if (ws && typeof wsFill === 'function') wsFill(ws, code).catch(function (e) { hush('etf-screen', e); });
 }
 async function _esLoadDetail(el, code) {
   try { if (typeof _divGetRecs === 'function') await _divGetRecs(code); } catch (e) { hush('etf-screen', e); }
