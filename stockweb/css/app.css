@@ -1581,6 +1581,9 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
    掃過去分不出哪一欄是已成交的。改色會再吃掉一個顏色，所以改動字距：
    成交欄的張數與價格之間拉開一倍，兩欄的形狀就不同，不必先讀表頭。 */
 .tx-otable .tx-deal .tx-gap { width: 20px; }
+/* 委託欄壓一層暗底，整欄連表頭一起，看起來是一條帶子。
+   用的是全站最深的那一階，比表格底色再暗一階，不是新的顏色。 */
+.tx-otable th.tx-ord-h, .tx-otable td.tx-ord { background: var(--bg); }
 /* 預計交割金額：白字，不跟著正負變紅綠。這一欄的正負是買或賣，不是賺或賠。 */
 .tx-otable .tx-estl { color: var(--text); }
 
