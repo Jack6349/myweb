@@ -1575,6 +1575,11 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .tx-gap { display: inline-block; width: 10px; }   /* 成交欄的「幾張 多少錢」用橘黃：它跟左邊的委託欄字數格式一模一樣，
    同樣白色掃一眼分不出哪一欄是已成交。後面的價差維持紅綠，那是漲跌不是金額。 */
 .tx-deal { color: var(--accent); }
+/* 委託欄用亮黃（比成交欄的橘黃淺一階）。兩欄都著色之後只靠深淺分，
+   位置固定（委託在左、成交在右）仍是主要的辨識依據。 */
+.tx-otable .tx-ord { color: var(--accent2); }
+/* 預計交割金額：白字，不跟著正負變紅綠。這一欄的正負是買或賣，不是賺或賠。 */
+.tx-otable .tx-estl { color: var(--text); }
 
 /* 委託／成交欄：數量與價格之間的間距（取代 @） */
 .dexm .dexm-diff { color: var(--text2); }   /* 本月除息：目前持有 ≠ 除息張數（除息後有買賣） */
