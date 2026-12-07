@@ -676,7 +676,8 @@ function ovcStockHtml() {
     return '<div class="rb-caveat nb-keep">拿不到台指期夜盤（本機券商連線未開，且資料檔是空的），這一頁沒有東西可以畫。</div>';
   }
   var codes = (_rbData.codes || []).filter(function (c) { return !_ovcIsBond(c); });
-  var rows = codes.map(ovEstimate).filter(Boolean);
+  // 包一層：直接 map(ovEstimate) 會把索引當成第二個引數（資料來源）傳進去
+  var rows = codes.map(function (c) { return ovEstimate(c); }).filter(Boolean);
   if (!rows.length) {
     return '<div class="rb-caveat nb-keep">這一頁只收股票型，目前的持股與關注清單裡沒有符合的標的。</div>';
   }
