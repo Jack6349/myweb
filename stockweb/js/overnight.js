@@ -811,8 +811,13 @@ function _ovPx(v) { return v == null ? '—' : v.toFixed(2); }
 // 近期關注的明細會帶自己那一份進來：它的標的不在那一頁的清單裡，
 // 而把半成品塞進 _rbData 會讓那一頁把「還沒載入」誤判成「載入了但沒有標的」。
 function ovEstimate(code, src) {
-  var d = src || _rbData, sox = d && d.sox;
-  if (!d || !_ovNight) return null;
+  // src 只在它真的是一份有 series 的資料來源時才採用。不只擋 null：
+  // Array.prototype.map 會把索引當第二個引數餵進來，第 0 檔的索引是 0（假值，
+  // 剛好退回 _rbData），第 1 檔之後是 1、2、3…，那時 d 會變成一個數字、
+  // d.series 是 undefined，整頁在第二檔就丟錯停住。
+  // 2026-12-07 09:15 實例：進場訊號板整頁卡住，錯誤是 reading '00402A'。
+  var d = (src && src.series) ? src : _rbData, sox = d && d.sox;
+  if (!d || !d.series || !_ovNight) return null;
   // raw：只要有收盤就算數，用來挑基準價。
   // bars：還要有日內高低才能跑迴歸（開盤、最低那兩條）。
   // 兩者不能混用：Yahoo 單日線最後一根的收盤有時是 null、由 meta 補上的，
@@ -1197,7 +1202,8 @@ function ovHtml(view) {
   if (!t) {
     return '<div class="rb-caveat nb-keep">拿不到台指期夜盤（本機券商連線未開，且資料檔是空的），隔夜推估略過。</div>';
   }
-  var rows = _rbData.codes.map(ovEstimate).filter(Boolean);
+  // 包一層：直接 map(ovEstimate) 會把索引當成第二個引數（資料來源）傳進去
+  var rows = _rbData.codes.map(function (c) { return ovEstimate(c); }).filter(Boolean);
   if (!rows.length) return '';
   rows = (_ovSort === 'cPctDesc')
     ? rows.slice().sort(function (a, b) { return b.cPct - a.cPct; })
