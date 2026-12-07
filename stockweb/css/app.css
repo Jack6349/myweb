@@ -676,6 +676,10 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .ap-amt { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
 .ap-memo { width: 120px; }
 .tx-add .btn-query { padding: 3px 10px; font-size: 12px; }
+/* 新增那一列的提示：日期落在已確認的起點之前，加了不會改變總額。
+   金色是警示，紅綠在這個站是漲跌。整列是 flex-wrap，字長了會自己換行。 */
+.ap-hint { font-size: 12px; color: var(--accent2); cursor: help; }
+.ap-hint:empty { display: none; }
 /* 下單視窗：交割那天帳上剩多少 */
 .ord-cash { margin-top: 6px; font-size: 13px; color: var(--text2); }
 .ord-cash b { color: var(--accent2); font-size: 15px; }

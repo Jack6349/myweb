@@ -265,13 +265,14 @@ async function loadSettleBox() {
 
     // ── 新增一筆預計進出 ──
     html += '<div class="tx-add"><span class="tx-add-t">預計進出</span>'
-      + '<input id="ap-d" class="ap-in ap-date" type="date" value="' + today + '" title="發生日期">'
+      + '<input id="ap-d" class="ap-in ap-date" type="date" value="' + today + '" title="發生日期" oninput="apDateHint()" onchange="apDateHint()">'
       + '<input id="ap-a" class="ap-in ap-amt" type="text" inputmode="numeric" placeholder="金額" '
       + 'title="負數＝提領、轉出；正數＝入金、轉入" onkeydown="if(event.key===\'Enter\')apAddFromForm()">'
       + '<input id="ap-m" class="ap-in ap-memo" type="text" placeholder="說明（選填）" '
       + 'onkeydown="if(event.key===\'Enter\')apAddFromForm()">'
       + '<button class="btn-query" onclick="apAddFromForm()">＋ 加入</button>'
-      + '<span id="ap-msg" class="wt-dim"></span></div>';
+      + '<span id="ap-msg" class="wt-dim"></span>'
+      + '<span id="ap-hint" class="ap-hint"></span></div>';
 
     html += '<div class="detail-note nb">金額負數＝付出（銀行扣款、提領），正數＝收到（應收、入金、配息）。'
       + '<br><b>比餘額起點晚、比今天早的那幾天</b>：券商的交割介面只回今天、明天、後天，'
@@ -335,7 +336,36 @@ async function loadSettleBox() {
       + '<br><b>確認一天的總額之後，那天以前的就不再單獨算</b>：你對過銀行填進來的數字裡'
       + '本來就含那些錢，再加一次就是算兩遍。紀錄裡會標成「已折進起點」。</div>';
     el.innerHTML = html;
+    apDateHint();
   } catch (e) { el.innerHTML = '<div class="modal-loading">查詢失敗：' + e.message + '</div>'; }
+}
+
+// 新增那一列的即時提示。
+//
+// 為什麼需要：日期不晚於已確認的起點時，這一筆會被當成「那個數字裡已經有了」，
+// 不單獨計算。畫面上的結果是存進去了、紀錄多一列、總額一動也不動，
+// 看起來跟沒存成功一模一樣。而且新增那一列的日期預設是今天，
+// 只要今天已經確認過餘額，當天每一筆都會落在這個狀況裡。
+// 2026-12-07 實例：使用者填 12/06 沒反應，改成 12/07 還是沒反應，以為壞了。
+//
+// 用金色不用紅色：紅在這個站一律是漲跌，拿來標狀態會跟金額的顏色打架。
+function apDateHint() {
+  var el = document.getElementById('ap-hint');
+  if (!el) return;
+  var inp = document.getElementById('ap-d');
+  var v = inp ? inp.value : '';
+  var anc = (typeof adLastOk === 'function' && adLastOk()) ? adLastOk().d : '';
+  if (!v || !anc || v > anc) { el.textContent = ''; el.removeAttribute('title'); return; }
+  var md = function (x) { return x.slice(5).replace('-', '/'); };
+  var nl = String.fromCharCode(10);
+  var next = new Date(Date.parse(anc) + 86400000).toISOString().slice(0, 10);
+  el.textContent = '這一天不晚於已確認的起點 ' + md(anc) + '，加了不會改變總額';
+  el.setAttribute('title',
+    '起點 ' + anc + ' 是你對過銀行、按過確認的數字，那天以前的提領與入金本來就在裡面，'
+    + '再算一次就是算兩遍，所以這一筆會標成「已折進起點」。' + nl
+    + '要讓它算進餘額：日期改成 ' + md(next) + ' 以後。' + nl
+    + '如果錢其實是在你確認之後才動的，那是起點本身過期了：按第一列右邊的「改」，'
+    + '把銀行現在的實際餘額重新填一次。');
 }
 // 手動算一次：盤中的唯一入口，也是非交易時段自動載入失敗後的重試
 async function txLoadDiv() {
