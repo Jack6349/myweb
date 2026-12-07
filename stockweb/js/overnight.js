@@ -1123,7 +1123,8 @@ function ovRecord(rows) {
     _ovRecSave();
   }
   // 回填已經有實際值的日子
-  var d = _rbData, dirty = false;
+  var d = (_rbData && _rbData.series) ? _rbData : null, dirty = false;
+  if (!d) return;
   Object.keys(rec).forEach(function (day) {
     var e = rec[day];
     if (e.act && Object.keys(e.act).length === Object.keys(e.est).length) return;
