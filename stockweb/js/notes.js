@@ -99,12 +99,8 @@ function ntBadge() {
 }
 function ntToggle() {
   _ntOpen = !_ntOpen;
-  // 三個抽屜會疊在一起，一次只開一個
-  if (_ntOpen) {
-    if (typeof _dwOpen !== 'undefined' && _dwOpen) { _dwOpen = false; if (typeof renderDrawer === 'function') renderDrawer(); }
-    if (typeof _pvOpen !== 'undefined' && _pvOpen) { _pvOpen = false; if (typeof pvRender === 'function') pvRender(); }
-    if (typeof renderTopbarTotals === 'function') renderTopbarTotals();
-  }
+  // 一次只開一個，名單在 DW_PANELS
+  if (_ntOpen && typeof dwCloseOthers === 'function') dwCloseOthers('nt');
   ntRender();
   if (_ntOpen && !_ntLoaded) ntLoad().then(ntRender);
   if (_ntOpen) _ntFillNames();

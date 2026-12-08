@@ -784,10 +784,8 @@ function pvBindSpcHover(data) {
 // ── 抽屜 ──
 function pvToggle() {
   _pvOpen = !_pvOpen;
-  if (_pvOpen && typeof _dwOpen !== 'undefined' && _dwOpen) {    // 兩個抽屜會疊在一起，一次只開一個
-    _dwOpen = false;
-    if (typeof renderTopbarTotals === 'function') renderTopbarTotals();
-  }
+  // 一次只開一個，名單在 DW_PANELS
+  if (_pvOpen && typeof dwCloseOthers === 'function') dwCloseOthers('pv');
   pvRender();
   if (typeof renderTopbarTotals === 'function') renderTopbarTotals();
   if (_pvOpen) {

@@ -90,6 +90,14 @@ function hushPaint() {
 
 function hushToggle() {
   _hushOpen = !_hushOpen;
+  // 一次只開一個，名單在 stream.js 的 DW_PANELS
+  if (_hushOpen && typeof dwCloseOthers === 'function') dwCloseOthers('hush');
+  hushPaint();
+  hushPanel();
+}
+// 只收起面板，不動紀錄。清除是另一顆按鈕的事。
+function hushClose() {
+  _hushOpen = false;
   hushPaint();
   hushPanel();
 }
@@ -129,15 +137,8 @@ function hushPanel() {
     '<div class="hush-foot">黃＝資料少一塊，畫面其餘照常；紅＝該功能停住或顯示的內容不正確。</div>';
 }
 
-// 點面板以外的地方就收起來
-document.addEventListener('click', function (ev) {
-  if (!_hushOpen) return;
-  var t = ev.target;
-  if (t.closest && (t.closest('#hush-panel') || t.closest('#hush-lamp'))) return;
-  _hushOpen = false;
-  hushPaint();
-  hushPanel();
-});
+// 點面板以外的地方就收起來：改由 stream.js 的 DW_PANELS 統一處理，
+// 六個面板共用同一份判斷，這裡不再自己留一份。
 
 // ── 全域哨兵：沒有被 catch 接住、直接逃到瀏覽器最外層的錯誤 ──
 // 上面那個 hush() 收的是「程式寫了 catch 然後吞掉」的失敗，寫的人至少預期過它會壞。

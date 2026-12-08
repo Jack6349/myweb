@@ -418,7 +418,8 @@ function rmToggle() {
   if (!p) return;
   p.hidden = !_rmOpen;
   if (_rmOpen) {
-    if (typeof _paOpen !== 'undefined' && _paOpen && typeof paToggle === 'function') paToggle();
+    // 一次只開一個，名單在 DW_PANELS
+    if (typeof dwCloseOthers === 'function') dwCloseOthers('rm');
     rmRenderPanel(); rmTick();
   }
 }

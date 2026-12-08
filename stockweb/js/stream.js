@@ -777,35 +777,63 @@ function renderTopbarTotals() {
 // 刻意不記狀態：每次進頁都是收起，抽屜是臨時查看，不是常駐資訊。
 var _dwOpen = false;
 
-// 點抽屜以外的地方就收起（部位抽屜與總現值走勢抽屜都適用）。
-// 抽屜是浮在內容上的臨時視窗，看完要回去操作下面的表格，本來就得先關掉它。
+// ── 頂欄六個浮動面板的共同行為 ──
+//
+// 總覽、走勢、記事、警示、提醒、安燈。兩件事以前都只做了一半：
+//   點外面關掉：只認得總覽與走勢（寫死的名單），記事、警示、提醒從來沒接上去，
+//     安燈又自己另寫了一份一樣的。2026-12-08 逐個實測確認過。
+//   一次只開一個：記事打開會關掉總覽與走勢，反過來不會；警示與提醒只互相關，
+//     跟另外四個不相干。最多同時疊三層。
+// 改成一張表，兩件事都從這裡走。將來新增面板只要加一列。
+var DW_PANELS = [
+  { k: 'dw', box: '#dw', btn: '#dw-btn',
+    open: function () { return !!_dwOpen; },
+    close: function () { _dwOpen = false; renderTopbarTotals(); } },
+  { k: 'pv', box: '#pv', btn: '#pv-btn',
+    open: function () { return typeof _pvOpen !== 'undefined' && !!_pvOpen; },
+    close: function () { if (typeof pvClose === 'function') pvClose(); } },
+  { k: 'nt', box: '#nt', btn: '#nt-btn',
+    open: function () { return typeof _ntOpen !== 'undefined' && !!_ntOpen; },
+    close: function () { if (typeof ntClose === 'function') ntClose(); } },
+  { k: 'pa', box: '#pa-pop', btn: '#pa-btn',
+    open: function () { return typeof _paOpen !== 'undefined' && !!_paOpen; },
+    close: function () { if (typeof paToggle === 'function') paToggle(); } },
+  { k: 'rm', box: '#rm-pop', btn: '#rm-btn',
+    open: function () { return typeof _rmOpen !== 'undefined' && !!_rmOpen; },
+    close: function () { if (typeof rmToggle === 'function') rmToggle(); } },
+  { k: 'hush', box: '#hush-panel', btn: '#hush-lamp',
+    open: function () { return typeof _hushOpen !== 'undefined' && !!_hushOpen; },
+    close: function () { if (typeof hushClose === 'function') hushClose(); } }
+];
+function _dwIsOpen(p) { try { return !!p.open(); } catch (e) { return false; } }
+function _dwDoClose(p) { try { p.close(); } catch (e) { hush('stream', e); } }
+// 一次只開一個：某一個要打開時，先把其餘五個關掉。
+// 關的那幾個走各自的 close，所以該重畫的、該取消訂閱的都照原本的路跑。
+function dwCloseOthers(k) {
+  DW_PANELS.forEach(function (p) { if (p.k !== k && _dwIsOpen(p)) _dwDoClose(p); });
+}
+// 點面板以外的地方就關掉。面板是浮在內容上的臨時視窗，
+// 看完要回去操作下面的表格，本來就得先關掉它。
 //
 // 用捕獲階段（第三個參數 true），不是冒泡：
-//   頁籤（走勢／管制圖）、重算鈕這些 inline onclick 會就地重畫整個抽屜，
+//   頁籤（走勢／管制圖）、重算鈕這些 inline onclick 會就地重畫整個面板，
 //   等冒泡上來時 event.target 已經從 DOM 拆掉，closest('#pv') 一律回 null，
-//   會被誤判成「點在抽屜外」而關掉。捕獲階段跑在 inline onclick 之前，節點還在。
+//   會被誤判成「點在面板外」而關掉。捕獲階段跑在 inline onclick 之前，節點還在。
+//
+// 自己那顆開關按鈕要排除：交給按鈕自己的 toggle 處理，
+// 這裡先關掉的話會一開一關互相抵消，按鈕等於失效。
 document.addEventListener('click', function (ev) {
   var t = ev.target;
   if (!t || !t.closest) return;
-  if (!_dwOpen && !(typeof _pvOpen !== 'undefined' && _pvOpen)) return;
-  var inDw = !!t.closest('#dw'), inPv = !!t.closest('#pv');
-  // 開關自己的那顆按鈕交給它自己的 toggle 處理，這裡不能先關，否則會一開一關互相抵消
-  var onDwBtn = !!t.closest('#dw-btn'), onPvBtn = !!t.closest('#pv-btn');
-  if (_dwOpen && !inDw && !onDwBtn) {
-    _dwOpen = false;
-    renderTopbarTotals();
-  }
-  if (typeof _pvOpen !== 'undefined' && _pvOpen && !inPv && !onPvBtn) {
-    if (typeof pvClose === 'function') pvClose();
-  }
+  DW_PANELS.forEach(function (p) {
+    if (!_dwIsOpen(p)) return;
+    if (t.closest(p.box) || t.closest(p.btn)) return;
+    _dwDoClose(p);
+  });
 }, true);
 function toggleDrawer() {
   _dwOpen = !_dwOpen;
-  // 兩個抽屜會疊在一起，一次只開一個
-  if (_dwOpen && typeof _pvOpen !== 'undefined' && _pvOpen) {
-    _pvOpen = false;
-    if (typeof pvRender === 'function') pvRender();
-  }
+  if (_dwOpen) dwCloseOthers('dw');          // 一次只開一個，名單在 DW_PANELS
   renderTopbarTotals();
   // 盤勢是展開時才抓（11 個請求，10 分鐘快取），不在每頁載入時先打一輪
   if (_dwOpen && typeof ensureMacro === 'function') {
