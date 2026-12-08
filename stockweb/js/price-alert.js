@@ -257,7 +257,8 @@ function paToggle() {
   if (!p) return;
   p.hidden = !_paOpen;
   if (_paOpen) {
-    if (typeof _rmOpen !== 'undefined' && _rmOpen && typeof rmToggle === 'function') rmToggle();
+    // 一次只開一個，名單在 DW_PANELS
+    if (typeof dwCloseOthers === 'function') dwCloseOthers('pa');
     var h = _paHistLoad();
     if (h.length) { try { localStorage.setItem(PA_SEEN_LS, h[0].end); } catch (e) {} }
     paRenderPanel();
