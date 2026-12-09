@@ -39,6 +39,25 @@ function parseEtfDividendHtml(html) {
   return out;
 }
 
+// ── 記錄失敗時一併寫出來源 ──
+//
+// 這一頁同時向四個地方要資料：CMoney（主要配息）、Yahoo（上櫃與債券 ETF 的後備）、
+// e添富（上市全市場）、官方除權息歷史（TPEx 與 TWSE）。網路層斷掉時瀏覽器一律
+// 只給一句 Failed to fetch，沒有網址也沒有代號，所以燈上那一行指不出是哪一條路。
+// 2026-12-09 10:41 實例：燈上只有「Failed to fetch」，要逐條試才知道斷在哪裡。
+//
+// hush 只讀 name 與 message 兩個欄位，所以回一個普通物件就夠，不必造 Error。
+// 同一種訊息在面板上只佔一列、重複只加次數，而來源與代號接在訊息裡，
+// 等於每一檔各自一列，一眼看得出是單一檔的問題還是整條路斷了。
+function _divSrcTag(src, e) {
+  return { name: (e && e.name) || 'Error',
+           message: src + '：' + ((e && e.message) ? e.message : String(e)) };
+}
+function _divHostOf(u) {
+  var m = /^https?:\/\/([^/]+)/.exec(String(u || ''));
+  return m ? m[1] : String(u || '').slice(0, 40);
+}
+
 async function fetchEtfDividendList(force) {
   var day = _divTwDate().iso;
   var lsKey = 'etf_div_list_v1';
@@ -132,7 +151,7 @@ async function fetchYahooDiv(code, force) {
         recs.push({ code: code, name: (_contracts[code] && _contracts[code].name) || '', exDate: ex, payDate: pay, amount: d.amount });
       });
     }
-  } catch (e) { hush('dividend-est', e); }
+  } catch (e) { hush('dividend-est', _divSrcTag('Yahoo 配息 ' + code, e)); }
   // 只快取有內容的結果；抓取失敗（空）不寫入，下次進頁面會自動重試
   if (recs.length) {
     cache.map[code] = recs;
@@ -587,7 +606,7 @@ async function _divMergeCm(recMap, codes, force) {
         }
       } catch (e) {
         _divSrcErr[code] = String((e && e.message) || e);
-        hush('dividend-est', e);
+        hush('dividend-est', _divSrcTag('CMoney ' + code, e));
       }
     }
   };
@@ -1683,7 +1702,7 @@ async function _divLoadOfficialHist(codes, force) {
       try {
         var j = await _divViaFetch(u, 40000).then(function (r) { return r.json(); });
         if (j && !j.error) return j;
-      } catch (e) { hush('dividend-est', e); }
+      } catch (e) { hush('dividend-est', _divSrcTag('官方配息歷史 ' + _divHostOf(u), e)); }
     }
     throw new Error('GAS 抓取失敗：' + u);
   };
@@ -1840,7 +1859,7 @@ async function _divGetRecs(code, force) {
       var bc = {};
       rows.forEach(function (r) { (bc[r.code] = bc[r.code] || []).push(r); });
       _divByCode = bc;
-    } catch (e) { hush('dividend-est', e); }
+    } catch (e) { hush('dividend-est', _divSrcTag('e添富 配息清單', e)); }
   }
   if (_divByCode[code] && _divByCode[code].length) {
     _divRecMap[code] = _divByCode[code];
