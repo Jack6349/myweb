@@ -21,6 +21,20 @@ var BROKER_MAX = 12, BROKER_WIN = 5000, BROKER_CONC = 4;
 // 畫面才會從「查詢中…」變成講得出原因的失敗。
 // 逾時只是放棄等待，底層那支請求仍然在跑，回來也不會造成第二次處理。
 var BROKER_TIMEOUT = 30000;
+// ── 逾時之後先停手 ──
+//
+// 券商端一旦不回應，通常不只一支，而這個頁面會自己把情況弄得更糟：
+// 委託提示每 15 秒查一次委託，它自己只等 10 秒就放棄，但底層那一支還在跑、
+// 名額要到 30 秒逾時才還回來。於是每 15 秒多一支卡住的請求，名額永遠補不回來。
+// 2026-12-09 實例：12:55 到 12:57 之間，order/trades 連續逾時 13 次、
+// position_unit 2 次、order_deal_records 2 次，等於三分鐘內一直往已經塞住的地方送。
+//
+// 所以逾時之後進入冷卻：這段時間內新的查詢直接失敗，不排隊、不送出。
+// 畫面會立刻說「券商連線沒有回應」，而不是再等 30 秒才說一次。
+// 冷卻結束後的第一支當作探路，成功就解除，再逾時就重新冷卻。
+// 下單不走這條路（還沒接 API），所以冷卻擋不到下單。
+var BROKER_COOL = 60000;
+var _brkCool = 0;
 var _brkStamps = [], _brkQueue = [], _brkActive = 0, _brkTimer = null;
 function _brkPump() {
   _brkTimer = null;
@@ -50,15 +64,21 @@ function _brkRun(job) {
       done = true;
       var msg = (job.tag ? job.tag + '：' : '') + '券商查詢逾時（'
         + Math.round(BROKER_TIMEOUT / 1000) + ' 秒沒有回應）';
+      _brkCool = Date.now() + BROKER_COOL;   // 停手，不要再往塞住的地方送
       // 呼叫端有的會把錯誤吞掉，所以這裡自己記一筆，燈上才看得到是哪一支停住的
       if (typeof hush === 'function') hush('broker', { name: 'Timeout', message: msg });
       ng(new Error(msg));
     }, BROKER_TIMEOUT);
-    p.then(function (v) { if (done) return; done = true; clearTimeout(t); ok(v); },
+    p.then(function (v) { if (done) return; done = true; clearTimeout(t); _brkCool = 0; ok(v); },
            function (e) { if (done) return; done = true; clearTimeout(t); ng(e); });
   });
 }
 function brokerThrottle(fn, tag) {
+  var left = _brkCool - Date.now();
+  if (left > 0) {
+    return Promise.reject(new Error((tag ? tag + '：' : '') + '券商連線沒有回應，暫停查詢中（還有 '
+      + Math.ceil(left / 1000) + ' 秒）'));
+  }
   return new Promise(function (ok, ng) { _brkQueue.push({ fn: fn, ok: ok, ng: ng, tag: tag }); _brkPump(); });
 }
 
