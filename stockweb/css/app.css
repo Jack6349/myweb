@@ -171,6 +171,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); min-
 .conn-status { font-size: 13px; color: var(--text2); }
 .conn-status.ok { color: var(--down); }
 .conn-status.off { color: var(--up); }
+.tab-warn { font-size: 13px; color: var(--accent); margin-left: 6px; cursor: help; }
 
 /* 1400 原本是為了控制文字行長，但說明類區塊已統一為 .detail-note（無 max-width），版面寬度由外層容器決定，
    放寬不會讓文字變難讀。1800：1920 螢幕等於填滿，2560 螢幕停在 1800 不會拉到荒謬。
