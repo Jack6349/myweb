@@ -7,6 +7,20 @@
 // 2026-09-18 盤中連續出現 SessionNotEstablished（12:54、12:56、13:09、13:15、13:17），時間都對得上整頁重新載入。
 // → 所有帳務／委託查詢排隊：任 5 秒內最多 BROKER_MAX 次（留空間給同時開著的第二個分頁），同時最多 4 支在途。
 var BROKER_MAX = 12, BROKER_WIN = 5000, BROKER_CONC = 4;
+// ── 一支請求最久等多久 ──
+//
+// 同時在途上限是 4 支，而且佔用的那一格要等該支結束才還回來。原本沒有逾時：
+// 只要有一支永遠不回應，那一格就永遠不還，四支都這樣整個佇列就停住，
+// 後面每一個帳務與委託查詢都卡在排隊，畫面停在「查詢中…」且不會變成失敗，
+// 看起來像當掉，其實是在等一個不會來的回應。只能重新整理整頁。
+// 2026-12-09 實例：交易資訊按刷新後兩張表同時卡在「查詢中…」，
+// 而同一時間直接打同樣兩個端點都是幾十毫秒就回來，代表停住的是這個佇列不是伺服器。
+//
+// 30 秒的依據：這些端點正常是幾十毫秒到一兩秒。先前量過最慢的一類（配息代理）是 28 秒，
+// 但那一條不走這裡。超過 30 秒就當它不會回來了，把格子還回去並讓呼叫端收到錯誤，
+// 畫面才會從「查詢中…」變成講得出原因的失敗。
+// 逾時只是放棄等待，底層那支請求仍然在跑，回來也不會造成第二次處理。
+var BROKER_TIMEOUT = 30000;
 var _brkStamps = [], _brkQueue = [], _brkActive = 0, _brkTimer = null;
 function _brkPump() {
   _brkTimer = null;
@@ -16,22 +30,43 @@ function _brkPump() {
     var job = _brkQueue.shift();
     _brkStamps.push(Date.now());
     _brkActive++;
-    job.fn().then(job.ok, job.ng).finally(function () { _brkActive--; _brkPump(); });
+    _brkRun(job).then(job.ok, job.ng).finally(function () { _brkActive--; _brkPump(); });
   }
   if (_brkQueue.length && !_brkTimer) {
     var wait = _brkStamps.length >= BROKER_MAX ? Math.max(50, BROKER_WIN - (Date.now() - _brkStamps[0]) + 20) : 50;
     _brkTimer = setTimeout(_brkPump, wait);
   }
 }
-function brokerThrottle(fn) {
-  return new Promise(function (ok, ng) { _brkQueue.push({ fn: fn, ok: ok, ng: ng }); _brkPump(); });
+// 跑一支，附帶逾時與同步例外的保護。
+// 兩種情況以前都會讓那一格有去無回：請求永遠不回應，或 fn 當場丟錯
+// （丟錯時 _brkActive 已經加過，後面的 .finally 接不到，格子就少一個）。
+function _brkRun(job) {
+  var p;
+  try { p = Promise.resolve(job.fn()); } catch (e) { return Promise.reject(e); }
+  return new Promise(function (ok, ng) {
+    var done = false;
+    var t = setTimeout(function () {
+      if (done) return;
+      done = true;
+      var msg = (job.tag ? job.tag + '：' : '') + '券商查詢逾時（'
+        + Math.round(BROKER_TIMEOUT / 1000) + ' 秒沒有回應）';
+      // 呼叫端有的會把錯誤吞掉，所以這裡自己記一筆，燈上才看得到是哪一支停住的
+      if (typeof hush === 'function') hush('broker', { name: 'Timeout', message: msg });
+      ng(new Error(msg));
+    }, BROKER_TIMEOUT);
+    p.then(function (v) { if (done) return; done = true; clearTimeout(t); ok(v); },
+           function (e) { if (done) return; done = true; clearTimeout(t); ng(e); });
+  });
+}
+function brokerThrottle(fn, tag) {
+  return new Promise(function (ok, ng) { _brkQueue.push({ fn: fn, ok: ok, ng: ng, tag: tag }); _brkPump(); });
 }
 
 async function brokerPost(path, body) {
   var r = await brokerThrottle(function () { return fetch('/api/v1/portfolio/' + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body || {})
-  }); });
+  }); }, path);
   if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
   return r.json();
 }
@@ -141,7 +176,7 @@ async function fetchOrderDealRecords() {
 async function brokerPost2(path, body) {
   var r = await brokerThrottle(function () { return fetch('/api/v1/' + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
-  }); });
+  }); }, path);
   if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
   return r.json();
 }
@@ -180,7 +215,7 @@ function dealRecordsToTrades(recs) {
 async function fetchOrderTrades() {
   var r = await brokerThrottle(function () { return fetch('/api/v1/order/trades', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
-  }); });
+  }); }, 'order/trades');
   if (!r.ok) throw new Error('order/trades HTTP ' + r.status);
   return r.json();
 }
