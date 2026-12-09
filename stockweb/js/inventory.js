@@ -87,7 +87,16 @@ async function loadInvTrades() {
 // 收到任何一則就整份重抓 order/trades：事件的欄位形狀會因券商而異，
 // 而「有東西變了」這個資訊已經足夠，重抓一次最不會出錯。
 // 連續事件（一筆委託會先送出再回報）用 debounce 併成一次查詢。
-var _invOrdEs = null, _invOrdTimer = null;
+// 這裡以前自己再開一條 EventSource 接同一個端點，等於同一個分頁對同一個位址
+// 開兩條委託事件連線。瀏覽器對同一個網站最多只給 6 條：
+// 行情 1 條 ＋ 共用委託 1 條 ＋ 這一條 ＝ 3 條，開線圖的五檔就是 4 條，
+// 剩給查詢的只有 2 到 3 條，而查詢本身同時在途就是 2 條。
+// 2026-12-09 15:18 實例：委託查詢在瀏覽器裡排不到連線，30 秒後逾時，
+// 伺服器紀錄從頭到尾沒有收到那支請求，證明它根本沒送出去。
+// 而且下面那支關閉用的函式，當初就沒有任何地方呼叫（只有 pagehide，那時分頁本來就要關了），
+// 所以進過一次持股庫存，這條就占到分頁關掉為止，離開這一頁也不會收回。
+// 改成掛在共用的那一條上面：事件由 stream.js 的 openOrderEvents 收，收到就呼叫 invOrdBump。
+var _invOrdTimer = null;
 
 function invOrdBump() {
   clearTimeout(_invOrdTimer);
@@ -95,24 +104,15 @@ function invOrdBump() {
 }
 
 function startInvOrderStream() {
-  if (_invOrdEs) return;
-  try {
-    _invOrdEs = new EventSource(API + '/api/v1/stream/data/order_event');
-    _invOrdEs.addEventListener('order_event', invOrdBump);
-    _invOrdEs.onmessage = invOrdBump;               // 事件名稱若不同也接得到
-    _invOrdEs.onerror = function () {
-      // EventSource 會自己重連；斷線期間可能漏事件，所以重連後補抓一次
-      invOrdBump();
-    };
-  } catch (e) { console.warn('[order_event]', e); }
+  // 共用那條還沒開就開起來（行情還沒就緒時會是這種情況）；已經開著的話什麼都不做
+  if (typeof openOrderEvents === 'function') openOrderEvents();
 }
 function stopInvOrderStream() {
-  if (_invOrdEs) { _invOrdEs.close(); _invOrdEs = null; }
-  clearTimeout(_invOrdTimer);
+  clearTimeout(_invOrdTimer);   // 連線是共用的，不由這裡關閉
 }
 // 回到分頁時補一次：瀏覽器在背景分頁可能節流甚至斷開 SSE
 document.addEventListener('visibilitychange', function () {
-  if (!document.hidden && _invOrdEs) invOrdBump();
+  if (!document.hidden && _invStarted) invOrdBump();
 });
 // 訂閱維持整個 session（委託事件量很小），關頁才收；切到其他功能頁不退訂，
 // 這樣切回來時交易欄已經是最新的，不必重查。

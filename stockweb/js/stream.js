@@ -392,17 +392,25 @@ function _posPollStart() {
   _posPollOnce(true);
 }
 
+// 整個分頁只開這一條委託事件連線，所有要用的人掛在這裡。
+// 持股庫存以前自己再開一條，細節寫在 inventory.js 的 startInvOrderStream 上面。
+function _orderEvent() {
+  if (typeof fillToastOnEvent === 'function') fillToastOnEvent();   // 成交提示
+  if (typeof invOrdBump === 'function') invOrdBump();               // 持股庫存的交易欄重抓
+  // 任何委託/成交/取消事件都可能改變庫存 → 去抖 3 秒後重抓一次（連續多筆成交只抓一次）
+  clearTimeout(_posRefreshTimer);
+  _posRefreshTimer = setTimeout(function () { refreshPositions(); }, 3000);
+}
 function openOrderEvents() {
   if (_orderEs) return;
   try {
     _orderEs = new EventSource(API + '/api/v1/stream/data/order_event');
-    _orderEs.onmessage = function () {
-      if (typeof fillToastOnEvent === 'function') fillToastOnEvent();   // 成交提示
-      // 任何委託/成交/取消事件都可能改變庫存 → 去抖 3 秒後重抓一次（連續多筆成交只抓一次）
-      clearTimeout(_posRefreshTimer);
-      _posRefreshTimer = setTimeout(function () { refreshPositions(); }, 3000);
-    };
-    _orderEs.onerror = function () {}; // EventSource 斷線自動重連
+    // 兩種都接：伺服器送具名事件時 onmessage 不會觸發，只接 onmessage 會整條收不到。
+    // 兩邊都觸發也沒關係，底下每一個動作本來就有去抖。
+    _orderEs.addEventListener('order_event', _orderEvent);
+    _orderEs.onmessage = _orderEvent;
+    // 斷線期間可能漏事件，瀏覽器自己重連，重連後補抓一次
+    _orderEs.onerror = function () { if (typeof invOrdBump === 'function') invOrdBump(); };
   } catch (e) { console.warn('[order events]', e); }
 }
 async function refreshPositions() {
