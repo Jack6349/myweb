@@ -6,7 +6,12 @@
 // position_detail × 持股檔數、profit_loss_detail × 近 12 個月每筆賣出……同時送出遠超上限，
 // 2026-09-18 盤中連續出現 SessionNotEstablished（12:54、12:56、13:09、13:15、13:17），時間都對得上整頁重新載入。
 // → 所有帳務／委託查詢排隊：任 5 秒內最多 BROKER_MAX 次（留空間給同時開著的第二個分頁），同時最多 4 支在途。
-var BROKER_MAX = 12, BROKER_WIN = 5000, BROKER_CONC = 4;
+// 同時在途為什麼只有 2 支：
+// 瀏覽器對同一個網站最多只開 6 條連線（HTTP/1.1）。這個頁面長期占住 3 條在推送上
+// （逐筆行情、委託事件，開線圖時再加五檔），剩下 3 條要給所有查詢、快照與訂閱共用。
+// 帳務查詢如果自己就吃掉 4 條，連線數早就超過上限，一有請求變慢，
+// 行情訂閱與快照會連送都送不出去，整頁跟著停擺。留 1 條給行情那邊。
+var BROKER_MAX = 12, BROKER_WIN = 5000, BROKER_CONC = 2;
 // ── 一支請求最久等多久 ──
 //
 // 同時在途上限是 4 支，而且佔用的那一格要等該支結束才還回來。原本沒有逾時：
@@ -19,7 +24,11 @@ var BROKER_MAX = 12, BROKER_WIN = 5000, BROKER_CONC = 4;
 // 30 秒的依據：這些端點正常是幾十毫秒到一兩秒。先前量過最慢的一類（配息代理）是 28 秒，
 // 但那一條不走這裡。超過 30 秒就當它不會回來了，把格子還回去並讓呼叫端收到錯誤，
 // 畫面才會從「查詢中…」變成講得出原因的失敗。
-// 逾時只是放棄等待，底層那支請求仍然在跑，回來也不會造成第二次處理。
+// 逾時會把底層那支請求一起中止，不只是放棄等待。
+// 只放棄等待是不夠的：請求還在跑就還占著一條瀏覽器連線，上限 6 條很快被占滿，
+// 之後連行情訂閱都送不出去。2026-12-09 13:19 實例：五檔一直停在「等待推送」，
+// 而同一時間新開一個分頁訂閱同一檔，8 秒內就收到三筆報價，代表塞住的是那個分頁的連線，
+// 不是伺服器。
 var BROKER_TIMEOUT = 30000;
 // ── 逾時之後先停手 ──
 //
@@ -55,13 +64,14 @@ function _brkPump() {
 // 兩種情況以前都會讓那一格有去無回：請求永遠不回應，或 fn 當場丟錯
 // （丟錯時 _brkActive 已經加過，後面的 .finally 接不到，格子就少一個）。
 function _brkRun(job) {
-  var p;
-  try { p = Promise.resolve(job.fn()); } catch (e) { return Promise.reject(e); }
+  var p, ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+  try { p = Promise.resolve(job.fn(ctl ? ctl.signal : undefined)); } catch (e) { return Promise.reject(e); }
   return new Promise(function (ok, ng) {
     var done = false;
     var t = setTimeout(function () {
       if (done) return;
       done = true;
+      if (ctl) { try { ctl.abort(); } catch (e) {} }   // 連線要還回去，不只是不等了
       var msg = (job.tag ? job.tag + '：' : '') + '券商查詢逾時（'
         + Math.round(BROKER_TIMEOUT / 1000) + ' 秒沒有回應）';
       _brkCool = Date.now() + BROKER_COOL;   // 停手，不要再往塞住的地方送
@@ -83,9 +93,9 @@ function brokerThrottle(fn, tag) {
 }
 
 async function brokerPost(path, body) {
-  var r = await brokerThrottle(function () { return fetch('/api/v1/portfolio/' + path, {
+  var r = await brokerThrottle(function (sig) { return fetch('/api/v1/portfolio/' + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {})
+    body: JSON.stringify(body || {}), signal: sig
   }); }, path);
   if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
   return r.json();
@@ -194,8 +204,8 @@ async function fetchOrderDealRecords() {
   return brokerPost2('order/order_deal_records', {});
 }
 async function brokerPost2(path, body) {
-  var r = await brokerThrottle(function () { return fetch('/api/v1/' + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+  var r = await brokerThrottle(function (sig) { return fetch('/api/v1/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: sig
   }); }, path);
   if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
   return r.json();
@@ -233,8 +243,8 @@ function dealRecordsToTrades(recs) {
 
 // 今日委託含成交回報：[{contract, order, status:{status, deals:[{price,quantity,ts}], ...}}]
 async function fetchOrderTrades() {
-  var r = await brokerThrottle(function () { return fetch('/api/v1/order/trades', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+  var r = await brokerThrottle(function (sig) { return fetch('/api/v1/order/trades', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: sig
   }); }, 'order/trades');
   if (!r.ok) throw new Error('order/trades HTTP ' + r.status);
   return r.json();
