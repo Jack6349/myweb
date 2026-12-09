@@ -356,9 +356,24 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
   // 撞上三月自己那一筆就被丟掉），全年少 13,800。00946、00950B、00953B、00985B 各少兩個月。
   // 一個月發兩次本來就會發生：這檔 2026 年 10 月真的沒發、11 月真的發了兩次。
   var byMonth = {};
+  // ── 今年除息、明年才發放的那幾筆 ──
+  //
+  // months 是以發放月編排的，年度總額、月份總覽、現金流都靠它，所以它只能收
+  // 發放年是今年的。代價是「今年底除息、跨年發放」那幾筆整個不在 months 裡，
+  // 而「本月除息個股」是從 months 挑除息日落在本月的，於是每年十二月都會漏。
+  // 2026-12-09 實例：除息日曆列出 12/16 的 00404A、00934、00981A、00999A 與
+  // 12/18 的 00918（發放日都在 2027 年 1 月），本月除息個股一檔都沒有，
+  // 只剩發放日同樣落在十二月的 00984D 與 00406A。
+  // 所以另外收一份，不併進 months：併進去會讓今年的年度總額多算明年才入帳的錢。
+  var byNext = {};
   recs.forEach(function (r) {
     var pay = payOf(r); if (!pay) return;
-    if (+pay.slice(0, 4) !== year) return;   // 只算發放年為今年者
+    var py = +pay.slice(0, 4);
+    if (py === year + 1 && r.exDate && +r.exDate.slice(0, 4) === year) {
+      byNext[r.exDate] = { month: +pay.slice(5, 7), exDate: r.exDate, payDate: pay,
+        derivedPay: !r.payDate, perShare: r.amount != null ? r.amount : lastAmt, status: 'est' };
+    }
+    if (py !== year) return;   // 只算發放年為今年者
     var pm = +pay.slice(5, 7);
     byMonth[pm + '|' + r.exDate] = {
       month: pm, exDate: r.exDate, payDate: pay, derivedPay: !r.payDate,
@@ -420,7 +435,14 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
       var pex = _divClampIso(_addMonths(last.exDate, step * k));
       var ppay = _divPayRoll(new Date(Date.parse(pex) + gap * 86400000).toISOString().slice(0, 10));
       var yy = +ppay.slice(0, 4), mm = +ppay.slice(5, 7);
-      if (yy > year) break;
+      if (yy > year + 1) break;
+      // 跨年發放的那一筆：今年除息，所以本月除息個股要看得到，但不進 months
+      if (yy === year + 1) {
+        if (+pex.slice(0, 4) === year && !byNext[pex]) {
+          byNext[pex] = { month: mm, exDate: pex, payDate: ppay, derivedPay: true, perShare: lastAmt, status: 'est' };
+        }
+        continue;
+      }
       // 撞到同一個發放月照放，鍵帶除息日所以不會互相覆蓋：每一次除息都是真的會配，
       // 只是落在哪個月由發放日決定。二月只有 28 天，月配的那一筆很容易被擠到三月。
       if (yy === year && mm > lastActualM) {
@@ -429,22 +451,26 @@ function computeEtfYear(recs, shares, todayIso, year, code, forceStep) {
     }
   }
 
-  var months = [];
-  Object.keys(byMonth).forEach(function (mk) {
-    var e = byMonth[mk];
+  // months 與 exNext 的每一列長得一樣，差別只在發放年。走同一條組裝，
+  // 兩邊的可領股數與借出拆分才不會有一天漂開。
+  var mkRow = function (e) {
     var sh = _divSharesAsOf(code, e.exDate, shares);   // 逐次除息各自判定可領股數
     // 可領股數裡有幾股在除息日是借出狀態：那部分由借券人另付權益補償，與直接入帳分開到帳（見 lent-log.js）。
     // 查不到就是 null，畫面不拆。借出不會多於可領股數（除息後才買進又借出的那部分本來就領不到）。
     var ln = (typeof lentAt === 'function') ? lentAt(code, e.exDate, todayIso) : null;
     var lent = ln ? Math.min(ln.shares, sh) : 0;
-    months.push({ month: e.month, exDate: e.exDate, payDate: e.payDate, derivedPay: e.derivedPay,
+    return { month: e.month, exDate: e.exDate, payDate: e.payDate, derivedPay: e.derivedPay,
       perShare: e.perShare, shares: sh, partial: sh !== shares, total: e.perShare * sh, status: e.status,
-      lentShares: lent, lentTotal: e.perShare * lent, lentSrc: ln ? ln.src : null, lentDate: ln ? ln.date : null });
-  });
+      lentShares: lent, lentTotal: e.perShare * lent, lentSrc: ln ? ln.src : null, lentDate: ln ? ln.date : null };
+  };
+  var months = Object.keys(byMonth).map(function (mk) { return mkRow(byMonth[mk]); });
   months.sort(function (a, b) { return (a.month - b.month) || ((a.exDate || '') < (b.exDate || '') ? -1 : 1); });
+  // 今年除息、明年發放。刻意不進 months，也不進年度總額：那筆錢明年才入帳。
+  var exNext = Object.keys(byNext).map(function (mk) { return mkRow(byNext[mk]); });
+  exNext.sort(function (a, b) { return (a.exDate || '') < (b.exDate || '') ? -1 : 1; });
   var actualTotal = 0, estTotal = 0;
   months.forEach(function (mo) { if (mo.status === 'actual') actualTotal += mo.total; else estTotal += mo.total; });
-  return { months: months, actualTotal: actualTotal, estTotal: estTotal };
+  return { months: months, exNext: exNext, actualTotal: actualTotal, estTotal: estTotal };
 }
 
 
@@ -1393,7 +1419,9 @@ function _divExMonthHtml(stocks, money, md) {
   var ym = _divTwDate().iso.slice(0, 7);
   var list = [];
   stocks.forEach(function (s) {
-    (s.res.months || []).forEach(function (mo) {
+    // exNext＝今年除息、明年才發放的那幾筆。這張表問的是「這個月誰除息」，
+    // 錢哪一年入帳是另一回事，少了它每年十二月都會漏掉跨年發放的那幾檔。
+    (s.res.months || []).concat(s.res.exNext || []).forEach(function (mo) {
       if (!mo.exDate || mo.exDate.slice(0, 7) !== ym) return;
       var _r = (typeof _rows !== 'undefined') && _rows[s.code];
       var price = (_r && _r.close != null) ? _r.close
