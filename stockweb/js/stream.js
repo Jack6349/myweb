@@ -178,8 +178,24 @@ async function loadBrokerPositionsFull(say) {
     try {
       _positions = await fetchBrokerPositions();
     } catch (e) {
-      console.warn('[positions]', e);
-      _positions = [];
+      // 這裡以前失敗就直接當成「沒有持股」往下跑，不重試也不留紀錄。
+      // 券商連線短暫不通的時候，整頁會以空的持股起步，看起來像登入沒生效，
+      // 而且畫面上沒有任何訊息說發生過什麼事。
+      // 改成：還在冷卻就等冷卻過去再試一次；兩次都不行才放棄，而且一定留下紀錄。
+      var wait = (typeof brokerCoolLeft === 'function') ? brokerCoolLeft() : 0;
+      if (wait > 0) {
+        say('券商連線沒有回應，' + Math.ceil(wait / 1000) + ' 秒後重試…');
+        await new Promise(function (r) { setTimeout(r, wait + 500); });
+        try {
+          _positions = await fetchBrokerPositions();
+        } catch (e2) {
+          hush('stream', e2);
+          _positions = [];
+        }
+      } else {
+        hush('stream', e);
+        _positions = [];
+      }
     }
 
     // 出借/匯撥補償：出借中股數不在彙總 quantity（全數出借＝歸零、部分出借＝只剩未借出部分），

@@ -83,6 +83,8 @@ function _brkRun(job) {
            function (e) { if (done) return; done = true; clearTimeout(t); ng(e); });
   });
 }
+// 冷卻還剩多久（毫秒）。呼叫端要等冷卻過去再試一次時用這個，不必自己猜。
+function brokerCoolLeft() { return Math.max(0, _brkCool - Date.now()); }
 function brokerThrottle(fn, tag) {
   var left = _brkCool - Date.now();
   if (left > 0) {
