@@ -1423,6 +1423,13 @@ function _divExMonthHtml(stocks, money, md) {
     // 錢哪一年入帳是另一回事，少了它每年十二月都會漏掉跨年發放的那幾檔。
     (s.res.months || []).concat(s.res.exNext || []).forEach(function (mo) {
       if (!mo.exDate || mo.exDate.slice(0, 7) !== ym) return;
+      // 早就賣光的不列。估算的標的清單含「今年曾經持有、現在是零」的代號，
+      // 年度總覽需要它們（今年確實領過），這張表不需要：手上沒有、這次也領不到，
+      // 列出來就是一整列 0 與「—」，佔位置又讓合計那一行看起來像漏算。
+      // 除息日曆早就只收持股，這裡跟它一致。
+      // 除息日當天之後才買進的要留著：可領 0 但手上有，那一列在回答「這次領不到」。
+      var _held = (typeof _sharesMap !== 'undefined' && _sharesMap && _sharesMap[s.code]) || 0;
+      if (!(mo.shares > 0) && !(_held > 0)) return;
       var _r = (typeof _rows !== 'undefined') && _rows[s.code];
       var price = (_r && _r.close != null) ? _r.close
         : ((typeof _contracts !== 'undefined' && _contracts[s.code] && _contracts[s.code].reference) || null);
