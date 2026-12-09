@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=522">
+<link rel="stylesheet" href="css/app.css?v=523">
 </head>
 <body>
 
@@ -27,6 +27,8 @@
     <button id="nt-btn" class="dw-btn" onclick="ntToggle()" title="待辦與觀察事項">▾ 記事</button>
     <span id="stream-info" class="stream-info"></span>
     <span id="conn-status" class="conn-status">連線檢查中…</span>
+    <!-- 分頁開太多會把瀏覽器的連線名額用光（見 js/stream.js 的「背景分頁放掉推送連線」）-->
+    <span id="tab-warn" class="tab-warn" hidden></span>
     <!-- 安燈：被吞掉的錯誤有幾件。沒事時整個不顯示（見 js/hush.js） -->
     <span id="hush-lamp" class="hush-lamp" hidden onclick="hushToggle()"></span>
     <button id="btn-back" class="btn-back" onclick="closeStream()" style="display:none">← 返回</button>
@@ -497,7 +499,7 @@
 <script src="js/note.js?v=6"></script>
 <script src="js/broker.js?v=29"></script>
 <script src="js/fill-toast.js?v=7"></script>
-<script src="js/stream.js?v=121"></script>
+<script src="js/stream.js?v=122"></script>
 <script src="js/nav-usage.js?v=2"></script>
 <script src="js/daily-refresh.js?v=2"></script>
 <script src="js/category.js?v=2"></script>

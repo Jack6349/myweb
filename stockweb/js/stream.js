@@ -1024,6 +1024,97 @@ function _tickWatchStart() {
   _tickWatchOnce(true);
 }
 
+
+// ── 背景分頁放掉推送連線 ＆ 分頁數看板 ──
+//
+// 瀏覽器對同一個網站最多只開 6 條連線。這個頁面每個分頁長期占住 2 條在接收推送
+// （逐筆行情、委託事件），開線圖的五檔再加 1 條。開到第 3 個分頁，6 條就被推送吃光，
+// 之後任何查詢都排不到連線，會一直等到逾時為止，看起來像整頁壞掉。
+// 2026-12-09 13:41 伺服器紀錄實證：重啟後瞬間建立 6 條推送連線
+// （4 條委託事件、2 條逐筆行情），等於當時開著 4 個分頁，名額 100% 被占滿。
+//
+// 兩道處理：
+// 一、分頁切到背景超過 30 秒就關掉它的兩條推送，切回來再接，順手補一次快照。
+//     看不到的分頁不需要即時價格，名額讓給正在看的那一個。
+// 二、分頁數超過 2 個就在頂欄標出來。第一道能回收背景分頁，但同時攤開兩個視窗
+//     並排看的時候兩邊都是前景，收不回來，那時要讓人知道為什麼會慢。
+//
+// 線圖的五檔不在這裡回收：它只在你打開那個面板時存在，而面板打開就表示你正在看。
+var SSE_IDLE_MS = 30000;
+var TAB_SOFT_MAX = 2;
+var _sseIdleTimer = null, _sseParked = false, _sseParkTick = false, _sseParkOrder = false;
+function _ssePark() {
+  if (_sseParked) return;
+  _sseParkTick = !!_es;
+  _sseParkOrder = !!_orderEs;
+  if (!_sseParkTick && !_sseParkOrder) return;
+  if (_es) { _es.close(); _es = null; }
+  if (_orderEs) { _orderEs.close(); _orderEs = null; }
+  _sseParked = true;
+  var info = document.getElementById('stream-info');
+  if (info) info.textContent = '分頁在背景，已放開行情連線';
+}
+function _sseResume() {
+  if (!_sseParked) return;
+  _sseParked = false;
+  if (_sseParkTick && typeof openSSE === 'function') openSSE();
+  if (_sseParkOrder && typeof openOrderEvents === 'function') openOrderEvents();
+  // 暫停期間漏掉的價格用快照補回來，不然畫面會停在離開前那一刻
+  if (typeof _tickWatchOnce === 'function') _tickWatchOnce(true);
+}
+function sseIdleStart() {
+  document.addEventListener('visibilitychange', function () {
+    clearTimeout(_sseIdleTimer);
+    if (document.hidden) _sseIdleTimer = setTimeout(_ssePark, SSE_IDLE_MS);
+    else _sseResume();
+  });
+}
+
+var _tabId = String(Date.now()) + '-' + Math.random().toString(36).slice(2, 8);
+var _tabSeen = {}, _tabCh = null;
+function tabCount() { return 1 + Object.keys(_tabSeen).length; }
+function _tabPaint() {
+  var el = document.getElementById('tab-warn');
+  if (!el) return;
+  var n = tabCount();
+  if (n <= TAB_SOFT_MAX) { el.hidden = true; el.textContent = ''; el.removeAttribute('title'); return; }
+  el.hidden = false;
+  el.textContent = '▲ 分頁 ' + n + ' 個';
+  el.setAttribute('title',
+    '同時開著 ' + n + ' 個本站分頁。' + String.fromCharCode(10) +
+    '瀏覽器對同一個網站最多開 6 條連線，每個分頁的即時行情固定占 2 條，' + String.fromCharCode(10) +
+    '開到第 3 個就把名額用完，之後查詢排不到連線，會一直等到逾時。' + String.fromCharCode(10) +
+    '切到背景超過 30 秒的分頁會自動放開連線；兩個視窗並排同時看的時候收不回來。' + String.fromCharCode(10) +
+    '建議只留 1 個分頁。');
+}
+function tabWatchStart() {
+  if (_tabCh || typeof BroadcastChannel !== 'function') { _tabPaint(); return; }
+  try { _tabCh = new BroadcastChannel('stockweb-tabs'); } catch (e) { return; }
+  _tabCh.onmessage = function (ev) {
+    var d = ev.data || {};
+    if (!d.id || d.id === _tabId) return;
+    if (d.t === 'bye') { delete _tabSeen[d.id]; }
+    else {
+      _tabSeen[d.id] = Date.now();
+      if (d.t === 'hello') { try { _tabCh.postMessage({ t: 'here', id: _tabId }); } catch (e) {} }
+    }
+    _tabPaint();
+  };
+  window.addEventListener('pagehide', function () {
+    try { _tabCh.postMessage({ t: 'bye', id: _tabId }); } catch (e) {}
+  });
+  // 每 10 秒點名一次：關掉的分頁 25 秒內自然從名單消失，不必靠它自己道別
+  setInterval(function () {
+    var now = Date.now();
+    Object.keys(_tabSeen).forEach(function (k) { if (now - _tabSeen[k] > 25000) delete _tabSeen[k]; });
+    try { _tabCh.postMessage({ t: 'hello', id: _tabId }); } catch (e) {}
+    _tabPaint();
+  }, 10000);
+  try { _tabCh.postMessage({ t: 'hello', id: _tabId }); } catch (e) {}
+  _tabPaint();
+}
+window.addEventListener('load', function () { sseIdleStart(); tabWatchStart(); });
+
 function openSSE() {
   if (_es) { _es.close(); _es = null; }
   _es = new EventSource(API + '/api/v1/stream/data/tick_stk');
