@@ -1296,8 +1296,11 @@ function _divHistDraw(el, code) {
   // 這一邊負責把圖縮到剩下的空間，兩邊才收斂。
   // 其他地方（股利估算那一頁）的容器是隨內容長的，扣了會愈畫愈矮，所以只有三欄版走這一條。
   var fit = !!(el.closest && el.closest('.es-detail.es-d3'));
+  // 占比數字只加在展開明細裡（關注股票與 ETF 評比共用那一塊），股利估算那一頁不動。
+  var inDetail = !!(el.closest && el.closest('.es-detail'));
   var box = Math.round(el.clientHeight || 0);
-  var H = fit ? Math.max(180, box - _divHistChrome(el)) : Math.max(220, box);
+  // 有數字表時高度也要扣掉它，否則容器被撐高、下一次重畫又照新高度畫，會一次比一次高。
+  var H = (fit || inDetail) ? Math.max(180, box - _divHistChrome(el)) : Math.max(220, box);
   var ml = 46, mr = 52, mb = 26;
   // 圖例六個項目在窄版面要折成兩行，上緣就得多留 16px；折不折行取決於寬度，所以先算寬再定 mt。
   var pw = W - ml - mr;
@@ -1404,6 +1407,7 @@ function _divHistDraw(el, code) {
   el.innerHTML = '<div class="sub-title">歷年配息　<span>' + span + '・' + n + ' 次' +
       (histComplete && !trunc && all[0].exDate >= startIso ? '（上市未滿兩年，自首次除息起）' : '') + '</span>' + btn + '</div>' +   // 區間前完全沒有紀錄才算；半年配剛好落在區間外不算
     '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" class="divest-hist-svg">' + lg + g + '</svg>' +
+    (inDetail ? _divMixRows(code, pts, ml, mr) : '') +
     (note ? '<div class="detail-note nb-keep">' + note + '</div>' : '');
 
   // 標題與附註要畫出來才量得到實際高度，所以量完再補畫一次。
@@ -1432,14 +1436,45 @@ function _divHistDraw(el, code) {
 // 長條裡的配息來源色塊。順序＝由下往上堆疊，也是圖例的順序。
 // 顏色避開紅綠：這些頁面的紅綠一律是漲跌，拿來分類會誤讀。
 // 也避開右軸折線的藍與「已公告未除息」的琥珀，六個項目要一眼分得開。
+// 第四欄是表格左欄用的短標：那一欄只有 46px（對齊左軸），放不下「資本利得」四個字。
 var DH_MIX = [
-  ['d', '股利', '#4f9d8f'],
-  ['e', '平準金', '#c9a227'],
-  ['c', '資本利得', '#a46fc4'],
-  ['o', '其他', '#6b7f94']
+  ['d', '股利', '#4f9d8f', '股利', '股利所得：成分股配發的股息'],
+  ['e', '平準金', '#c9a227', '平準', '收益平準金：把新申購者的本金撥一部分當配息發，會稀釋淨值'],
+  ['c', '資本利得', '#a46fc4', '利得', '資本利得：基金賣出持股實現的價差，行情反轉就沒有'],
+  ['o', '其他', '#6b7f94', '其他', '其他：利息所得、賣出選擇權權利金、其他所得三項合計']
 ];
 // 圖例六個項目排成一行所需的寬度（量過的估值）。圖面比這窄就折成兩行。
 var DH_LG1 = 460;
+
+// 圖下方的占比數字。色塊看得出比例，但看不出精確值，移游標才看得到太費事，所以兩個都留。
+// 欄位直接對齊長條：長條中心在 ml + slot x (i+0.5)，表格用 grid 切成「左軸寬 + n 等分 + 右軸寬」，
+// 第 i 格的中心剛好也是 ml + slot x (i+0.5)，兩者重合，不需要另外算座標。
+// 用 grid 不用 table：table 的欄寬會被內容撐開，對不準長條。
+function _divMixRows(code, pts, ml, mr) {
+  if (typeof dmAt !== 'function' || !pts.length) return '';
+  var ms = pts.map(function (p) { return dmAt(code, p.ex); });
+  if (!ms.some(function (m) { return m; })) return '';
+  // 四捨五入到整數，但大於 0 卻進位成 0 的顯示「<1」：那是「很小」不是「沒有」。
+  var fmt = function (v) {
+    if (v == null) return '—';
+    if (v <= 0) return '0';
+    if (v < 0.5) return '<1';
+    return String(Math.round(v));
+  };
+  var h = '<div class="dh-mix" style="grid-template-columns:' + ml + 'px repeat(' + pts.length + ',1fr) ' + mr + 'px">';
+  DH_MIX.forEach(function (q) {
+    h += '<div class="dh-mx-l" title="' + q[4] + '"><i style="background:' + q[2] + '"></i>' + q[3] + '</div>';
+    pts.forEach(function (p, i) {
+      var m = ms[i], v = m ? m[q[0]] : null;
+      var tip = m ? p.ex + '　' + q[4] + '　' + v.toFixed(1) + '%'
+                  : p.ex + '　尚未公告占比，或來源沒有這檔的分配資料';
+      if (m && q[0] === 'o') tip = p.ex + '　利息 ' + m.i.toFixed(1) + '%　權利金 ' + m.cc.toFixed(1) + '%　其他所得 ' + m.oo.toFixed(1) + '%';
+      h += '<div class="dh-mx-c' + (v ? '' : ' dh-mx-z') + '" title="' + tip + '">' + fmt(v) + '</div>';
+    });
+    h += '<div></div>';
+  });
+  return h + '</div><div class="dh-mix-cap">配息來源占比（%，公開資訊觀測站）　—＝尚未公告或來源無資料</div>';
+}
 
 // 圖預設只畫近 12 期（見 _divHistDraw 裡的 DH_MAX），這顆鈕切換成滿兩年。
 // 狀態存在代碼上而不是元素上：同一檔可能同時展開在兩個地方，要一起切。
