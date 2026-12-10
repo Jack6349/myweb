@@ -126,6 +126,35 @@ function dmMix(code, months) {
   return out;
 }
 
+// 單期的四分類占比，給配息走勢圖下方的對照表用。
+// 四類：股利所得／收益平準金／資本利得／其他（利息＋權利金＋其他所得）。
+//
+// 為什麼利息與權利金併進「其他」：
+//   那張表的位置只放得下四列。實測 219 檔裡權利金占比超過 5% 的只有三檔
+//   （00406A 100%、00404A 68%、00985D 16%），利息則是 103 檔的最大宗（債券型）。
+//   利息獨立成列，會讓其餘 112 檔多一列永遠是 0 的欄位；併進「其他」則是
+//   那 103 檔的「其他」顯示 100，游標移上去才展開是利息。選後者是因為
+//   它不會讓多數檔案多出一列空白。c 與 cc 在資料裡仍然分開存，沒有合併。
+//
+// 回 null 的兩種情形都顯示「—」，不顯示 0：
+//   一是那一期還沒申報占比，二是來源本來就沒有這檔的分配資料（六項全為 0，
+//   實測 009801、00955、00980T、00992B 四檔）。顯示 0 會讓人以為「這一項真的是零」，
+//   跟「不知道」是兩回事。
+function dmAt(code, ex) {
+  var list = _dmMap && _dmMap[String(code)];
+  if (!list) return null;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].ex !== ex || !list[i].pct) continue;
+    var p = list[i].pct;
+    var d = +p.d || 0, e = +p.e || 0, c = +p.c || 0;
+    var vi = +p.i || 0, vcc = +p.cc || 0, vo = +p.o || 0;
+    var o = vi + vcc + vo;
+    if (d + e + c + o <= 0) return null;
+    return { d: d, e: e, c: c, o: o, i: vi, cc: vcc, oo: vo };
+  }
+  return null;
+}
+
 // 本業占比（0–1）：真實配息率＝年化配息率 × 這個值
 function dmCoreRatio(code, months) {
   var m = dmMix(code, months);

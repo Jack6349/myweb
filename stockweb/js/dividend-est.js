@@ -1264,6 +1264,11 @@ function _divHistDraw(el, code) {
   var ev = all.filter(function (r) { return r.exDate >= startIso && r.exDate <= endIso && r.amount > 0; });
   if (!ev.length) { el.innerHTML = '<div class="detail-note nb-keep">兩年內尚無已公布金額的除息紀錄</div>'; return; }
 
+  // 月配兩年有 24 根，圖面寬 542px 時每格只剩 22.6px，連「100%」需要的 29px 都放不下（量過），
+  // 下方的占比對照表會糊成一片。預設只畫近 12 期，標題列給一顆鈕切回滿兩年。
+  var evAll = ev.length, trunc = false;
+  if (evAll > DH_MAX && !_divHistFull[code]) { ev = ev.slice(-DH_MAX); trunc = true; }
+
   // 上市 ETF 要等 Yahoo 補完早期紀錄，才能判斷「區間前真的沒有紀錄」；補抓中或補抓失敗時不下「未滿兩年」的結論
   var fromEtf = (typeof _divByCode !== 'undefined') && _divByCode && _divByCode[code] && _divByCode[code].length;
   var histComplete = !fromEtf || (_divHistYf[code] && _divHistYf[code].length);
@@ -1291,8 +1296,11 @@ function _divHistDraw(el, code) {
   // 這一邊負責把圖縮到剩下的空間，兩邊才收斂。
   // 其他地方（股利估算那一頁）的容器是隨內容長的，扣了會愈畫愈矮，所以只有三欄版走這一條。
   var fit = !!(el.closest && el.closest('.es-detail.es-d3'));
+  // 占比對照表只加在展開明細裡（關注股票與 ETF 評比共用那一塊），股利估算那一頁不動。
+  var inDetail = !!(el.closest && el.closest('.es-detail'));
   var box = Math.round(el.clientHeight || 0);
-  var H = fit ? Math.max(180, box - _divHistChrome(el)) : Math.max(220, box);
+  // 有對照表時高度也要扣掉它，否則容器被撐高、下一次重畫又照新高度畫，會一次比一次高。
+  var H = (fit || inDetail) ? Math.max(180, box - _divHistChrome(el)) : Math.max(220, box);
   var mt = 34, mb = 26, ml = 46, mr = 52;
   var pw = W - ml - mr, ph = H - mt - mb, n = pts.length;
   var slot = pw / n, bw = Math.min(38, slot * 0.6);
@@ -1358,9 +1366,14 @@ function _divHistDraw(el, code) {
     : (!bars.length ? '收盤價暫時抓不到（Yahoo／GAS），僅顯示除息金額。' : '');
   if (_divHistYfBusy[code]) note = (note ? note + '　' : '') + '較早的除息紀錄補抓中…';
   var span = ev[0].exDate.slice(0, 7).replace('-', '/') + '–' + ev[ev.length - 1].exDate.slice(0, 7).replace('-', '/');
+  var btn = (evAll > DH_MAX)
+    ? '<button type="button" class="dh-span" data-code="' + code + '">'
+      + (trunc ? '看滿兩年（' + evAll + ' 次）' : '只看近 ' + DH_MAX + ' 期') + '</button>' : '';
+  var mix = inDetail ? _divMixRows(code, pts, ml, mr) : '';
   el.innerHTML = '<div class="sub-title">歷年配息　<span>' + span + '・' + n + ' 次' +
-      (histComplete && all[0].exDate >= startIso ? '（上市未滿兩年，自首次除息起）' : '') + '</span></div>' +   // 區間前完全沒有紀錄才算；半年配剛好落在區間外不算
+      (histComplete && !trunc && all[0].exDate >= startIso ? '（上市未滿兩年，自首次除息起）' : '') + '</span>' + btn + '</div>' +   // 區間前完全沒有紀錄才算；半年配剛好落在區間外不算
     '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" class="divest-hist-svg">' + lg + g + '</svg>' +
+    mix +
     (note ? '<div class="detail-note nb-keep">' + note + '</div>' : '');
 
   // 標題與附註要畫出來才量得到實際高度，所以量完再補畫一次。
@@ -1386,6 +1399,64 @@ function _divHistDraw(el, code) {
     } finally { _divHistFitting = 0; }
   }
 }
+// 配息走勢圖下方的占比對照表。
+// 欄位直接對齊長條：長條中心在 ml + slot x (i+0.5)，表格用 grid 切成「左軸寬 + n 等分 + 右軸寬」，
+// 第 i 格的中心剛好也是 ml + slot x (i+0.5)，兩者重合，不需要另外算座標。
+// 用 grid 不用 table：table 的欄寬會被內容撐開，對不準長條。
+function _divMixRows(code, pts, ml, mr) {
+  if (typeof dmAt !== 'function' || !pts.length) return '';
+  var rows = [
+    ['d', '股利', '股利所得：成分股配發的股息'],
+    ['e', '平準', '收益平準金：把新申購者的本金撥一部分當配息發，會稀釋淨值'],
+    ['c', '利得', '資本利得：基金賣出持股實現的價差，行情反轉就沒有'],
+    ['o', '其他', '其他：利息所得、賣出選擇權權利金、其他所得三項合計']
+  ];
+  var ms = pts.map(function (p) { return dmAt(code, p.ex); });
+  if (!ms.some(function (m) { return m; })) return '';
+  // 四捨五入到整數，但大於 0 卻進位成 0 的顯示「<1」：那是「很小」不是「沒有」。
+  var fmt = function (v) {
+    if (v == null) return '—';
+    if (v <= 0) return '0';
+    if (v < 0.5) return '<1';
+    return String(Math.round(v));
+  };
+  var h = '<div class="dh-mix" style="grid-template-columns:' + ml + 'px repeat(' + pts.length + ',1fr) ' + mr + 'px">';
+  rows.forEach(function (r) {
+    h += '<div class="dh-mx-l" title="' + r[2] + '">' + r[1] + '</div>';
+    pts.forEach(function (p, i) {
+      var m = ms[i], v = m ? m[r[0]] : null;
+      var tip = m
+        ? (r[0] === 'o'
+            ? p.ex + '　利息 ' + m.i.toFixed(1) + '%　權利金 ' + m.cc.toFixed(1) + '%　其他所得 ' + m.oo.toFixed(1) + '%'
+            : p.ex + '　' + r[2] + '　' + v.toFixed(1) + '%')
+        : p.ex + '　尚未公告占比，或來源沒有這檔的分配資料';
+      h += '<div class="dh-mx-c' + (v ? '' : ' dh-mx-z') + '" title="' + tip + '">' + fmt(v) + '</div>';
+    });
+    h += '<div></div>';
+  });
+  return h + '</div><div class="dh-mix-cap">配息來源占比（%，公開資訊觀測站）　—＝尚未公告或來源無資料</div>';
+}
+
+// 圖預設只畫近 12 期（見 _divHistDraw 裡的 DH_MAX），這顆鈕切換成滿兩年。
+// 狀態存在代碼上而不是元素上：同一檔可能同時展開在兩個地方，要一起切。
+var DH_MAX = 12;
+var _divHistFull = {};
+function divHistSpan(code) {
+  _divHistFull[code] = !_divHistFull[code];
+  [].forEach.call(document.querySelectorAll('.divest-hist[data-code="' + code + '"]'), function (el) {
+    if (el.isConnected) _divHistDraw(el, code);
+  });
+}
+// 用委派而不是 onclick 屬性：按鈕是字串拼出來的，內嵌引號容易出錯。
+// 要擋冒泡：這顆鈕在展開列裡面，點下去會被外層當成「收合這一列」。
+document.addEventListener('click', function (e) {
+  var b = e.target && e.target.closest && e.target.closest('.dh-span');
+  if (!b) return;
+  e.stopPropagation();
+  e.preventDefault();
+  divHistSpan(b.getAttribute('data-code'));
+});
+
 // 容器裡不是圖的那些東西佔掉多少高（標題、附註），含上下外距。
 // 「讀取中」那一行不算：它等一下就被換掉，算進去會讓第一次畫的圖偏矮。
 var _divHistFitting = 0;

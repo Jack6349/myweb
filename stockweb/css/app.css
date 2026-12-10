@@ -3431,3 +3431,14 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
   .lt-sidewrap { width: 100%; }
   .lt-side { max-height: 240px; }
 }
+
+/* 配息走勢圖下方的占比對照表。欄寬用 grid 對齊長條，不是另一張表格：
+   table 的欄寬會被內容撐開，對不準長條。左右兩欄留給圖的左右軸。 */
+.dh-mix { display: grid; font-size: 11px; line-height: 17px; margin-top: 2px; }
+.dh-mx-l { color: var(--text2); text-align: right; padding-right: 6px; white-space: nowrap; cursor: help; }
+.dh-mx-c { text-align: center; font-variant-numeric: tabular-nums; color: var(--text); }
+.dh-mx-z { color: var(--text3); }
+.dh-mix-cap { font-size: 11px; color: var(--text3); margin-top: 4px; }
+.dh-span { font-size: 11px; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--border);
+  border-radius: 4px; background: var(--bg3); color: var(--text2); cursor: pointer; }
+.dh-span:hover { color: var(--text); border-color: var(--border-strong); }
