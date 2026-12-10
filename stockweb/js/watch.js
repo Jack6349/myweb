@@ -871,7 +871,10 @@ function _wtSortRows(rows, state) {
     // 成本年配這一欄沒有存在列上，要現算；未持股回 null，缺值墊底
     : (k === 'yCost' && typeof esCostYieldVal === 'function'
         ? function (r) { return esCostYieldVal(r.code, r.yY != null ? r.yY : r.yEst, r.px); }
-        : function (r) { return r[k]; });
+        // 週轉中位數／最高月也不在列上：那是另一份月資料，現查
+        : ((k === 'tvMed' || k === 'tvMax') && typeof tvSortVal === 'function'
+            ? function (r) { return tvSortVal(r.code, k); }
+            : function (r) { return r[k]; }));
   return rows.slice().sort(function (a, b) {
     var x = get(a), y = get(b);
     if (x == null && y == null) return 0;
@@ -1016,13 +1019,14 @@ function wtBondRowClick(ev, code) {
 
 // ── 渲染：主動式 ETF ──
 var _wtActSort = _wtLoadSort(WT_ASORT_LS, 'rAllDesc',
-  /^(code|px|y1|yEst|yCost|r1|r3|rAll|days|rank|score|yCons|trend|y12|fill|fillDays|g6|g12|tr6|tr12|size|fee|prem)(Asc|Desc)$/);
+  /^(code|px|y1|yEst|yCost|tvMed|tvMax|r1|r3|rAll|days|rank|score|yCons|trend|y12|fill|fillDays|g6|g12|tr6|tr12|size|fee|prem)(Asc|Desc)$/);
 function wtActSort(k) {
   _wtActSort = _wtNextSort(_wtActSort, k);
   try { localStorage.setItem(WT_ASORT_LS, _wtActSort); } catch (e) {}
   renderWatchAct();
 }
-// 欄位：±關注｜代號（含成份股）｜現價｜單次配｜預估年配｜近1月｜近3月｜成立以來｜天數 ＋ 14 欄評比指標。
+// 欄位：±關注｜代號（含成份股）｜現價｜單次配｜預估年配｜成本年配｜週轉中位數｜最高月｜
+//       近1月｜近3月｜成立以來｜天數 ＋ 14 欄評比指標。
 // 名稱欄拿掉：它是這張表唯一長短差很多的文字欄，佔 112px，留著就一定會出現橫向捲軸。
 // 名稱在滑過代號、展開明細時都看得到。成份股改成代號後面一顆小按鈕，不再自己佔一欄。
 function renderWatchAct() {
@@ -1060,8 +1064,8 @@ function renderWatchAct() {
     return ' title="最近一次 ' + r.exDate + ' 每股 ' + r.amount + ' 元，年 ' + r.freq + ' 次"';
   };
   var mh = (typeof esWatchHeads === 'function') ? esWatchHeads(ES_WCOLS2, _wtActSort, 'wtActSort') : '';
-  // 11：原本 9 欄加上趨勢與成本年配
-  var ncol = 11 + ((typeof ES_WCOLS2 !== 'undefined') ? ES_WCOLS2.length : 0);
+  // 13：原本 9 欄加上趨勢、成本年配，以及週轉中位數與最高月
+  var ncol = 13 + ((typeof ES_WCOLS2 !== 'undefined') ? ES_WCOLS2.length : 0);
   h += '<div class="inv-table-wrap wt-wrap"><table class="inv-table wt-table wt-act-t"><thead><tr>' +
     '<th>關注</th>' + sh('code', '代號', '') +
     '<th class="inv-st-cell" title="連續漲跌的天數：▲N 連漲 N 天、▼N 連跌 N 天、⤴ 今天轉漲、⤵ 今天轉跌。&#10;原本接在現價右邊，把那一欄的右對齊打掉了，所以搶出來自己一欄。">趨勢</th>' +
@@ -1069,6 +1073,8 @@ function renderWatchAct() {
     sh('y1', '單次配', 'num', '單次殖利率：最近一次配息 ÷ 現價。滑過數字看除息日與每股金額') +
     sh('yEst', '預估年配', 'num', '預估年殖利率：最近一次配息 × 年配息次數 ÷ 現價。這一欄一律用現價') +
     sh('yCost', '成本年配', 'num', '每股年配 ÷ 成本均價：我手上這些一年實際領多少。&#10;未持股留「—」，那一格本來就沒有答案。&#10;跟左邊的預估年配是兩個問題：那一欄問現在買進能領多少') +
+    sh('tvMed', '週轉中位數', 'num', '基金賣出週轉率的逐月中位數：經理人一個月主動換掉幾成部位。&#10;已扣掉投資人贖回與配息逼著賣的部分，所以會有負值，負值代表主動賣出實際上是零。&#10;滑過數字看有幾個月的資料，月份數少的不要跟多的直接比') +
+    sh('tvMax', '最高月', 'num', '同期間的單月最高。中位數看不出時間趨勢，最高月補的是「最忙的那個月忙到什麼程度」') +
     sh('r1', '近1月') + sh('r3', '近3月') + sh('rAll', '成立以來') +
     sh('days', '天數', 'num', 'Yahoo 可取得的交易日數，越短代表上市越新') + mh + '</tr></thead><tbody>';
   _wtSortRows(d.rows, _wtActSort).forEach(function (r) {
@@ -1093,6 +1099,8 @@ function renderWatchAct() {
         + (r.yEst == null ? '<span class="flat">—</span>'
            : ((typeof esYbWrap === 'function') ? esYbWrap(r.yEst) : yld(r.yEst))) + '</td>' +
       '<td class="num">' + ((typeof esCostCell === 'function') ? esCostCell(r.code, r.yEst, r.px) : '—') + '</td>' +
+      '<td class="num">' + ((typeof tvCell === 'function') ? tvCell(r.code, 'med') : '—') + '</td>' +
+      '<td class="num">' + ((typeof tvCell === 'function') ? tvCell(r.code, 'max') : '—') + '</td>' +
       '<td class="num">' + pctR(r.r1, r, '上市不足 20 個交易日，沒有一個月前的錨點') + '</td>' +
       '<td class="num">' + pctR(r.r3, r, '上市不足 60 個交易日，沒有三個月前的錨點') + '</td>' +
       '<td class="num"><b>' + pctR(r.rAll, r, '沒有可用的起點收盤') + '</b></td>' +
@@ -1124,13 +1132,45 @@ function renderWatchAct() {
     '<dt>單次配／預估年配</dt><dd>最近一次配息 ÷ 現價，以及再乘上年配息次數。欄位定義與 ETF 評比、新上市 ETF 相同。' +
     '滑過數字可看除息日與每股金額。顯示「—」代表查無配息紀錄（未配息或資料未揭露）。</dd>' +
     '<dt>報酬</dt><dd>起點用 Yahoo 日收盤價，終點用現價。主動式 ETF 多未配息或配息少，<code>價格報酬 ≈ 總報酬</code>。</dd>' +
+    '<dt>週轉中位數／最高月</dt><dd>' +
+    '<b>定義</b>：投信投顧公會每月公布的「當月週轉率」，取這一檔所有有數字月份的中位數，'
+    + '以及同期間的單月最高。這個欄位是賣出週轉率：當月賣出股票類標的的金額，'
+    + '先扣掉投資人淨贖回的金額、再扣掉發放配息的金額，除以當月基金平均規模。'
+    + '扣完可能是負的。資料自 2024 年 1 月起，每月更新一次'
+    + (typeof tvDataMonth === 'function' && tvDataMonth() ? '，目前到 ' + tvDataMonth() : '') + '。'
+    + '<br><b>比較基準</b>：只跟這張表裡的其他主動式 ETF 比。九檔有數字的中位數落在 2.5 到 64.7，'
+    + '中間值 22.0；最高月落在 40.4 到 124.6，中間值 53.6。'
+    + '不要拿去跟被動式 ETF 比：被動式三十五檔的中位數中間值只有 0.1，看起來低得多，'
+    + '但它們的高峰月份固定撞在同幾個月（三十五檔裡二十五檔的前三高月份至少兩個落在同一個月），'
+    + '那是指數換股，不是有人在操作；主動式有十一個月以上資料的五檔，一檔都沒有這種集中。'
+    + '兩邊的數字長得一樣，意思完全不同。'
+    + '<br><b>白話</b>：這個數字是經理人一個月主動換掉幾成部位。22 代表一個月換掉約兩成，'
+    + '最高月 125 代表那個月整個組合幾乎翻過一遍。'
+    + '<br><b>機制</b>：為什麼要扣掉贖回與配息。投資人贖回，基金必須賣股變現金還他；'
+    + '要發配息，也必須賣股湊現金。這兩種賣出都不是經理人想賣的，留在分子裡會把「被迫賣」'
+    + '算成「主動換股」，規模縮水的基金就會看起來特別積極。扣掉之後剩下的才是他自己的決定。'
+    + '扣到變負數，代表那個月的賣出金額還不足以支付贖回與配息，主動賣出實際上是零，'
+    + '不是「反向操作」。0050 三十四個月全是負的就是這個形狀。'
+    + '<br><b>行動含義</b>：這一欄說明報酬是怎麼來的，不說明報酬好不好，要跟右邊的報酬欄一起看。'
+    + '高週轉加上領先，報酬來自換股，換股停了報酬也會停；'
+    + '高週轉加上落後，換了半天沒換出效果，交易成本卻都是基金在付；'
+    + '低週轉加上領先，報酬來自當初選的那幾檔，看成分股比看這一欄有用；'
+    + '低週轉加上落後，問題在選股本身，不在操作頻率。'
+    + '<br><b>不能告訴你什麼</b>：不能說好或壞、貴或便宜，週轉高不等於亂做。'
+    + '看不出換股的方向，加碼了什麼、減碼了什麼要看成分股。'
+    + '中位數看不出時間趨勢，逐月升高和逐月下降可以有同一個中位數，旁邊才擺最高月。'
+    + '月份數每一檔不同，最少的只有五個月，五個月的中位數和三十四個月的不是同一個強度的證據，'
+    + '滑過數字會顯示有幾個月。還有三家投信完全沒申報，那幾檔沒有數字，'
+    + '跟它們實際換了多少完全無關。</dd>' +
     '<dt>後面 14 欄</dt><dd>與「ETF 評比」「關注股票」同一份當日資料、同一套算法。' +
     '這批 ETF 多為今年上市，一年期的欄位（評比排名、類別排名、一年價格、一年含息）大半會是空的——' +
     '那是數字不存在，不是沒抓到。填息率與平均填息要有除息紀錄才算得出來。</dd>' +
-    '<dt>空格的兩種意思</dt><dd><span class="na-gap">✕</span> 是<b>資料源沒給</b>' +
+    '<dt>空格的三種意思</dt><dd><span class="na-gap">✕</span> 是<b>資料源沒給</b>' +
       '（日K 整檔抽不到），按「重新計算」有機會會有；' +
       '<span class="flat">—</span> 是<b>資料拿到了但算不出來</b>（天數不足、查無配息紀錄），' +
-      '重抓也不會變。滑過去會說是哪一種。</dd>' +
+      '重抓也不會變；週轉率那兩欄的 <span class="flat">未申報</span> 是' +
+      '<b>那家投信沒有向公會申報這個欄位</b>，不是 0、也不是沒抓到，重抓永遠不會有。' +
+      '滑過去會說是哪一種。</dd>' +
     '<dt>列入範圍</dt><dd>上市與上櫃的主動式股票型 ETF（代號結尾 A）<b>全數列入</b>，' +
       '抽不到資料的也列，欄位放「—」。這樣才分辨得出「沒這檔」與「這檔沒資料」。' +
       '主動式債券 ETF（結尾 D）在「債券 ETF」頁籤，不重複列在這裡。</dd>' +
