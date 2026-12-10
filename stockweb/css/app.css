@@ -3455,4 +3455,6 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 /* 基準是文字欄，長短不一，固定寬度才不會把右邊整排數字推歪 */
 .hd-bench { white-space: nowrap; font-size: 12px; min-width: 96px; }
 .hd-role { background: var(--card); color: var(--fg); border: 1px solid var(--line);
-  border-radius: 4px; font-size: 12px; padding: 1px 2px; cursor: pointer; }
+  border-radius: 4px; font-size: 12px; padding: 1px 2px; cursor: pointer;
+  color-scheme: dark; }
+.hd-role option { background: var(--card); color: var(--fg); }
