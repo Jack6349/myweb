@@ -3446,3 +3446,13 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dh-span { font-size: 11px; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--border);
   border-radius: 4px; background: var(--bg3); color: var(--text2); cursor: pointer; }
 .dh-span:hover { color: var(--text); border-color: var(--border-strong); }
+
+/* ── 持股評比 ── */
+/* 一組一張表，組與組之間要看得出斷點，否則會被當成同一張表往下排名。 */
+.hd-sec { margin-top: 18px; }
+.hd-sec:first-child { margin-top: 4px; }
+.hd-t td, .hd-t th { padding-left: 3px; padding-right: 3px; }
+/* 基準是文字欄，長短不一，固定寬度才不會把右邊整排數字推歪 */
+.hd-bench { white-space: nowrap; font-size: 12px; min-width: 96px; }
+.hd-role { background: var(--card); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 4px; font-size: 12px; padding: 1px 2px; cursor: pointer; }

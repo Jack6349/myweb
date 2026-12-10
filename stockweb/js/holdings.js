@@ -1,0 +1,400 @@
+// 股利總管 Web — 持股評比（關注股票的第七個子頁籤）
+//
+// 這一頁跟「ETF 評比」不是同一個問題，所以不排名。
+//
+// ETF 評比的每一列問的都是「現在買進划不划算」，同一個問題才排得出名次。
+// 這一頁的每一列問的不一樣：核心持股問配息引擎有沒有變、現金替代問換出去再換回來
+// 要付多少、汰弱互換問組內誰該被換掉。把它們排進同一個分數，低波動的現金替代
+// 會排在核心持股前面，而那一檔根本不打算長抱。
+//
+// 所以這一頁是「分角色、每個角色自己一組欄位」。角色由使用者自己指定，
+// 系統不猜：那是「你現在對這一檔的主要問題」，只有他知道。
+//
+// ── 角色與比較範圍是兩件事 ──
+// 角色決定顯示哪些欄位，市場組決定超額報酬跟誰比。
+// 00981A 與 00999A 的角色是檢討中，但它們是台股主動，真正的替換對象是
+// 00404A 到 00407A 那幾檔。角色互斥，比較範圍不互斥，否則永遠比不出
+// 「00999A 該不該換成 00405A」，而那正是要問的。
+
+var HD_EXCLUDE = { '2380': 1 };     // 不列入評比的持股（個股，不是 ETF）
+var HD_LS = 'hd_role_v1';
+var HD_ROLES = [
+  { k: 'core',  label: '核心',     q: '配息條件有沒有悄悄變壞' },
+  { k: 'add',   label: '加碼候選', q: '現在加碼划不划算、要不要等下次配息' },
+  { k: 'cash',  label: '現金替代', q: '換出去再換回來要付多少' },
+  { k: 'swap',  label: '汰弱互換', q: '組內誰該被換掉' },
+  { k: 'check', label: '檢討中',   q: '當初買它的理由還在不在' }
+];
+// 初始角色：使用者 2026-12-11 自己給的分類。只在本機還沒有設定時寫入一次，
+// 之後都以他改過的為準，程式不再覆蓋。
+var HD_SEED = {
+  '00918': 'core', '00922': 'core', '00923': 'core', '00934': 'core',
+  '00927': 'add', '00984D': 'cash',
+  '00981A': 'check', '00999A': 'check',
+  '00402A': 'swap', '00404A': 'swap', '00405A': 'swap', '00406A': 'swap',
+  '00407A': 'swap', '00988A': 'swap'
+};
+var _hdRole = null;
+function _hdRoleMap() {
+  if (_hdRole) return _hdRole;
+  try { _hdRole = JSON.parse(localStorage.getItem(HD_LS) || 'null'); } catch (e) {}
+  if (!_hdRole) { _hdRole = {}; for (var k in HD_SEED) _hdRole[k] = HD_SEED[k]; _hdSaveRole(); }
+  return _hdRole;
+}
+function _hdSaveRole() { try { localStorage.setItem(HD_LS, JSON.stringify(_hdRole)); } catch (e) {} }
+// 沒指定過的：債券歸現金替代、主動式歸汰弱互換、其餘歸核心。
+// 這只是起點，不是判斷，使用者改了就以他的為準。
+function hdRole(code) {
+  var m = _hdRoleMap(), r = m[String(code)];
+  if (r) return r;
+  if (/^00\d+[BD]$/.test(String(code))) return 'cash';
+  if (/^00\d+A$/.test(String(code))) return 'swap';
+  return 'core';
+}
+function hdSetRole(code, r) { _hdRoleMap()[String(code)] = r; _hdSaveRole(); renderHoldings(); }
+
+// ── 市場組 ──
+// 海外與台股分開，不是看名稱是看迴歸：第二因子是費半或納斯達克，而且 beta 夠大。
+// 門檻 0.1 取自 2026-12-11 的實測斷層：00402A 對費半 0.19、00988A 0.42，
+// 而同樣被收進第二因子的 00923 只有 0.04，中間沒有別的值。
+var HD_OVS_B2 = 0.1;
+function hdGroup(code) {
+  if (/^00\d+[BD]$/.test(String(code))) return 'bond';
+  var f = (typeof fcGet === 'function') ? fcGet(code) : null;
+  if (f && f.add && /SOX|IXIC/.test(f.add) && Math.abs(f.beta2) >= HD_OVS_B2) return 'ovs';
+  return /^00\d+A$/.test(String(code)) ? 'twa' : 'twp';
+}
+var HD_GNAME = { bond: '債券', ovs: '海外主動', twa: '台股主動', twp: '台股被動' };
+
+// ── 持股清單 ──
+// 從券商庫存來（出借中的也算，股數本來就含在裡面），不是另一份手動清單：
+// 手動清單一定會跟實際部位脫節，而這一頁問的全部是「我手上這些」。
+function hdHoldings() {
+  var m = (typeof _sharesMap !== 'undefined' && _sharesMap) || {}, out = [];
+  for (var c in m) {
+    if (!(m[c] > 0)) continue;
+    if (HD_EXCLUDE[String(c)]) continue;
+    out.push(String(c));
+  }
+  return out.sort();
+}
+
+// ── 配息月份 ──
+// 核心那一組要的不只是「配多少」，還有「配在哪幾個月」。
+// 使用者買 00934 的理由是補月配收入，賣掉它損失的是特定月份的現金流，
+// 那個洞不是用殖利率補得回來的。整年的缺口不在這裡算，股利估算的月份總覽已經有了。
+function hdPayMonths(code) {
+  var list = (typeof _dmMap !== 'undefined' && _dmMap && _dmMap[String(code)]) || [];
+  if (!list.length) return null;
+  var from = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
+  var set = {}, n = 0;
+  list.forEach(function (r) {
+    if (!r.ex || r.ex < from) return;
+    set[+r.ex.slice(5, 7)] = 1; n++;
+  });
+  var ms = Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
+  if (!ms.length) return null;
+  return { months: ms, n: n, monthly: ms.length >= 11 };
+}
+// 下一次已公告的每股金額，與上一次比的變化
+function hdNextChange(code) {
+  var nx = (typeof dmNextRaw === 'function') ? dmNextRaw(code) : null;
+  if (!nx || !nx.ex) return null;
+  var list = (typeof _dmMap !== 'undefined' && _dmMap && _dmMap[String(code)]) || [];
+  var prev = null;
+  list.forEach(function (r) { if (r.ex && r.ex < nx.ex && r.amt > 0 && (!prev || r.ex > prev.ex)) prev = r; });
+  return { ex: nx.ex, amt: nx.amt, prev: prev ? prev.amt : null,
+           chg: (nx.amt > 0 && prev && prev.amt > 0) ? (nx.amt / prev.amt - 1) : null };
+}
+// ══════════ 畫面 ══════════
+var _hdBusy = false, _hdPx = {}, _hdStep = '';
+
+function _hdPct(v, dp) { return v == null ? '<span class="flat">—</span>' : (v >= 0 ? '+' : '') + (v * 100).toFixed(dp == null ? 2 : dp) + '%'; }
+// 超額報酬不套漲跌色：它不是當天的漲跌，紅綠在這幾頁是漲跌，借過來會讀錯。
+function _hdNum(v, dp) { return v == null ? '<span class="flat">—</span>' : v.toFixed(dp == null ? 2 : dp); }
+function _hdCode(code) {
+  var nm = (typeof _esNameOf === 'function') ? _esNameOf(code) : '';
+  return '<td class="inv-code">' + (typeof _wtHeldTag === 'function' ? _wtHeldTag(code) : '')
+    + '<span class="code-link" title="' + (nm ? nm.replace(/"/g, '&quot;') + '（點代號看線圖）' : '看線圖')
+    + '" onclick="openChartPop(\'' + code + '\')">' + code + '</span>'
+    + '<button class="btn-detail btn-1w wt-cst" title="成份股" onclick="openConstituents(\'' + code + '\')">成</button></td>';
+}
+function _hdRoleSel(code) {
+  var cur = hdRole(code);
+  var h = '<select class="hd-role" onchange="hdSetRole(\'' + code + '\',this.value)" title="改這一檔的角色。角色決定這一列顯示哪些欄位">';
+  HD_ROLES.forEach(function (r) { h += '<option value="' + r.k + '"' + (r.k === cur ? ' selected' : '') + '>' + r.label + '</option>'; });
+  return h + '</select>';
+}
+// 現價優先用券商快照（盤中會動），拿不到才退回最近一筆收盤
+function _hdPxOf(code) {
+  if (_hdPx[code] > 0) return _hdPx[code];
+  return (typeof fcLastClose === 'function') ? fcLastClose(code) : null;
+}
+// 共用三欄：現價、資本報酬（現價對成本）、成本年配
+function _hdCommon(code) {
+  var px = _hdPxOf(code);
+  var cost = (typeof _ovCost === 'function') ? _ovCost(code) : null;
+  var gap = (px > 0 && cost > 0) ? (px / cost - 1) : null;
+  var yEst = (typeof esMetricsFor === 'function' && esMetricsFor(code)) ? esMetricsFor(code).yEst : null;
+  var yc = (yEst > 0 && px > 0 && cost > 0) ? yEst * px / cost : null;
+  return '<td class="num">' + (px > 0 ? px.toFixed(2) : '<span class="flat">—</span>') + '</td>'
+    + '<td class="num"' + (cost > 0 ? ' title="成本均價 ' + cost.toFixed(2) + '（已還原領過的配息）"' : '') + '>'
+    + (gap == null ? '<span class="flat">—</span>' : '<span class="' + colorClass(gap * 100) + '">' + _hdPct(gap) + '</span>') + '</td>'
+    + '<td class="num">' + (yc == null ? '<span class="flat">—</span>' : yc.toFixed(2) + '%') + '</td>';
+}
+var HD_COMMON_TH = '<th class="num">現價</th>'
+  + '<th class="num" title="現價 ÷ 成本均價 − 1。成本已還原領過的配息，與持股庫存同一個數字">資本報酬</th>'
+  + '<th class="num" title="每股年配 ÷ 成本均價：手上這些一年實際領多少">成本年配</th>';
+
+// ── 各角色的表 ──
+// 每一組只放回答得了那一組問題的欄位。刻意不放的寫在各組的說明裡。
+function _hdTable(role, codes) {
+  if (!codes.length) return '';
+  var r = HD_ROLES.filter(function (x) { return x.k === role; })[0];
+  var h = '<div class="sec-title hd-sec">' + r.label + '　<span class="wt-dim">' + r.q + '</span></div>';
+  h += '<div class="inv-table-wrap wt-wrap"><table class="inv-table wt-table hd-t"><thead><tr>'
+    + '<th>代號</th><th>角色</th>' + HD_COMMON_TH + _hdHead(role) + '</tr></thead><tbody>';
+  codes.forEach(function (c) {
+    h += '<tr>' + _hdCode(c) + '<td>' + _hdRoleSel(c) + '</td>' + _hdCommon(c) + _hdCells(role, c) + '</tr>';
+  });
+  return h + '</tbody></table></div>' + _hdNote(role);
+}
+// 沿用 ETF 評比的欄位：同一份當日資料、同一套算法，不在這裡再算一次
+function _hdEsCols(role) {
+  if (role === 'core')  return ['trend', 'y12', 'fill', 'fillDays'];
+  if (role === 'add')   return ['yEst', 'fill'];
+  if (role === 'check') return ['trend', 'y12', 'fill'];
+  if (role === 'swap')  return ['yEst'];
+  return [];
+}
+function _hdHead(role) {
+  var es = (typeof esWatchHeads === 'function') ? esWatchHeads(_hdEsCols(role), '', 'hdNoSort', true) : '';
+  if (role === 'core') {
+    return es + '<th class="num" title="近一年實際除息落在哪幾個月。賣掉它損失的是這幾個月的現金流，不是只有殖利率">配息月份</th>';
+  }
+  if (role === 'add') {
+    return es
+      + '<th class="num" title="現價距成本幾個日波動。同樣的 −3%，日波動 2.5% 是一天多的事、0.5% 是六天的事，難易度差五倍">距成本</th>'
+      + '<th class="num" title="已公告的下一次除息日">下次除息</th>'
+      + '<th class="num" title="下一次已公告每股 ÷ 上一次 − 1。加碼前最該看的一欄">金額變化</th>';
+  }
+  if (role === 'cash') {
+    return '<th class="num" title="日內變動的中位數，單位是元。一天只動一到三檔的標的，百分比小到看不出差別">日內變動</th>'
+      + '<th class="num" title="掛在前收平盤，當天日內最低有沒有碰到（買得到）">平盤買到</th>'
+      + '<th class="num" title="掛在前收平盤，當天日內最高有沒有碰到（賣得掉）">平盤賣出</th>'
+      + '<th class="num" title="對台幣匯率的週報酬敏感度。持有美元資產，匯率會直接進到你的來回價差裡">匯率 beta</th>';
+  }
+  // swap / check
+  return es
+    + '<th title="解釋力最高的那一個指數，由迴歸挑，不憑名稱猜">基準</th>'
+    + '<th class="num" title="判定係數：這一檔的週漲跌有多少比例是基準解釋得掉的">解釋力</th>'
+    + '<th class="num" title="對基準的敏感度。基準漲 1%，它預期漲幾 %">beta</th>'
+    + '<th class="num" title="年化超額報酬：扣掉 beta 乘基準之後剩下的部分，才是經理人的決策">超額</th>'
+    + '<th class="num" title="迴歸用到的週數。低於 30 標薄，那時的 beta 與超額都不穩">期數</th>'
+    + '<th class="num" title="賣出週轉率的逐月中位數：經理人一個月主動換掉幾成部位">週轉</th>'
+    + '<th class="num" title="現價距成本幾個日波動">距成本</th>';
+}
+function _hdCells(role, code) {
+  var es = (typeof esWatchCells === 'function') ? esWatchCells(code, _hdEsCols(role), true) : '';
+  var px = _hdPxOf(code), cost = (typeof _ovCost === 'function') ? _ovCost(code) : null;
+  if (role === 'core') {
+    var pm = hdPayMonths(code);
+    var txt = !pm ? '<span class="flat">—</span>'
+      : (pm.monthly ? '每月' : pm.months.join('、'));
+    return es + '<td class="num"' + (pm ? ' title="近一年除息 ' + pm.n + ' 次"' : '') + '>' + txt + '</td>';
+  }
+  if (role === 'add') {
+    var g = (typeof fcCostGap === 'function') ? fcCostGap(code, px, cost) : null;
+    var nx = hdNextChange(code);
+    return es
+      + '<td class="num"' + (g ? ' title="距成本 ' + (g.gap * 100).toFixed(2) + '%"' : '') + '>'
+        + (g && g.sd != null ? (g.sd >= 0 ? '+' : '') + g.sd.toFixed(1) + ' σ' : '<span class="flat">—</span>') + '</td>'
+      + '<td class="num">' + (nx ? nx.ex.slice(5) : '<span class="flat">—</span>') + '</td>'
+      + '<td class="num"' + (nx && nx.prev ? ' title="本次 ' + nx.amt + '、上次 ' + nx.prev + '"' : '') + '>'
+        + (nx && nx.chg != null ? _hdPct(nx.chg, 1) : '<span class="flat">—</span>') + '</td>';
+  }
+  if (role === 'cash') {
+    var v = (typeof fcVol === 'function') ? fcVol(code) : null;
+    var ff = (typeof fcFlat === 'function') ? fcFlat(code) : null;
+    var f = (typeof fcGet === 'function') ? fcGet(code) : null;
+    var fxb = (f && f.add === 'TWD=X') ? f.beta2 : null;
+    return '<td class="num">' + (v ? v.tickMed.toFixed(3) + ' 元' : '<span class="flat">—</span>') + '</td>'
+      + '<td class="num"' + (ff ? ' title="' + ff.n + ' 個交易日"' : '') + '>' + (ff ? (ff.buy * 100).toFixed(0) + '%' : '<span class="flat">—</span>') + '</td>'
+      + '<td class="num"' + (ff ? ' title="' + ff.n + ' 個交易日"' : '') + '>' + (ff ? (ff.sell * 100).toFixed(0) + '%' : '<span class="flat">—</span>') + '</td>'
+      + '<td class="num">' + (fxb == null ? '<span class="flat">—</span>' : fxb.toFixed(2)) + '</td>';
+  }
+  var ft = (typeof fcGet === 'function') ? fcGet(code) : null;
+  var gp = (typeof fcCostGap === 'function') ? fcCostGap(code, px, cost) : null;
+  var tv = (typeof tvStat === 'function') ? tvStat(code) : null;
+  var bn = ft ? fcBenchName(ft.base) + (ft.add ? ' ＋' + fcBenchName(ft.add) : '') : null;
+  return es
+    + '<td class="hd-bench">' + (bn || '<span class="flat">—</span>') + '</td>'
+    + '<td class="num">' + (ft ? (ft.weak ? '<span class="flat" title="解釋力低於 0.5，基準不明，超額報酬不可信">' + ft.r2.toFixed(2) + '</span>' : ft.r2.toFixed(2)) : '<span class="flat">—</span>') + '</td>'
+    + '<td class="num">' + (ft ? _hdNum(ft.beta) : '<span class="flat">—</span>') + '</td>'
+    + '<td class="num">' + (ft && !ft.weak ? _hdPct(ft.alpha, 1) : '<span class="flat" title="基準不明，不給超額報酬">—</span>') + '</td>'
+    + '<td class="num' + (ft && ft.thin ? ' swap-warn' : '') + '"' + (ft ? ' title="' + ft.from + ' 到 ' + ft.to + '"' : '') + '>'
+      + (ft ? ft.n : '<span class="flat">—</span>') + '</td>'
+    + '<td class="num">' + (typeof tvCell === 'function' ? tvCell(code, 'med') : '—') + '</td>'
+    + '<td class="num"' + (gp ? ' title="距成本 ' + (gp.gap * 100).toFixed(2) + '%"' : '') + '>'
+      + (gp && gp.sd != null ? (gp.sd >= 0 ? '+' : '') + gp.sd.toFixed(1) + ' σ' : '<span class="flat">—</span>') + '</td>';
+}
+function hdNoSort() {}
+
+// ── 各組的說明 ──
+// 指標層級的說明放在它所屬的那一組，一次講完。頁面層級的（這一頁要回答什麼、
+// 資料來源、不做什麼）只在頁尾出現一次，不穿插在各組之間。
+function _hdNote(role) {
+  var h = '<div class="detail-note"><dl>';
+  if (role === 'core') {
+    h += '<dt>配息月份</dt><dd>'
+      + '<b>定義</b>：近一年實際除息落在哪幾個月，取自除息紀錄，不是用配息頻率推的。'
+      + '<br><b>比較基準</b>：跟同一組其他幾檔比。四檔的月份如果互相重疊，少一檔不影響哪個月領得到錢；'
+      + '如果有一檔獨佔某幾個月，它就不是可換的標的，不管殖利率怎麼變。'
+      + '<br><b>白話</b>：賣掉它，你少的是這幾個月的現金流。'
+      + '<br><b>機制</b>：殖利率是一年加總後的比例，把月份的資訊壓掉了。'
+      + '兩檔年殖利率都 15%，一檔配在 1、4、7、10 月，一檔配在 2、5、8、11 月，'
+      + '對「每個月有沒有錢進來」是完全不同的兩件事，而殖利率這一欄看不出差別。'
+      + '<br><b>行動含義</b>：要換掉核心裡的某一檔之前，先看它的月份有沒有別人蓋得住。'
+      + '<br><b>不能告訴你什麼</b>：它只標月份，不標金額，所以蓋得住月份不等於蓋得住金額。'
+      + '整年每個月實際收多少，在股利估算的月份總覽，這一頁不重做一次。</dd>'
+      + '<dt>這一組不放什麼</dt><dd>不放超額報酬與波動。核心的問題不是漲跌，是配息引擎有沒有變。'
+      + '配息來源的占比只給原始數字，不評分也不跨檔排名：那一半在比配息頻率，跟風險行為無關。</dd>';
+  } else if (role === 'add') {
+    h += '<dt>距成本（σ）</dt><dd>'
+      + '<b>定義</b>：現價距成本均價的百分比，除以這一檔的日報酬標準差。單位是「幾個日波動」。'
+      + '<br><b>比較基準</b>：跟它自己的波動比，不跟別檔比。'
+      + '<br><b>白話</b>：要走回成本線，大概是幾天份的正常起伏。'
+      + '<br><b>機制</b>：百分比本身比不出難易。同樣是 −3%，日波動 2.5% 的標的一天多就跨過去了，'
+      + '日波動 0.5% 的要六天，難易度差五倍，而兩者的 −3% 長得一模一樣。'
+      + '除以波動之後才是同一把尺。'
+      + '<br><b>行動含義</b>：數字小代表成本線在正常起伏範圍內，加不加碼不會因為「快回本了」而有差別；'
+      + '數字大代表要靠一段趨勢才回得去，那是另一個問題。'
+      + '<br><b>不能告訴你什麼</b>：它只說距離遠近，不說方向，更不說會不會走過去。'
+      + '波動本身也是回看的，未來那段不保證一樣。</dd>'
+      + '<dt>金額變化</dt><dd>下一次已公告每股除以上一次。你加碼前最該看的一欄：'
+      + '配息如果正在調降，現在的高殖利率是用上一次的金額算的，加碼等於用舊數字買新的配息。'
+      + '顯示「—」代表下一次還沒公告。</dd>';
+  } else if (role === 'cash') {
+    h += '<dt>平盤買到／平盤賣出</dt><dd>'
+      + '<b>定義</b>：掛在前一日收盤的平盤價，當天的日內最低有沒有碰到（買得到）、'
+      + '日內最高有沒有碰到（賣得掉），兩邊各自的比例。'
+      + '<br><b>比較基準</b>：兩個數字要一起看，而且跟 100% 比。'
+      + '兩邊都接近 100%，原價來回才是真的做得到。'
+      + '<br><b>白話</b>：賣掉它之後，能不能原價買回來。'
+      + '<br><b>機制</b>：現金替代這個用法的前提是「獲利後買回，價差不會大幅變動」。'
+      + '價差小不等於買得回來：如果賣得掉但買不回平盤，你每一趟都要往上追價，'
+      + '那一點點價差就是實際付出去的成本。這一欄量的是「掛得到」而不是「價格穩不穩」。'
+      + '<br><b>行動含義</b>：兩邊都高，這個用法成立。有一邊明顯低，換出去的那筆錢要賺到'
+      + '足以補追價的幅度才划算。'
+      + '<br><b>不能告訴你什麼</b>：它用日內最高最低算，碰到不等於一定成交（同一個價位還有排隊順序）。'
+      + '也看不出你要賣的量吃不吃得下，量大的時候真實成本比這一欄高。</dd>'
+      + '<dt>匯率 beta</dt><dd>持有的是美元資產，台幣走一趟，價格就跟著走一段，'
+      + '而那一段跟債券本身和經理人都無關，會直接進到你來回的價差裡。'
+      + '這一欄只有在匯率確實進到迴歸（增量過門檻）時才有數字。</dd>'
+      + '<dt>這一組不放什麼</dt><dd>不放超額報酬：解釋力只有 0.41，基準不明，那個數字不可信。'
+      + '不放填息率：月配債券的填息跟股票那幾檔不是同一件事。'
+      + '週轉率也不放：那個公式的分子只算股票類交易，債券算出來全是 0。</dd>';
+  } else {
+    h += '<dt>基準、解釋力、beta、超額</dt><dd>'
+      + '<b>定義</b>：用週報酬對基準指數迴歸。基準不是按名稱指定的，是把候選指數都跑一遍、'
+      + '取解釋力最高的那一個，再測其餘候選在它之上還有沒有增量。'
+      + '超額是扣掉 beta 乘基準之後剩下的部分，年化。'
+      + '<br><b>比較基準</b>：超額要跟 0 比，不是跟別檔比。基準不同的兩檔（一檔對台股、'
+      + '一檔對台股加費半）超額不能直接比大小，那是對不同基準的殘差，'
+      + '能比的只有「各自有沒有贏過自己的基準」。'
+      + '<br><b>白話</b>：這一檔的漲跌有多少是大盤給的（beta），多少是經理人自己做出來的（超額）。'
+      + '<br><b>機制</b>：為什麼一定要先扣 beta。不扣的話，低 beta 的標的在多頭永遠「輸大盤」、'
+      + '在空頭永遠「贏大盤」，那是 beta 的算術結果，不是操盤能力。'
+      + '實測 00402A 對費半的 beta 只有 0.19，費半漲 6% 它只該漲 1.1%，'
+      + '「漲幅有限」正是 0.19 本來就會產生的結果。'
+      + '<br>台股那條用的是報酬指數不是電視上的加權指數：加權指數是價格指數，'
+      + '成分股除息當天直接扣點，拿它跟含息的基金比，會把市場殖利率整碗算成經理人的功勞。'
+      + '<br><b>行動含義</b>：beta 接近而解釋力都很高的幾檔，本質上是同一個東西，'
+      + '在它們之間互換動到的只有殘差那一小塊，換股成本可能比換到的差異還大。'
+      + '真正改變曝險的是減碼整組，不是組內調換。'
+      + '<br><b>不能告訴你什麼</b>：超額是回看的，不預測下一段。'
+      + '解釋力低於 0.5 標成基準不明，那時 beta 與超額都不要看。'
+      + '期數低於 30 的那幾檔（標黃色）年化是從二十幾週推出來的，放大了雜訊，'
+      + '再過三個月可能變一個樣。美股那兩條指數也是價格指數，同樣有低估，'
+      + '只是它們只當第二個因子，而且美股殖利率比台股低一個量級。</dd>';
+    if (role === 'check') {
+      h += '<dt>這一組還少一欄</dt><dd>「與買進時殖利率的落差」還沒做。'
+        + '「配息調降太多」的太多要有基準，基準就是你買它的時候它配多少，'
+        + '那要回推建倉日當時的配息狀態。沒有這一欄，現在只能看配息走向與近12月殖利率，'
+        + '看得出在降，看不出相對當初降了多少。</dd>';
+    }
+  }
+  return h + '</dl></div>';
+}
+
+// ── 頁尾：頁面層級的說明，只出現一次 ──
+function _hdFoot() {
+  return '<div class="detail-note"><dl>'
+    + '<dt>這一頁回答什麼</dt><dd>手上這些要不要動、動哪一檔。'
+    + '不排名：每一組問的問題不同，排進同一個分數，低波動的現金替代會排在核心持股前面，'
+    + '而那一檔根本不打算長抱。要比「現在買進划不划算」請看 ETF 評比，'
+    + '要算「賣 A 買 B 之後每月領多少」請看股利估算的換股試算，三頁各做一段。</dd>'
+    + '<dt>角色與比較範圍</dt><dd>角色決定這一列顯示哪些欄位，由你自己指定，改了就記住。'
+    + '市場組決定超額報酬跟誰比，由迴歸決定。兩者刻意分開：'
+    + '檢討中的那幾檔如果是台股主動，它們的替換對象就在汰弱互換那一組裡，'
+    + '角色互斥不代表不能互相比較。</dd>'
+    + '<dt>清單從哪來</dt><dd>券商庫存，出借中的也算。2380 不列入（它是個股，不是 ETF）。'
+    + '不另外維護一份手動清單：手動的一定會跟實際部位脫節，而這一頁問的全部是「我手上這些」。</dd>'
+    + '<dt>資料來源</dt><dd>日線與美股指數走 Yahoo（經代理），台股報酬指數來自證交所、'
+    + '由本機排程每日更新，週轉率來自投信投顧公會、每月更新，'
+    + '配息紀錄與下一期公告與股利估算同一份，成本均價與持股庫存同一個數字。'
+    + '迴歸一天跑一次，結果記在本機，按「重新計算」強制更新。</dd>'
+    + '<dt>還沒做的</dt><dd>成分股重疊度還沒做，所以「換過去是不是原地踏步」目前只能從'
+    + 'beta 與解釋力間接看。影響最大的是海外那一組：買第二檔的理由是分散市場，'
+    + '重疊度才答得了那句話成不成立。還有檢討中那一組的「與買進時殖利率的落差」，'
+    + '兩個都要再做。</dd>'
+    + '</dl></div>';
+}
+
+function renderHoldings() {
+  var wrap = document.getElementById('wt-hold-wrap');
+  if (!wrap) return;
+  var codes = hdHoldings();
+  var h = '<div class="wt-bar"><button class="btn-query" onclick="startHoldings(true)"' + (_hdBusy ? ' disabled' : '') + '>↻ 重新計算</button>'
+    + '<span class="wt-dim">' + (_hdBusy ? _hdStep
+        : (codes.length ? codes.length + ' 檔（券商庫存，2380 不列入）'
+            + (typeof fcDataDay === 'function' && fcDataDay() ? '｜迴歸 ' + fcDataDay() + '（每日快取）' : '')
+          : '讀不到持股')) + '</span></div>';
+  if (!codes.length) {
+    wrap.innerHTML = h + '<div class="modal-loading">庫存還沒載入，或目前沒有持股。</div>';
+    return;
+  }
+  var by = {};
+  codes.forEach(function (c) { var r = hdRole(c); (by[r] = by[r] || []).push(c); });
+  // 同一組之內依市場組排在一起，比較的對象才相鄰
+  HD_ROLES.forEach(function (r) {
+    var list = (by[r.k] || []).sort(function (a, b) {
+      var ga = hdGroup(a), gb = hdGroup(b);
+      return ga === gb ? (a < b ? -1 : 1) : (ga < gb ? -1 : 1);
+    });
+    h += _hdTable(r.k, list);
+  });
+  h += _hdFoot();
+  wrap.innerHTML = h;
+  if (typeof wtFitWrap === 'function') wtFitWrap();
+}
+
+async function startHoldings(force) {
+  var codes = hdHoldings();
+  if (!codes.length) { renderHoldings(); return; }
+  if (_hdBusy) return;
+  _hdBusy = true; _hdStep = '載入中…'; renderHoldings();
+  try {
+    _hdPx = await _wtActPx(codes, _hdPx);
+  } catch (e) { hush('holdings', e); }
+  try {
+    await fcLoad(codes, force, function (i, n, c) {
+      _hdStep = '迴歸 ' + i + '／' + n + '（' + c + '）';
+      var s = document.querySelector('#wt-hold-wrap .wt-dim');
+      if (s) s.textContent = _hdStep;
+    });
+  } catch (e) { hush('holdings', e); }
+  _hdBusy = false;
+  renderHoldings();
+  if (typeof esMetricsPrep === 'function') esMetricsPrep('hold', codes, renderHoldings);
+}

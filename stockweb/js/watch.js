@@ -547,12 +547,12 @@ var WT_TAB_LS = 'watch_tab_v1';
 function wtRestoreTab() {
   var t = null;
   try { t = localStorage.getItem(WT_TAB_LS); } catch (e) {}
-  if (/^(list|near|bond|act|screen|new)$/.test(t || '') && t !== 'list') wtShowTab(t);
+  if (/^(list|near|bond|act|screen|new|hold)$/.test(t || '') && t !== 'list') wtShowTab(t);
 }
 function wtShowTab(tab) {
   _wtTab = tab;
   try { localStorage.setItem(WT_TAB_LS, tab); } catch (e) {}
-  ['list', 'near', 'bond', 'act', 'screen', 'new'].forEach(function (t) {
+  ['list', 'near', 'bond', 'act', 'screen', 'new', 'hold'].forEach(function (t) {
     var b = document.getElementById('wt-subtab-' + t);
     if (b) b.classList.toggle('active', t === tab);
   });
@@ -565,11 +565,16 @@ function wtShowTab(tab) {
   document.getElementById('wt-act-wrap').style.display = (tab === 'act') ? '' : 'none';
   document.getElementById('wt-screen-wrap').style.display = (tab === 'screen') ? '' : 'none';
   document.getElementById('wt-new-wrap').style.display = (tab === 'new') ? '' : 'none';
+  var hw = document.getElementById('wt-hold-wrap');
+  if (hw) hw.style.display = (tab === 'hold') ? '' : 'none';
   if (tab === 'near') { if (typeof startWatchNear === 'function') startWatchNear().catch(function (e) { hush('watch', e); }); }
   else if (tab === 'new') { if (typeof startEtfNew === 'function') startEtfNew(false); }
   else if (tab === 'screen') { if (typeof startEtfScreen === 'function') { renderEtfScreen(); startEtfScreen(false); } }
   else if (tab === 'bond') { _wtBondLoad(); renderWatchBond(); wtBondRefreshPx(); _wtMetricsPrep('bond'); }
   else if (tab === 'act') { _wtActLoadCache(); renderWatchAct(); wtActRefreshPx(); _wtMetricsPrep('act'); }
+  // 持股評比：迴歸要日線（走代理、有配額），所以不在進頁時自動跑，
+  // 當日快取在就直接畫，沒有的話由使用者按「重新計算」。
+  else if (tab === 'hold') { renderHoldings(); startHoldings(false); }
   else renderWatch();
 }
 

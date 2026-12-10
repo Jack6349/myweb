@@ -242,7 +242,13 @@ var _fcVol = {};
 function fcVol(code) {
   if (_fcVol[code] !== undefined) return _fcVol[code];
   var b = _fcBars[code];
-  if (!b || b.length < 20) return (_fcVol[code] = null);
+  // 用當日快取進來的那一次沒有日線（日線走代理、有配額，一天只抓一次）。
+  // 波動與成交率是從日線算的，所以跟迴歸結果一起存進快取，否則第二次進頁
+  // 這幾欄會整排空掉，看起來像壞掉。
+  if (!b || b.length < 20) {
+    var f = _fcFit[code];
+    return (_fcVol[code] = (f && f.vol) ? f.vol : null);
+  }
   var m = _fcPx(b), ds = Object.keys(m).sort(), r = [], tick = [];
   for (var i = 1; i < ds.length; i++) {
     r.push(Math.log(m[ds[i]] / m[ds[i - 1]]));
@@ -273,6 +279,34 @@ function fcCostGap(code, px, cost) {
   return { gap: gap, sd: gap / v.daily };
 }
 
+// ── 平盤成交率 ──
+// 掛在前一日收盤的平盤價，當天的日內最低有沒有碰到（買得到）、
+// 日內最高有沒有碰到（賣得掉）。現金替代要問的是「原價買得回來嗎」。
+// 不用當下的買賣價差：那是一個快照，盤後看到的是前一筆；這個是歷史統計。
+// 高低相等的那幾根排掉：上市後頭幾個交易日資料源給不出日內價，開高低收填同一個數字，
+// 留著會讓平盤變成必定成交，等於灌水。
+function fcFlat(code) {
+  var b = _fcBars[code];
+  if (!b) { var f0 = _fcFit[code]; return (f0 && f0.flat) ? f0.flat : null; }
+  var bars = b.filter(function (x) { return x.l > 0 && x.h > 0 && x.c > 0 && x.h > x.l; });
+  if (bars.length < 30) return null;
+  var buy = 0, sell = 0, n = 0;
+  for (var i = 1; i < bars.length; i++) {
+    var pc = bars[i - 1].c;
+    if (!(pc > 0)) continue;
+    n++;
+    if (bars[i].l <= pc) buy++;
+    if (bars[i].h >= pc) sell++;
+  }
+  return n ? { n: n, buy: buy / n, sell: sell / n } : null;
+}
+// 最近一筆收盤：快取進來沒有日線時，現價那一欄的後備
+function fcLastClose(code) {
+  var b = _fcBars[code];
+  if (b && b.length) { for (var i = b.length - 1; i >= 0; i--) if (b[i].c > 0) return b[i].c; }
+  var f = _fcFit[code];
+  return (f && f.last > 0) ? f.last : null;
+}
 function fcReady(code) { return _fcFit[code] !== undefined; }
 function fcGet(code) { return _fcFit[code] || null; }
 function fcDataDay() { return _fcDay; }
@@ -302,7 +336,13 @@ async function fcLoad(codes, force, onStep) {
   await _fcPrepBench(need);
   for (var i = 0; i < codes.length; i++) {
     var c = codes[i];
-    try { await _fcSeries(c); _fcFit[c] = _fcRun(c); }
+    try {
+      await _fcSeries(c);
+      var fit = _fcRun(c) || {};
+      delete _fcVol[c];
+      fit.vol = fcVol(c); fit.flat = fcFlat(c); fit.last = fcLastClose(c);
+      _fcFit[c] = fit.base ? fit : (fit.vol || fit.flat ? fit : null);
+    }
     catch (e) { hush('factor', e); _fcFit[c] = null; }
     if (typeof onStep === 'function') onStep(i + 1, codes.length, c);
   }
