@@ -88,6 +88,6 @@ function tvCell(code, which) {
   var v = which === 'max' ? t.max : t.med;
   var tip = t.n + ' 個有數字的月份（' + _tvYmTw(t.first) + ' 到 ' + _tvYmTw(t.last) + '）'
     + '，單月最低 ' + t.min.toFixed(1) + '、最高 ' + t.max.toFixed(1)
-    + '。&#10;月份數少的不要跟月份數多的直接比：5 個月的中位數經得起的考驗比 34 個月的少很多。';
+    + '。&#10;月份數少的不要跟月份數多的直接比：月份越少，中位數被一兩個月拉著跑的程度越大。';
   return '<span title="' + tip + '">' + v.toFixed(1) + '</span>';
 }
