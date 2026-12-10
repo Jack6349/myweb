@@ -52,6 +52,7 @@ async function _rsYahoo(sym) {
     var j = await r.json();
     var res = j.chart && j.chart.result && j.chart.result[0];
     if (!res) return null;
+    if (typeof usxWatch === 'function') usxWatch(sym, res);
     var closes = ((res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [])
       .filter(function (x) { return x != null; });
     if (closes.length < 2) return null;

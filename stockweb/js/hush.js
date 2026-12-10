@@ -34,8 +34,80 @@ var HUSH_NAME = {
   params: '參數設定', settings: '參數設定', chart: '線圖', pvhist: '總現值走勢',
   'etf-screen': 'ETF 篩選', 'style-drift': '風格漂移', 'lent-log': '出借紀錄',
   'fill-toast': '委託提示', sbl: '借券', order: '下單', retire: '退休現金流',
-  rebound: '進場訊號板'
+  rebound: '進場訊號板', 'us-hours': '美股時段'
 };
+
+// ── 行情源有沒有開始供應美股夜盤 ──
+// 2026-12-06 起那斯達克與紐交所 Arca 改成每天 23 小時，台北 10:00～17:00 多出一段夜盤。
+// 2026-12-10 16:35（那段夜盤正在交易中）實測：行情源的時段表只有 pre／regular／post 三段，
+// 連把盤前盤後都打開去問個股，最後一根也停在台北 09:00，整段夜盤不在回應裡。
+// 所以目前所有美股輸入都跟以前一樣，什麼都不必改。
+//
+// 為什麼還是要盯：正常盤的收盤競價沒有移動，官方收盤價仍在台北 05:00 定案，
+// 夜推的係數是用「收盤對收盤」迴歸出來的。行情源哪天把夜盤併進日線，
+// 那個收盤就不再是收盤競價那一筆，模型會算錯，而且不會有任何徵兆。
+// 這裡只偵測不處理：發現就報到燈上，怎麼辦由人決定。
+//
+// 兩道檢查：
+//   一、時段表出現 pre／regular／post 以外的名字。
+//   二、最後一根分時落在「當天盤前到盤後」之外。窗口要往前後各推幾天再比，
+//       因為收盤後行情源會把「目前時段」換成下一盤，直接比會把昨天的根判成異常。
+// 2026-12-10 用七個標的 × 日線與分時共 14 個真實回應測過，零誤報；
+// 另外塞一根台北 12:00 的假資料與一段假的 overnight 時段，兩道都抓得到。
+var _usxSeen = {};
+function usxWatch(sym, res) {
+  try {
+    if (!res || !res.meta || _usxSeen[sym]) return;
+    if (/\.TWO?$/.test(sym) || sym.indexOf('TWII') >= 0) return;   // 台股標的不在此列
+    var m = res.meta, tp = m.tradingPeriods, hit = '';
+    if (tp && !(tp instanceof Array)) {
+      for (var k in tp) {
+        if (k !== 'pre' && k !== 'regular' && k !== 'post') { hit = '時段表多出「' + k + '」'; break; }
+      }
+    }
+    if (!hit) {
+      var w = _usxWin(m), t = _usxLast(res);
+      if (w && t != null) {
+        var day = 86400, ok = false;
+        for (var d = -3; d <= 1; d++) {
+          if (t >= w[0] + d * day - 60 && t <= w[1] + d * day + 60) { ok = true; break; }
+        }
+        if (!ok) hit = '出現 ' + new Date((t + 8 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ')
+          + ' 的分時，落在當天盤前到盤後之外';
+      }
+    }
+    if (!hit) return;
+    _usxSeen[sym] = 1;
+    hush('us-hours', new Error(sym + '：' + hit + '。行情源開始供應美股夜盤，夜推與加減碼的美股輸入要重新確認'));
+  } catch (e) {
+    // 偵測本身不能影響主流程，也不能回頭呼叫 hush（會變成自己報自己）
+  }
+}
+// 盤前到盤後的窗口。時段表有給就用給的；只給正常盤時，用美股既有的時距往外推
+// （盤前比正常盤早 5.5 小時開、盤後比正常盤晚 4 小時收）。
+function _usxWin(m) {
+  var rg = m.currentTradingPeriod && m.currentTradingPeriod.regular;
+  if (!rg || !rg.start || !rg.end) return null;
+  var s = rg.start - 5.5 * 3600, e = rg.end + 4 * 3600, tp = m.tradingPeriods;
+  if (tp && !(tp instanceof Array)) {
+    var f = function (k) {
+      var v = tp[k];
+      if (!v || !v.length) return null;
+      return (v[0] instanceof Array) ? v[0][0] : v[0];
+    };
+    var a = f('pre'), b = f('post');
+    if (a && a.start) s = a.start;
+    if (b && b.end) e = b.end;
+  }
+  return [s, e];
+}
+function _usxLast(res) {
+  var ts = res.timestamp || [];
+  var q = res.indicators && res.indicators.quote && res.indicators.quote[0];
+  var cl = (q && q.close) || [];
+  for (var i = cl.length - 1; i >= 0; i--) if (cl[i] != null && ts[i] != null) return ts[i];
+  return null;
+}
 
 // 記一筆。lv 預設 1（黃）；畫面會停住或顯示錯誤內容的傳 2（紅）。
 // 呼叫端一律是已經空掉的 catch，所以這裡不能再丟錯，也不能改變控制流。

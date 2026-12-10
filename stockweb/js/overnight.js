@@ -80,7 +80,10 @@ function _ovK(which, sox) {
 // 2026-11-14 實測，兩道閘各自擋掉不同的東西：
 //   00988A 外股 68.1%（美股 65.0%），F=9.59 → 納入。走查預測誤差 1.843 → 1.791。
 //   00402A 外股 98.4% 但 F=0.11 → 不納入。它是美股半導體，費半已經蓋掉了，
-//          而且台指期夜盤 15:00～05:00 跨完整個美股盤，本來就是更晚、更完整的一次定價。
+//          而且台指期夜盤 15:00～05:00 蓋掉美股正常盤 22:30～05:00，本來就是更晚、更完整的一次定價。
+//          （2026-12-06 美股改成每天 23 小時之後，台北 10:00～17:00 多出一段美股夜盤，
+//            台指夜盤 15:00 才開，只蓋到它最後兩小時，「跨完整個美股盤」這句已經不成立。
+//            係數不受影響：模型餵的是收盤對收盤，正常盤的收盤競價沒有移動。）
 //   其餘六檔外股 0%，第一道就擋下，不進統計。
 //
 // 所以這不是「替 00988A 開特例」，是一條規則；哪一檔過關由它自己的持股與資料決定。
@@ -1053,6 +1056,7 @@ async function _ovLoadSoxLive() {
   var j = await r.json();
   var res = j.chart && j.chart.result && j.chart.result[0];
   if (!res) throw new Error('sox intra');
+  if (typeof usxWatch === 'function') usxWatch('^SOX', res);
   var m = res.meta || {}, ts = res.timestamp || [];
   var cl = (res.indicators && res.indicators.quote && res.indicators.quote[0]
             && res.indicators.quote[0].close) || [];
@@ -1067,8 +1071,14 @@ async function _ovLoadSoxLive() {
   // timezone、exchangeTimezoneName、currentTradingPeriod、tradingPeriods。
   //
   // 改用回應裡真的有的東西：最後報價時刻跟該標的自己的收盤時間比。
+  // 要兩頭都比，不能只比結束時間。收盤之後行情源會把「目前時段」整個換成下一盤，
+  // 於是「最後報價時刻早於結束時間」在收盤後永遠成立，卡上就一直寫盤中。
+  // 2026-12-10 16:35 實測：最後報價 06:15、目前時段是 12-10 22:30～12-11 05:00，
+  // 舊寫法判成盤中，實際上正常盤還沒開。加上開始時間之後 06:15 早於 22:30，判成未開盤。
+  // 當初只驗過盤中那一種情況（2026-11-12 紐約 13:05），沒驗收盤後，所以沒發現。
   var rg = m.currentTradingPeriod && m.currentTradingPeriod.regular;
-  var live = (rg && rg.end && m.regularMarketTime) ? (m.regularMarketTime < rg.end) : null;
+  var live = (rg && rg.start && rg.end && m.regularMarketTime)
+    ? (m.regularMarketTime >= rg.start && m.regularMarketTime < rg.end) : null;
   // 標台灣時間，與卡上夜盤的時刻同一個時區才比得起來
   _ovSoxLive = {
     r: (lastC / ref - 1) * 100,

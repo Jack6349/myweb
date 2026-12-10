@@ -1501,6 +1501,7 @@ async function fetchYahooIntra(sym) {
   var j = await r.json();
   var res = j.chart && j.chart.result && j.chart.result[0];
   if (!res) throw new Error(sym + ' no intra');
+  if (typeof usxWatch === 'function') usxWatch(sym, res);
   var m = res.meta || {}, ts = res.timestamp || [];
   var raw = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
   var off = (m.gmtoffset || 0);
