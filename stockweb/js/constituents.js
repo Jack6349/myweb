@@ -13,7 +13,7 @@ var _constPxAt = null;     // 最近一次報價擷取完成時間（彈窗標�
 var ALLIANZ_FUNDS = { '00402A': 'E0003' };
 // 統一投信官網：每日法定揭露直接寫在基金資訊頁的 HTML 裡（#DataAsset），
 // 走既有的原文代理抓回來前端解析，不必動 GAS。值是統一內部基金代碼（不是股票代號）。
-var UNI_FUNDS = { '00988A': '61YTW' };
+var UNI_FUNDS = { '00988A': '61YTW', '00981A': '49YTW' };
 var UNI_URL = 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=';
 
 // 發行商官網的成份股：有官網來源的優先走官網（每日更新），失敗才退回手動清單
