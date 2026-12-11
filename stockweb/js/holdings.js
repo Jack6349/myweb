@@ -141,7 +141,8 @@ async function hdOvLoad(codes) {
     // 有官網來源的優先走官網：手動清單是抓失敗時的備援，日期可能已經很舊
     if (typeof issuerFresh === 'function' && !issuerFresh(c, d && d.source)
         && ((typeof ALLIANZ_FUNDS !== 'undefined' && ALLIANZ_FUNDS[c])
-            || (typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c]))) {
+            || (typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c])
+            || (typeof AB_FUNDS !== 'undefined' && AB_FUNDS[c]))) {
       try {
         var aj = await issuerHoldings(c);
         if (aj) { d = aj; cache.map[c] = aj; }
@@ -365,8 +366,8 @@ function _hdOvSec(code) {
   if (!me) {
     return '<div class="hd-x-t">成分股重疊度</div><div class="hd-x-p">'
       + (typeof isEtfCode === 'function' && !isEtfCode(code) ? '個股沒有成分股清單。'
-        : (_hdOvDone ? '這一檔抓不到成分股清單，所以算不出重疊度。債券型的清單來源不提供，主動式偶爾會暫時抓不到，按「重新計算」會再試一次。'
-                     : '成分股清單還在載入。'))
+        : (_hdOvDone ? '這一檔抓不到清單，所以算不出重疊度。來源偶爾會暫時掛掉，按「重新計算」會再試一次。'
+                     : '清單還在載入。'))
       + '</div>';
   }
   var list = hdOvList(code) || [];

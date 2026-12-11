@@ -16,12 +16,18 @@ var ALLIANZ_FUNDS = { '00402A': 'E0003' };
 var UNI_FUNDS = { '00988A': '61YTW', '00981A': '49YTW',
                   '00939': '46YTW', '00403A': '63YTW', '00987D': '65YTW' };
 var UNI_URL = 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=';
+// 聯博官網：法定每日揭露走集團的公開 JSON API，值是這檔基金的 ISIN。
+// 債券部位用 ISIN 當代號（查不到報價，只進得了重疊度），期貨不算持股所以不取。
+var AB_FUNDS = { '00984D': 'TW00000984D0' };
+var AB_URL = 'https://webapi.alliancebernstein.com/v2/funds/tw/zh-tw/investor/';
+var AB_KEEP = { 'holdings-section-bond': 1, 'holdings-section-equity': 1 };
 
 // 發行商官網的成份股：有官網來源的優先走官網（每日更新），失敗才退回手動清單
 function issuerFresh(code, src) {
   src = String(src || '');
   if (ALLIANZ_FUNDS[code]) return /安聯官網/.test(src);
   if (UNI_FUNDS[code]) return /統一投信官網/.test(src);
+  if (AB_FUNDS[code]) return /聯博官網/.test(src);
   return false;
 }
 async function issuerHoldings(code) {
@@ -53,6 +59,24 @@ async function issuerHoldings(code) {
     });
     if (!hs.length) return null;
     return { source: '統一投信官網 ' + String(ds[0].TranDate || '').slice(0, 10), holdings: hs };
+  }
+  if (AB_FUNDS[code]) {
+    var aj = await (await fetch(NEWS_GAS_URL + '?url='
+      + encodeURIComponent(AB_URL + AB_FUNDS[code] + '/holdings'))).json();
+    var gs = (aj && aj.domesticHoldings) || [];
+    var out = [], day = '';
+    gs.forEach(function (g) {
+      if (!AB_KEEP[g.holdingCategory]) return;   // 期貨是名目本金，不是持股
+      day = day || String(g.asOfDate || '');
+      (g.holdings || []).forEach(function (x) {
+        var w = parseFloat(x.holdingPerc), c = String(x.holdingCode || '').trim();
+        if (c && w > 0) out.push({ code: c, name: String(x.holding || '').trim(), weight: w });
+      });
+    });
+    if (!out.length) return null;
+    // 回傳日期是 MM/DD/YYYY，統一成 YYYY-MM-DD
+    var m = day.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    return { source: '聯博官網 ' + (m ? m[3] + '-' + m[1] + '-' + m[2] : day), holdings: out };
   }
   return null;
 }
@@ -251,7 +275,7 @@ async function initConstituents() {
     for (var i = 0; i < etfs.length; i++) {
       var code = etfs[i];
       // 發行商官網 API 優先（每日快取；失敗退回手動清單，下次進頁自動重試官網）
-      if (ALLIANZ_FUNDS[code] || UNI_FUNDS[code]) {
+      if (ALLIANZ_FUNDS[code] || UNI_FUNDS[code] || AB_FUNDS[code]) {
         var cur = cache.map[code];
         if (!cur || !(cur.holdings || []).length || !issuerFresh(code, cur.source)) {
           try {
