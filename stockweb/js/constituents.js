@@ -18,7 +18,7 @@ var UNI_FUNDS = { '00988A': '61YTW', '00981A': '49YTW',
 var UNI_URL = 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=';
 // 聯博官網：法定每日揭露走集團的公開 JSON API，值是這檔基金的 ISIN。
 // 債券部位用 ISIN 當代號（查不到報價，只進得了重疊度），期貨不算持股所以不取。
-var AB_FUNDS = { '00984D': 'TW00000984D0' };
+var AB_FUNDS = { '00984D': 'TW00000984D0', '00404A': 'TW00000404A5' };
 var AB_URL = 'https://webapi.alliancebernstein.com/v2/funds/tw/zh-tw/investor/';
 var AB_KEEP = { 'holdings-section-bond': 1, 'holdings-section-equity': 1 };
 
