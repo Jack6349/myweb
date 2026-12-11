@@ -21,6 +21,12 @@ var UNI_URL = 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=';
 var AB_FUNDS = { '00984D': 'TW00000984D0', '00404A': 'TW00000404A5' };
 var AB_URL = 'https://webapi.alliancebernstein.com/v2/funds/tw/zh-tw/investor/';
 var AB_KEEP = { 'holdings-section-bond': 1, 'holdings-section-equity': 1 };
+// 富邦官網：每日基金資產頁，一張持股表加一張現金/保證金表。不給期貨契約，只給保證金。
+var FUBON_FUNDS = { '00405A': 1 };
+var FUBON_URL = 'https://websys.fsit.com.tw/FubonETF/Trade/Assets.aspx?lan=TW&stkId=';
+// 凱基官網：基金頁的「持股比重」區塊，同樣只給保證金，不給期貨契約。
+var KGI_FUNDS = { '00407A': 'J024' };
+var KGI_URL = 'https://www.kgifund.com.tw/Fund/Detail?fundID=';
 
 // 發行商官網的成份股：有官網來源的優先走官網（每日更新），失敗才退回手動清單
 function issuerFresh(code, src) {
@@ -28,8 +34,16 @@ function issuerFresh(code, src) {
   if (ALLIANZ_FUNDS[code]) return /安聯官網/.test(src);
   if (UNI_FUNDS[code]) return /統一投信官網/.test(src);
   if (AB_FUNDS[code]) return /聯博官網/.test(src);
+  if (FUBON_FUNDS[code]) return /富邦官網/.test(src);
+  if (KGI_FUNDS[code]) return /凱基官網/.test(src);
   return false;
 }
+// 取網頁原始碼（HTML 實體會由 DOMParser 還原）
+async function _issuerDoc(url) {
+  var t = await (await fetch(NEWS_GAS_URL + '?urltext=' + encodeURIComponent(url))).text();
+  return new DOMParser().parseFromString(t, 'text/html');
+}
+function _issuerNum(x) { return parseFloat(String(x || '').replace(/[^\d.-]/g, '')) || 0; }
 async function issuerHoldings(code) {
   if (ALLIANZ_FUNDS[code]) {
     var aj = await (await fetch(NEWS_GAS_URL + '?allianz=' + ALLIANZ_FUNDS[code])).json();
@@ -89,6 +103,58 @@ async function issuerHoldings(code) {
     var m = day.match(/(\d{2})\/(\d{2})\/(\d{4})/);
     return { source: '聯博官網 ' + (m ? m[3] + '-' + m[1] + '-' + m[2] : day),
              holdings: out, deriv: abDv };
+  }
+  if (FUBON_FUNDS[code]) {
+    var fd = await _issuerDoc(FUBON_URL + code);
+    var ft = fd.body.textContent || '';
+    var fnav = _issuerNum((ft.match(/基金淨資產[^\d]*([\d,]+)/) || [])[1]);
+    var fh = [], fseen = {};
+    Array.from(fd.querySelectorAll('table tr')).forEach(function (r) {
+      var c = r.cells; if (!c || c.length < 5) return;
+      var cd = c[0].textContent.trim(), w = _issuerNum(c[4].textContent);
+      if (!/^\d{4}[A-Z]?$/.test(cd) || !(w > 0) || fseen[cd]) return;
+      fseen[cd] = 1;
+      fh.push({ code: cd, name: c[1].textContent.trim(), weight: w });
+    });
+    if (!fh.length) return null;
+    // 保證金是押在期貨商的錢，證明有期貨帳戶，但契約與名目本金官網沒有，所以期貨本身是查不到
+    var fm = null;
+    Array.from(fd.querySelectorAll('table tr')).forEach(function (r) {
+      var c = r.cells; if (!c || c.length !== 2) return;
+      if (/保證金/.test(c[0].textContent)) fm = _issuerNum(c[1].textContent);
+    });
+    return {
+      source: '富邦官網 ' + ((ft.match(/資料日期[^\d]*(20\d{2}\/\d{1,2}\/\d{1,2})/) || [])[1] || _constDay()),
+      holdings: fh,
+      deriv: (fm != null && fnav > 0) ? { fut: null, opt: null, margin: fm / fnav * 100 } : null
+    };
+  }
+  if (KGI_FUNDS[code]) {
+    var kd = await _issuerDoc(KGI_URL + KGI_FUNDS[code]);
+    var sec = kd.getElementById('FundDetail-06');
+    if (!sec) return null;
+    var kh = [], kseen = {};
+    Array.from(sec.querySelectorAll('table tr')).forEach(function (r) {
+      var c = r.cells; if (!c || c.length < 4) return;
+      var cd = c[0].textContent.trim(), w = _issuerNum(c[3].textContent);
+      if (!/^\d{4}[A-Z]?$/.test(cd) || !(w > 0) || kseen[cd]) return;
+      kseen[cd] = 1;
+      kh.push({ code: cd, name: c[1].textContent.trim(), weight: w });
+    });
+    if (!kh.length) return null;
+    var knav = 0, kmg = null;
+    Array.from(sec.querySelectorAll('.fund-asset__list-item')).forEach(function (li) {
+      var c = li.querySelectorAll('.fund-asset__list-cell'); if (c.length < 2) return;
+      var k = c[0].textContent.trim(), v = _issuerNum(c[1].textContent);
+      if (/淨值資產價值/.test(k)) knav = v;
+      if (/保證金/.test(k)) kmg = v;
+    });
+    var kdt = ((sec.querySelector('.fund-asset__date') || {}).textContent || '').replace(/[()\s]/g, '');
+    return {
+      source: '凱基官網 ' + (kdt || _constDay()),
+      holdings: kh,
+      deriv: (kmg != null && knav > 0) ? { fut: null, opt: null, margin: kmg / knav * 100 } : null
+    };
   }
   return null;
 }
@@ -287,7 +353,8 @@ async function initConstituents() {
     for (var i = 0; i < etfs.length; i++) {
       var code = etfs[i];
       // 發行商官網 API 優先（每日快取；失敗退回手動清單，下次進頁自動重試官網）
-      if (ALLIANZ_FUNDS[code] || UNI_FUNDS[code] || AB_FUNDS[code]) {
+      if (ALLIANZ_FUNDS[code] || UNI_FUNDS[code] || AB_FUNDS[code]
+          || FUBON_FUNDS[code] || KGI_FUNDS[code]) {
         var cur = cache.map[code];
         if (!cur || !(cur.holdings || []).length || !issuerFresh(code, cur.source)) {
           try {

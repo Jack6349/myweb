@@ -139,12 +139,17 @@ async function hdOvLoad(codes) {
     if (typeof isEtfCode === 'function' && !isEtfCode(c)) continue;
     var d = cache.map[c];
     // 有官網來源的優先走官網：手動清單是抓失敗時的備援，日期可能已經很舊
-    var hasDv = !(typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c])
-      && !(typeof AB_FUNDS !== 'undefined' && AB_FUNDS[c]) ? true : !!(d && d.deriv);
+    var dvSrc = (typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c])
+      || (typeof AB_FUNDS !== 'undefined' && AB_FUNDS[c])
+      || (typeof FUBON_FUNDS !== 'undefined' && FUBON_FUNDS[c])
+      || (typeof KGI_FUNDS !== 'undefined' && KGI_FUNDS[c]);
+    var hasDv = dvSrc ? !!(d && d.deriv) : true;
     if (typeof issuerFresh === 'function' && (!issuerFresh(c, d && d.source) || !hasDv)
         && ((typeof ALLIANZ_FUNDS !== 'undefined' && ALLIANZ_FUNDS[c])
             || (typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c])
-            || (typeof AB_FUNDS !== 'undefined' && AB_FUNDS[c]))) {
+            || (typeof AB_FUNDS !== 'undefined' && AB_FUNDS[c])
+            || (typeof FUBON_FUNDS !== 'undefined' && FUBON_FUNDS[c])
+            || (typeof KGI_FUNDS !== 'undefined' && KGI_FUNDS[c]))) {
       try {
         var aj = await issuerHoldings(c);
         if (aj) { d = aj; cache.map[c] = aj; }
@@ -201,6 +206,13 @@ function hdDerivCell(code) {
     return '<span class="na-gap" title="這一檔的清單來源只給持股，不揭露期貨與選擇權。'
       + '空白不代表它沒有部位，代表查不到。實測 00406A 就有台股期貨 24.3% 與賣出買權 −17.7%，'
       + '但程式抓不到，只能從網頁上看。">查不到</span>';
+  }
+  if (d.fut == null && d.opt == null && d.margin != null) {
+    return '<span class="na-gap" title="官網有列保證金（押在期貨商的錢，占淨資產 '
+      + d.margin.toFixed(2) + '%），所以這一檔確實有期貨帳戶，'
+      + '但官網不列期貨契約與名目本金，所以部位多大、是多還是空都不知道。'
+      + '保證金是押品不是部位，而且常常超額擺放，用它回推名目本金會得到自己編的數字，所以不換算。'
+      + '">有帳戶<br>未揭露</span>';
   }
   var p = [];
   if (d.fut != null && Math.abs(d.fut) >= 0.005) p.push('期 ' + (d.fut >= 0 ? '+' : '') + d.fut.toFixed(1) + '%');
@@ -451,7 +463,10 @@ function _hdSay(role, code) {
     }
   }
   var dv = hdDeriv(code);
-  if (dv) {
+  if (dv && dv.fut == null && dv.opt == null && dv.margin != null) {
+    ss.push('官網有列保證金，占淨資產 ' + dv.margin.toFixed(2)
+      + '%，所以它有期貨帳戶，但契約明細官網不給，部位多大與方向都不知道。');
+  } else if (dv) {
     if ((dv.fut || 0) === 0 && (dv.opt || 0) === 0) {
       ss.push('沒有期貨也沒有選擇權，漲跌全部來自那些持股。');
     } else {
@@ -548,6 +563,10 @@ var HD_NOTE_DV = '<dt>衍生品</dt><dd>'
   + '實測 00406A 是股票 82.0%、期貨 +24.3%、選擇權 −17.7%（備兌），'
   + '00404A 是股票 89.1%、期貨 +17.4%、選擇權 −0.6%（單純加槓桿），兩者做法不同。'
   + '<br><b>行動含義</b>：在汰弱互換組裡挑對象，股票名單接近而衍生品做法不同的兩檔，不能當成同一個東西換。'
+  + '<br><b>三種標示</b>：有數字代表官網列出契約與名目本金；'
+  + '「有帳戶未揭露」代表官網只列保證金（押在期貨商的錢），證明有期貨帳戶，但部位大小與方向不知道，'
+  + '00405A 與 00407A 都是這一種；「查不到」代表那個來源連保證金都沒有。'
+  + '保證金是押品不是部位，而且常常超額擺放，拿它回推名目本金會得到自己編的數字，所以不換算。'
   + '<br><b>不能告訴你什麼</b>：標「查不到」的那幾檔不是沒有部位，是那個清單來源不揭露，'
   + '00406A 就是這樣（它的數字是人工從網頁上看到的，程式抓不到）。'
   + '這一欄也不說期貨是在避險還是在加碼，名目本金是正的只代表方向偏多，'
