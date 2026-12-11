@@ -13,7 +13,8 @@ var _constPxAt = null;     // 最近一次報價擷取完成時間（彈窗標�
 var ALLIANZ_FUNDS = { '00402A': 'E0003' };
 // 統一投信官網：每日法定揭露直接寫在基金資訊頁的 HTML 裡（#DataAsset），
 // 走既有的原文代理抓回來前端解析，不必動 GAS。值是統一內部基金代碼（不是股票代號）。
-var UNI_FUNDS = { '00988A': '61YTW', '00981A': '49YTW' };
+var UNI_FUNDS = { '00988A': '61YTW', '00981A': '49YTW',
+                  '00939': '46YTW', '00403A': '63YTW', '00987D': '65YTW' };
 var UNI_URL = 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=';
 
 // 發行商官網的成份股：有官網來源的優先走官網（每日更新），失敗才退回手動清單
@@ -34,11 +35,16 @@ async function issuerHoldings(code) {
     var el = new DOMParser().parseFromString(html, 'text/html').getElementById('DataAsset');
     if (!el) return null;
     var arr = JSON.parse(el.getAttribute('data-content') || '[]');
-    // 資產分成淨值、期貨、股票、現金等幾塊，成份股在「股票」那一塊的 Details 裡。
+    // 資產分成淨值、期貨、股票、債券、現金等幾塊，持股在「股票」(ST) 那一塊的 Details 裡。
     // NavRate 就是占淨值百分比，台股用純代號、海外用「XXXX US」這種彭博格式，
     // 跟 CMoney 同一種寫法，後面的 constituentSymbol 接得上。
-    var st = arr.filter(function (a) { return a.AssetCode === 'ST'; })[0];
-    var ds = (st && st.Details) || [];
+    // 債券型基金沒有 ST 只有 BD，代號是 ISIN（如 US912810UW61），抓得到但查不到報價，
+    // 所以它只進得了重疊度，進不了成份股的漲跌快照。
+    var ds = [];
+    ['ST', 'BD'].forEach(function (k) {
+      var a = arr.filter(function (x) { return x.AssetCode === k; })[0];
+      if (a && a.Details) ds = ds.concat(a.Details);
+    });
     if (!ds.length) return null;
     var hs = [];
     ds.forEach(function (d) {
