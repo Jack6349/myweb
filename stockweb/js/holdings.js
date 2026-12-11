@@ -109,12 +109,113 @@ function hdNextChange(code) {
 // ══════════ 畫面 ══════════
 var _hdBusy = false, _hdPx = {}, _hdStep = '';
 
+// ── 成分股重疊度 ──
+// 兩檔共同持有的股票，各取權重較小的那一邊相加。完全一樣 100%，沒有共同持股 0%。
+// 清單沿用持股庫存那一頁的每日快取（同一個 key），不另外增加抓取次數。
+var _hdOv = {};            // code → { w:{sym:weight}, cov, n, src }
+var _hdOvDone = false;
+function _hdOvSym(c) { return String(c || '').trim().toUpperCase().split(/\s+/)[0]; }
+function _hdOvNorm(d) {
+  var hs = (d && d.holdings) || [];
+  if (!hs.length) return null;
+  var w = {}, cov = 0, n = 0;
+  hs.forEach(function (h) {
+    var k = _hdOvSym(h.code);
+    if (!k) return;
+    var v = +h.weight || 0;
+    if (w[k] == null) n++;
+    w[k] = (w[k] || 0) + v;
+    cov += v;
+  });
+  return { w: w, cov: cov, n: n, src: (d && d.source) || '' };
+}
+async function hdOvLoad(codes) {
+  var day = (typeof _constDay === 'function') ? _constDay() : new Date().toISOString().slice(0, 10);
+  var lsKey = 'const_list_v2', cache = null;
+  try { cache = JSON.parse(localStorage.getItem(lsKey) || 'null'); } catch (e) {}
+  if (!cache || cache.day !== day) cache = { day: day, map: {} };
+  for (var i = 0; i < codes.length; i++) {
+    var c = String(codes[i]);
+    if (typeof isEtfCode === 'function' && !isEtfCode(c)) continue;
+    var d = cache.map[c];
+    // 有官網 API 的（安聯）優先走官網：手動清單是抓失敗時的備援，日期可能已經很舊
+    if (typeof ALLIANZ_FUNDS !== 'undefined' && ALLIANZ_FUNDS[c] && !/安聯官網/.test((d && d.source) || '')) {
+      try {
+        var aj = await (await fetch(NEWS_GAS_URL + '?allianz=' + ALLIANZ_FUNDS[c])).json();
+        if (aj && (aj.holdings || []).length) { d = aj; cache.map[c] = aj; }
+      } catch (e) { hush('holdings', e); }
+    }
+    if (typeof HOLDINGS_OVERRIDES !== 'undefined' && HOLDINGS_OVERRIDES[c]
+        && !(d && (d.holdings || []).length)) d = HOLDINGS_OVERRIDES[c];
+    if (!d || !(d.holdings || []).length) {
+      try { d = await fetchEtfConstituents(c); } catch (e) { d = null; }
+      if ((!d || !(d.holdings || []).length) && typeof HOLDINGS_OVERRIDES !== 'undefined') {
+        d = HOLDINGS_OVERRIDES[c] || d;
+      }
+      if (d && (d.holdings || []).length) cache.map[c] = d;
+    }
+    _hdOv[c] = _hdOvNorm(d);
+  }
+  try { localStorage.setItem(lsKey, JSON.stringify(cache)); } catch (e) {}
+  _hdOvDone = true;
+}
+// 兩檔的重疊：{ ov:權重重疊%, n:共同檔數 }
+function hdOvPair(a, b) {
+  var A = _hdOv[a], B = _hdOv[b];
+  if (!A || !B) return null;
+  var s = 0, n = 0;
+  for (var k in A.w) {
+    if (B.w[k] != null) { s += Math.min(A.w[k], B.w[k]); n++; }
+  }
+  return { ov: s, n: n };
+}
+// 這一檔對其他持股的重疊，由高到低
+function hdOvList(code) {
+  if (!_hdOv[code]) return null;
+  var out = [];
+  hdHoldings().forEach(function (c) {
+    if (c === code || !_hdOv[c]) return;
+    var r = hdOvPair(code, c);
+    if (r) out.push({ code: c, ov: r.ov, n: r.n });
+  });
+  out.sort(function (x, y) { return y.ov - x.ov; });
+  return out;
+}
+
+// ── 組內橫條：同一欄、同一組之內的相對位置，長＝數值大，不代表好 ──
+var _hdRg = null;
+function _hdBar(v, rg) {
+  if (v == null || !rg || !(rg.hi > rg.lo)) return '';
+  var p = Math.max(0, Math.min(1, (v - rg.lo) / (rg.hi - rg.lo)));
+  return '<i class="hd-bar"><i style="width:' + Math.round(p * 100) + '%"></i></i>';
+}
+function _hdRanges(codes) {
+  if (codes.length < 3) return null;
+  var keys = ['r2', 'beta', 'alpha', 'tv', 'sd'], acc = {};
+  keys.forEach(function (k) { acc[k] = []; });
+  codes.forEach(function (c) {
+    var f = (typeof fcGet === 'function') ? fcGet(c) : null;
+    if (f && !f.weak) { if (f.r2 != null) acc.r2.push(f.r2); if (f.beta != null) acc.beta.push(f.beta); if (f.alpha != null) acc.alpha.push(f.alpha); }
+    var t = (typeof tvStat === 'function') ? tvStat(c) : null;
+    if (t && t.n) acc.tv.push(t.med);
+    var g = (typeof fcCostGap === 'function') ? fcCostGap(c, _hdPxOf(c), (typeof _ovCost === 'function' ? _ovCost(c) : null)) : null;
+    if (g && g.sd != null) acc.sd.push(g.sd);
+  });
+  var rg = {};
+  keys.forEach(function (k) {
+    if (acc[k].length < 3) { rg[k] = null; return; }
+    rg[k] = { lo: Math.min.apply(null, acc[k]), hi: Math.max.apply(null, acc[k]) };
+  });
+  return rg;
+}
+
 function _hdPct(v, dp) { return v == null ? '<span class="flat">—</span>' : (v >= 0 ? '+' : '') + (v * 100).toFixed(dp == null ? 2 : dp) + '%'; }
 // 超額報酬不套漲跌色：它不是當天的漲跌，紅綠在這幾頁是漲跌，借過來會讀錯。
 function _hdNum(v, dp) { return v == null ? '<span class="flat">—</span>' : v.toFixed(dp == null ? 2 : dp); }
 function _hdCode(code) {
   var nm = (typeof _esNameOf === 'function') ? _esNameOf(code) : '';
-  return '<td class="inv-code">' + (typeof _wtHeldTag === 'function' ? _wtHeldTag(code) : '')
+  return '<td class="inv-code"><span class="hd-caret">' + (_hdOpen === code ? '▾' : '▸') + '</span>'
+    + (typeof _wtHeldTag === 'function' ? _wtHeldTag(code) : '')
     + '<span class="code-link" title="' + (nm ? nm.replace(/"/g, '&quot;') + '（點代號看線圖）' : '看線圖')
     + '" onclick="openChartPop(\'' + code + '\')">' + code + '</span>'
     + '<button class="btn-detail btn-1w wt-cst" title="成份股" onclick="openConstituents(\'' + code + '\')">成</button></td>';
@@ -151,12 +252,18 @@ var HD_COMMON_TH = '<th class="num">現價</th>'
 function _hdTable(role, codes) {
   if (!codes.length) return '';
   var r = HD_ROLES.filter(function (x) { return x.k === role; })[0];
+  var th = '<th>代號</th><th>角色</th>' + HD_COMMON_TH + _hdHead(role);
+  var ncol = (th.match(/<th/g) || []).length;
   var h = '<div class="sec-title hd-sec">' + r.label + '　<span class="wt-dim">' + r.q + '</span></div>';
   h += '<div class="inv-table-wrap wt-wrap"><table class="inv-table wt-table hd-t"><thead><tr>'
-    + '<th>代號</th><th>角色</th>' + HD_COMMON_TH + _hdHead(role) + '</tr></thead><tbody>';
+    + th + '</tr></thead><tbody>';
+  _hdRg = _hdRanges(codes);
   codes.forEach(function (c) {
-    h += '<tr>' + _hdCode(c) + '<td>' + _hdRoleSel(c) + '</td>' + _hdCommon(c) + _hdCells(role, c) + '</tr>';
+    h += '<tr class="hd-row' + (_hdOpen === c ? ' hd-open' : '') + '" onclick="hdToggle(event,\'' + c + '\')">'
+      + _hdCode(c) + '<td>' + _hdRoleSel(c) + '</td>' + _hdCommon(c) + _hdCells(role, c) + '</tr>';
+    if (_hdOpen === c) h += '<tr class="hd-exp"><td colspan="' + ncol + '">' + _hdExpand(role, c) + '</td></tr>';
   });
+  _hdRg = null;
   return h + '</tbody></table></div>' + _hdNote(role);
 }
 // 沿用 ETF 評比的欄位：同一份當日資料、同一套算法，不在這裡再算一次
@@ -187,12 +294,12 @@ function _hdHead(role) {
   // swap / check
   return es
     + '<th title="解釋力最高的那一個指數，由迴歸挑，不憑名稱猜">基準</th>'
-    + '<th class="num" title="判定係數：這一檔的週漲跌有多少比例是基準解釋得掉的">解釋力</th>'
-    + '<th class="num" title="對基準的敏感度。基準漲 1%，它預期漲幾 %">beta</th>'
-    + '<th class="num" title="年化超額報酬：扣掉 beta 乘基準之後剩下的部分，才是經理人的決策">超額</th>'
+    + '<th class="num" title="判定係數：這一檔的週漲跌有多少比例是基準解釋得掉的">跟基準<br>同步</th>'
+    + '<th class="num" title="對基準的敏感度（beta）。基準漲 1%，它預期漲幾 %">基準漲1%<br>它漲</th>'
+    + '<th class="num" title="年化超額報酬：扣掉 beta 乘基準之後剩下的部分，才是經理人的決策">扣掉基準後<br>年化</th>'
     + '<th class="num" title="迴歸用到的週數。低於 30 標薄，那時的 beta 與超額都不穩">期數</th>'
-    + '<th class="num" title="賣出週轉率的逐月中位數：經理人一個月主動換掉幾成部位">週轉</th>'
-    + '<th class="num" title="現價距成本幾個日波動">距成本</th>';
+    + '<th class="num" title="賣出週轉率的逐月中位數：經理人一個月主動換掉幾成部位">一個月<br>換掉幾成</th>'
+    + '<th class="num" title="現價距成本幾個日波動">離成本<br>幾天波動</th>';
 }
 function _hdCells(role, code) {
   var es = (typeof esWatchCells === 'function') ? esWatchCells(code, _hdEsCols(role), true) : '';
@@ -227,24 +334,159 @@ function _hdCells(role, code) {
   var gp = (typeof fcCostGap === 'function') ? fcCostGap(code, px, cost) : null;
   var tv = (typeof tvStat === 'function') ? tvStat(code) : null;
   var bn = ft ? fcBenchName(ft.base) + (ft.add ? ' ＋' + fcBenchName(ft.add) : '') : null;
+  var rg = _hdRg || {};
+  var ok = ft && !ft.weak;
+  var tvv = (tv && tv.n) ? tv.med : null;
   return es
     + '<td class="hd-bench">' + (bn || '<span class="flat">—</span>') + '</td>'
-    + '<td class="num">' + (ft ? (ft.weak ? '<span class="flat" title="解釋力低於 0.5，基準不明，超額報酬不可信">' + ft.r2.toFixed(2) + '</span>' : ft.r2.toFixed(2)) : '<span class="flat">—</span>') + '</td>'
-    + '<td class="num">' + (ft ? _hdNum(ft.beta) : '<span class="flat">—</span>') + '</td>'
-    + '<td class="num">' + (ft && !ft.weak ? _hdPct(ft.alpha, 1) : '<span class="flat" title="基準不明，不給超額報酬">—</span>') + '</td>'
+    + '<td class="num">' + (ft ? (ft.weak ? '<span class="flat" title="解釋力低於 0.5，基準不明，超額報酬不可信">' + ft.r2.toFixed(2) + '</span>' : ft.r2.toFixed(2) + _hdBar(ft.r2, rg.r2)) : '<span class="flat">—</span>') + '</td>'
+    + '<td class="num">' + (ft ? _hdNum(ft.beta) + (ok ? _hdBar(ft.beta, rg.beta) : '') : '<span class="flat">—</span>') + '</td>'
+    + '<td class="num">' + (ok ? _hdPct(ft.alpha, 1) + _hdBar(ft.alpha, rg.alpha) : '<span class="flat" title="基準不明，不給超額報酬">—</span>') + '</td>'
     + '<td class="num' + (ft && ft.thin ? ' swap-warn' : '') + '"' + (ft ? ' title="' + ft.from + ' 到 ' + ft.to + '"' : '') + '>'
       + (ft ? ft.n : '<span class="flat">—</span>') + '</td>'
-    + '<td class="num">' + (typeof tvCell === 'function' ? tvCell(code, 'med') : '—') + '</td>'
+    + '<td class="num">' + (typeof tvCell === 'function' ? tvCell(code, 'med') : '—') + _hdBar(tvv, rg.tv) + '</td>'
     + '<td class="num"' + (gp ? ' title="距成本 ' + (gp.gap * 100).toFixed(2) + '%"' : '') + '>'
-      + (gp && gp.sd != null ? (gp.sd >= 0 ? '+' : '') + gp.sd.toFixed(1) + ' σ' : '<span class="flat">—</span>') + '</td>';
+      + (gp && gp.sd != null ? (gp.sd >= 0 ? '+' : '') + gp.sd.toFixed(1) + ' σ' + _hdBar(gp.sd, rg.sd) : '<span class="flat">—</span>') + '</td>';
 }
 function hdNoSort() {}
+
+// ── 點整列展開：細節放在列底下，不塞進同一列 ──
+var _hdOpen = null;
+function hdToggle(ev, code) {
+  var t = ev && ev.target;
+  if (t && t.closest && t.closest('select,button,.code-link,a')) return;
+  _hdOpen = (_hdOpen === String(code)) ? null : String(code);
+  renderHoldings();
+}
+function _hdOvSec(code) {
+  var me = _hdOv[code];
+  if (!me) {
+    return '<div class="hd-x-t">成分股重疊度</div><div class="hd-x-p">'
+      + (typeof isEtfCode === 'function' && !isEtfCode(code) ? '個股沒有成分股清單。'
+        : (_hdOvDone ? '這一檔抓不到成分股清單，所以算不出重疊度。債券型的清單來源不提供，主動式偶爾會暫時抓不到，按「重新計算」會再試一次。'
+                     : '成分股清單還在載入。'))
+      + '</div>';
+  }
+  var list = hdOvList(code) || [];
+  if (!list.length) return '<div class="hd-x-t">成分股重疊度</div><div class="hd-x-p">其他持股都沒有可用的成分股清單，沒有對象可以比。</div>';
+  var mine = hdRole(code);
+  var h = '<div class="hd-x-t">成分股重疊度</div><div class="hd-ov">';
+  list.forEach(function (o) {
+    var same = hdRole(o.code) === mine;
+    h += '<div class="hd-ov-r"><span class="hd-ov-c">' + o.code + '</span>'
+      + '<span class="hd-ov-g">' + (same ? '同組' : '<span class="flat">' + (HD_ROLES.filter(function (x) { return x.k === hdRole(o.code); })[0] || {}).label + '</span>') + '</span>'
+      + '<span class="hd-ov-b"><i style="width:' + Math.round(Math.max(0, Math.min(100, o.ov))) + '%"></i></span>'
+      + '<span class="hd-ov-v">' + o.ov.toFixed(1) + '%</span>'
+      + '<span class="hd-ov-n">' + o.n + ' 檔共同</span></div>';
+  });
+  h += '</div><div class="hd-x-p">清單來源：' + (me.src || '未標示') + '，' + me.n + ' 檔，權重合計 '
+    + me.cov.toFixed(1) + '%。覆蓋不到 100% 的部分（現金、期貨、來源沒列到的小部位）不計入重疊，'
+    + '所以覆蓋率低的那幾檔重疊度是被低估的。</div>';
+  return h;
+}
+// 這一列數字的白話：只講這一檔，缺的就不講，不硬湊
+function _hdSay(role, code) {
+  var ss = [];
+  var px = _hdPxOf(code), cost = (typeof _ovCost === 'function') ? _ovCost(code) : null;
+  if (px > 0 && cost > 0) {
+    var g = (px / cost - 1) * 100;
+    ss.push('現價 ' + px.toFixed(2) + '，你的成本 ' + cost.toFixed(2) + '，'
+      + (g >= 0 ? '帳上賺 ' : '帳上賠 ') + Math.abs(g).toFixed(2) + '%（成本已還原領過的配息）。');
+  }
+  var gp = (typeof fcCostGap === 'function') ? fcCostGap(code, px, cost) : null;
+  if (gp && gp.sd != null) {
+    ss.push('這段距離等於 ' + Math.abs(gp.sd).toFixed(1) + ' 天的正常起伏（用它自己的日波動換算，'
+      + '同樣的百分比在波動小的標的上是更遠的距離）。');
+  }
+  var f = (typeof fcGet === 'function') ? fcGet(code) : null;
+  if (f && f.base) {
+    var bn = fcBenchName(f.base);
+    if (f.weak) {
+      ss.push('跟「' + bn + '」只同步 ' + (f.r2 * 100).toFixed(0) + '%，低到不能說它跟著誰走，'
+        + '所以這一列不給超額報酬：基準都不明了，扣完基準剩下的那個數字沒有意義。');
+    } else {
+      ss.push('週漲跌有 ' + (f.r2 * 100).toFixed(0) + '% 跟著「' + bn + '」走，那個指數漲 1%，'
+        + '它平均漲 ' + f.beta.toFixed(2) + '%。'
+        + (f.add ? '另外還吃得到「' + fcBenchName(f.add) + '」，敏感度 ' + f.beta2.toFixed(2) + '。' : ''));
+      ss.push('扣掉基準本來就會給的那一段，一年還' + (f.alpha >= 0 ? '多 ' : '少 ')
+        + Math.abs(f.alpha * 100).toFixed(1) + '%，那一段才是經理人做出來的。');
+    }
+  }
+  var tv = (typeof tvStat === 'function') ? tvStat(code) : null;
+  if (tv && tv.n) {
+    if (tv.med === 0 && tv.max === 0) {
+      ss.push('週轉率申報值整排是 0：公會那個公式的分子只算股票類交易，'
+        + '這一檔買賣的是債券，算出來必然是 0，不是經理人都沒換過。');
+    } else {
+      ss.push('經理人一個月主動換掉的部位，' + tv.n + ' 個月的中位數是 ' + tv.med.toFixed(1)
+        + '%，最兇的一個月 ' + tv.max.toFixed(1) + '%。');
+    }
+  }
+  if (role === 'cash') {
+    var v = (typeof fcVol === 'function') ? fcVol(code) : null;
+    var ff = (typeof fcFlat === 'function') ? fcFlat(code) : null;
+    if (v) ss.push('一天的價格變動中位數 ' + v.tickMed.toFixed(3) + ' 元，年化波動 ' + (v.ann * 100).toFixed(0) + '%。');
+    if (ff) ss.push('掛平盤，' + ff.n + ' 個交易日裡買得到的有 ' + (ff.buy * 100).toFixed(0)
+      + '%、賣得掉的有 ' + (ff.sell * 100).toFixed(0) + '%。兩個數字都要看：'
+      + '差的那幾趟就是要往上追價的那幾趟，追價的幅度就是這個用法的成本。');
+  }
+  if (role === 'core') {
+    var pm = hdPayMonths(code);
+    if (pm) ss.push('近一年除息 ' + pm.n + ' 次，落在 ' + (pm.monthly ? '每個月' : pm.months.join('、') + ' 月')
+      + '，賣掉它少的是這幾個月的現金流。');
+  }
+  if (role === 'add') {
+    var nx = hdNextChange(code);
+    if (nx) ss.push('下一次除息 ' + nx.ex + '，每股 ' + nx.amt
+      + (nx.chg != null ? '，比上一次' + (nx.chg >= 0 ? '多' : '少') + Math.abs(nx.chg * 100).toFixed(1) + '%。' : '。'));
+  }
+  if (!ss.length) return '';
+  return '<div class="hd-x-t">這一列在說什麼</div><div class="hd-x-p">' + ss.join('') + '</div>';
+}
+function _hdRange(code) {
+  var f = (typeof fcGet === 'function') ? fcGet(code) : null;
+  if (!f || !f.n) return '';
+  return '<div class="hd-x-t">資料範圍</div><div class="hd-x-p">迴歸用了 ' + f.n + ' 週，'
+    + f.from + ' 到 ' + f.to + '。'
+    + (f.thin ? '不到 30 週，期數太少，年化是從二十幾週推出來的，雜訊被放大，'
+        + '再過三個月可能變一個樣，這一列的 beta 與超額都先當參考值。'
+      : (f.weak ? '期數夠，但解釋力低於 0.5，問題不在樣本長度，而是這幾個候選指數都解釋不了它，'
+          + '所以不給超額報酬。'
+        : '期數夠，解釋力也過得了門檻，beta 與超額站得住。'))
+    + '</div>';
+}
+function _hdExpand(role, code) {
+  return '<div class="hd-x">' + _hdOvSec(code) + _hdSay(role, code) + _hdRange(code) + '</div>';
+}
 
 // ── 各組的說明 ──
 // 指標層級的說明放在它所屬的那一組，一次講完。頁面層級的（這一頁要回答什麼、
 // 資料來源、不做什麼）只在頁尾出現一次，不穿插在各組之間。
+var HD_NOTE_OV = '<dt>成分股重疊度（點整列展開）</dt><dd>'
+  + '<b>定義</b>：兩檔共同持有的股票，各取權重較小的那一邊相加。'
+  + '兩檔持股完全一樣是 100%，完全沒有共同持股是 0%。清單是發行商或資料商揭露的當日名單。'
+  + '<br><b>比較基準</b>：跟你自己手上其他每一檔比，不跟全市場比。'
+  + '這一頁問的是「賣 A 換 B 有沒有換到不一樣的東西」，對象只有手上這些。'
+  + '<br><b>白話</b>：這兩檔其實是不是同一包股票。'
+  + '<br><b>機制</b>：beta 與解釋力看的是漲跌同不同步，兩檔可以因為同屬台股而一起動，'
+  + '裡面卻是不同的公司。重疊度直接比名單，回答的是「換過去會不會原地踏步」。'
+  + '重疊高的兩檔，換股換掉的只是那一小塊不重疊的部位，'
+  + '而手續費與價差是按全額算的，換的成本可能比換到的差異還大。'
+  + '<br><b>行動含義</b>：重疊高代表這兩檔在分散風險上是一檔，不是兩檔；'
+  + '要真的改變曝險得往重疊低的方向換，或是減碼整組。'
+  + '<br><b>不能告訴你什麼</b>：它只看今天這一份名單。主動式基金隨時在換股，'
+  + '今天 60% 不代表三個月後還是，週轉率越高的那幾檔越不穩。'
+  + '它也不看權重大小的方向：兩檔都持有台積電，一檔 20% 一檔 3%，'
+  + '重疊只算得到 3%，但那兩檔對台積電的依賴差很多。'
+  + '各檔清單的權重覆蓋率不同（這次拿到的是 82% 到 99%），覆蓋低的重疊度會被低估。</dd>';
+var HD_NOTE_BAR = '<dt>數字底下那條橫條</dt><dd>同一欄、同一組之內的相對位置：'
+  + '這一組最小的沒有條，最大的滿格。它只表示數值大小，不表示好壞。'
+  + '「扣掉基準後」越長越好，「一個月換掉幾成」越長代表經理人動得越兇、'
+  + '摩擦成本越高，「離成本幾天波動」的長短只是遠近，沒有方向。'
+  + '一組少於三檔不畫條：兩檔的相對位置永遠是一個滿格一個空的，看起來像差很多，其實只是兩個數字。</dd>';
 function _hdNote(role) {
-  var h = '<div class="detail-note"><dl>';
+  var h = '<div class="detail-note"><dl>' + HD_NOTE_OV;
+  if (role === 'swap' || role === 'check') h += HD_NOTE_BAR;
   if (role === 'core') {
     h += '<dt>配息月份</dt><dd>'
       + '<b>定義</b>：近一年實際除息落在哪幾個月，取自除息紀錄，不是用配息頻率推的。'
@@ -342,12 +584,11 @@ function _hdFoot() {
     + '不另外維護一份手動清單：手動的一定會跟實際部位脫節，而這一頁問的全部是「我手上這些」。</dd>'
     + '<dt>資料來源</dt><dd>日線與美股指數走 Yahoo（經代理），台股報酬指數來自證交所、'
     + '由本機排程每日更新，週轉率來自投信投顧公會、每月更新，'
-    + '配息紀錄與下一期公告與股利估算同一份，成本均價與持股庫存同一個數字。'
+    + '配息紀錄與下一期公告與股利估算同一份，成本均價與持股庫存同一個數字，'
+    + '成分股名單與持股庫存共用同一份每日快取（抓不到的改用參數設定裡的手動清單）。'
     + '迴歸一天跑一次，結果記在本機，按「重新計算」強制更新。</dd>'
-    + '<dt>還沒做的</dt><dd>成分股重疊度還沒做，所以「換過去是不是原地踏步」目前只能從'
-    + 'beta 與解釋力間接看。影響最大的是海外那一組：買第二檔的理由是分散市場，'
-    + '重疊度才答得了那句話成不成立。還有檢討中那一組的「與買進時殖利率的落差」，'
-    + '兩個都要再做。</dd>'
+    + '<dt>還沒做的</dt><dd>檢討中那一組的「與買進時殖利率的落差」還沒做，'
+    + '原因與影響寫在那一組的說明裡。</dd>'
     + '</dl></div>';
 }
 
@@ -393,6 +634,12 @@ async function startHoldings(force) {
       var s = document.querySelector('#wt-hold-wrap .wt-dim');
       if (s) s.textContent = _hdStep;
     });
+  } catch (e) { hush('holdings', e); }
+  try {
+    _hdStep = '成分股清單…';
+    var sp = document.querySelector('#wt-hold-wrap .wt-dim');
+    if (sp) sp.textContent = _hdStep;
+    await hdOvLoad(codes);
   } catch (e) { hush('holdings', e); }
   _hdBusy = false;
   renderHoldings();

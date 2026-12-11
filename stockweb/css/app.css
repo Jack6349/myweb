@@ -3454,7 +3454,30 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .hd-t td, .hd-t th { padding-left: 3px; padding-right: 3px; }
 /* 基準是文字欄，長短不一，固定寬度才不會把右邊整排數字推歪 */
 .hd-bench { white-space: nowrap; font-size: 12px; min-width: 96px; }
-.hd-role { background: var(--card); color: var(--fg); border: 1px solid var(--line);
+.hd-role { background: var(--bg3); color: var(--text); border: 1px solid var(--border);
   border-radius: 4px; font-size: 12px; padding: 1px 2px; cursor: pointer;
   color-scheme: dark; }
-.hd-role option { background: var(--card); color: var(--fg); }
+.hd-role option { background: var(--bg3); color: var(--text); }
+
+/* 持股評比：展開列與組內橫條 */
+.hd-row { cursor: pointer; }
+.hd-row:hover > td { background: rgba(255,255,255,.04); }
+.hd-open > td { background: rgba(255,255,255,.06); }
+.hd-caret { display: inline-block; width: 12px; color: var(--text3); font-size: 11px; }
+.hd-bar { display: block; height: 3px; margin: 2px 0 0 auto; width: 100%; max-width: 64px;
+  background: rgba(255,255,255,.10); border-radius: 2px; overflow: hidden; }
+.hd-bar > i { display: block; height: 100%; background: rgba(255,255,255,.42); }
+.hd-exp > td { padding: 10px 14px 12px; background: rgba(255,255,255,.03);
+  white-space: normal; text-align: left; }
+.hd-x-t { font-size: 12px; font-weight: 700; color: var(--sub); margin: 8px 0 4px; }
+.hd-x > .hd-x-t:first-child { margin-top: 0; }
+.hd-x-p { font-size: 12px; line-height: 1.8; color: var(--note); max-width: 900px; }
+.hd-ov { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-bottom: 6px; }
+.hd-ov-r { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 330px; }
+.hd-ov-c { width: 56px; font-variant-numeric: tabular-nums; }
+.hd-ov-g { width: 56px; font-size: 11px; color: var(--text3); }
+.hd-ov-b { flex: 1; min-width: 90px; height: 6px; background: rgba(255,255,255,.10);
+  border-radius: 3px; overflow: hidden; }
+.hd-ov-b > i { display: block; height: 100%; background: rgba(255,255,255,.42); }
+.hd-ov-v { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.hd-ov-n { width: 72px; text-align: right; font-size: 11px; color: var(--text3); }
