@@ -4,8 +4,13 @@
 
 var NEWS_GAS_URL = 'https://script.google.com/macros/s/AKfycbz8j18olygkPUIsqXEUptyrt7XwDQWEwOcoz81nrLvHCE3HJrDindFnCZ4344o4QT8N1w/exec';
 
+// Yahoo 的 RSS 只認得 tw-market 與 research 兩個分類，其餘參數一律退回全站最新新聞
+// （實測 14 個參數，12 個回傳一字不差的同一份）。全站版會混進房地產、保險、地方新聞，
+// 所以台股走分類 RSS，ETF 與美股沒有 RSS，改解析分類頁裡內嵌的 JSON。
 var NEWS_FEEDS = [
-  { key: 'yahoo',    name: 'Yahoo股市', url: 'https://tw.stock.yahoo.com/rss?category=news' },
+  { key: 'yahoo_tw', name: 'Yahoo台股',  url: 'https://tw.stock.yahoo.com/rss?category=tw-market' },
+  { key: 'yahoo_etf', name: 'Yahoo ETF', url: 'https://tw.stock.yahoo.com/etf', kind: 'page' },
+  { key: 'yahoo_us', name: 'Yahoo美股',  url: 'https://tw.stock.yahoo.com/us-market-news', kind: 'page' },
   { key: 'cnyes_tw', name: '鉅亨台股',  url: 'https://news.cnyes.com/rss/v1/news/category/tw_stock' },
   { key: 'cnyes_wd', name: '鉅亨國際',  url: 'https://news.cnyes.com/rss/v1/news/category/wd_stock' }
 ];
@@ -2118,7 +2123,46 @@ async function _fetchFeedRaw(feed) {
   });
 }
 
+// Yahoo 分類頁沒有 RSS，標題與連結要從頁面本身取。只讀文字，不執行頁面上的程式碼。
+// 發布時間：Yahoo 新聞網址結尾那九碼就是發布的時與分與秒加毫秒（UTC）。
+// 2026-12-11 用美股分類頁實測，13 則同時有網址與頁內時間戳的新聞，13 則全部對得上，
+// 誤差只在毫秒。日期網址沒帶，但分類頁由新到舊排列，所以往前推到不晚於上一則為止。
+function _yahooUrlTime(url, prev) {
+  var m = String(url).match(/-(\d{2})(\d{2})(\d{2})(\d{3})\.html$/);
+  if (!m) return null;
+  var n = new Date();
+  var d = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(),
+                            +m[1], +m[2], +m[3], +m[4]));
+  // 最多往前推 14 天，避免頁面出現異常排序時無限迴圈
+  for (var i = 0; i < 14 && d.getTime() > prev; i++) d = new Date(d.getTime() - 86400000);
+  return d;
+}
+async function _fetchYahooPage(feed) {
+  var r = await fetch(NEWS_GAS_URL + '?urltext=' + encodeURIComponent(feed.url));
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  var doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+  var out = [], seen = {}, prev = Date.now() + 60000;
+  Array.from(doc.querySelectorAll('a[href*="/news/"]')).forEach(function (a) {
+    var href = (a.getAttribute('href') || '').split('?')[0];
+    // 結尾九碼是時間戳，專題頁與廣告連結沒有這一段，順便被擋掉
+    if (!/-\d{9}\.html$/.test(href) || seen[href]) return;
+    var title = (a.textContent || '').replace(/\s+/g, ' ').trim();
+    if (title.length < 10) return;
+    var d = _yahooUrlTime(href, prev);
+    if (!d) return;
+    seen[href] = 1;
+    prev = d.getTime();
+    out.push({ source: feed.name, title: title, link: href, time: d });
+  });
+  if (!out.length) throw new Error('分類頁裡找不到新聞清單');
+  return out;
+}
+
 async function fetchFeed(feed) {
+  if (feed.kind === 'page') {
+    try { return await _fetchYahooPage(feed); }
+    catch (e) { throw new Error(feed.name + '：' + _newsErrShort(e.message)); }
+  }
   try {
     var r = await fetch(NEWS_GAS_URL + '?rss=' + encodeURIComponent(feed.url));
     if (!r.ok) throw new Error('HTTP ' + r.status);
