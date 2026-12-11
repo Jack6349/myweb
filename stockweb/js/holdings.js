@@ -127,7 +127,7 @@ function _hdOvNorm(d) {
     w[k] = (w[k] || 0) + v;
     cov += v;
   });
-  return { w: w, cov: cov, n: n, src: (d && d.source) || '' };
+  return { w: w, cov: cov, n: n, src: (d && d.source) || '', deriv: (d && d.deriv) || null };
 }
 async function hdOvLoad(codes) {
   var day = (typeof _constDay === 'function') ? _constDay() : new Date().toISOString().slice(0, 10);
@@ -139,7 +139,9 @@ async function hdOvLoad(codes) {
     if (typeof isEtfCode === 'function' && !isEtfCode(c)) continue;
     var d = cache.map[c];
     // 有官網來源的優先走官網：手動清單是抓失敗時的備援，日期可能已經很舊
-    if (typeof issuerFresh === 'function' && !issuerFresh(c, d && d.source)
+    var hasDv = !(typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c])
+      && !(typeof AB_FUNDS !== 'undefined' && AB_FUNDS[c]) ? true : !!(d && d.deriv);
+    if (typeof issuerFresh === 'function' && (!issuerFresh(c, d && d.source) || !hasDv)
         && ((typeof ALLIANZ_FUNDS !== 'undefined' && ALLIANZ_FUNDS[c])
             || (typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c])
             || (typeof AB_FUNDS !== 'undefined' && AB_FUNDS[c]))) {
@@ -183,6 +185,34 @@ function hdOvList(code) {
   });
   out.sort(function (x, y) { return y.ov - x.ov; });
   return out;
+}
+
+// ── 衍生品（期貨名目本金、選擇權）──
+// 不是持股，所以不進成分股清單，但它決定這一檔真正的曝險，要單獨一欄。
+// 空白與「查不到」是兩件事：查不到代表那個來源根本不揭露，不是沒有部位。
+function hdDeriv(code) {
+  var o = _hdOv[code];
+  return (o && o.deriv) ? o.deriv : null;
+}
+function hdDerivCell(code) {
+  if (!_hdOvDone) return '<span class="flat" title="清單還在載入">—</span>';
+  var d = hdDeriv(code);
+  if (!d) {
+    return '<span class="na-gap" title="這一檔的清單來源只給持股，不揭露期貨與選擇權。'
+      + '空白不代表它沒有部位，代表查不到。實測 00406A 就有台股期貨 24.3% 與賣出買權 −17.7%，'
+      + '但程式抓不到，只能從網頁上看。">查不到</span>';
+  }
+  var p = [];
+  if (d.fut != null && Math.abs(d.fut) >= 0.005) p.push('期 ' + (d.fut >= 0 ? '+' : '') + d.fut.toFixed(1) + '%');
+  if (d.opt != null && Math.abs(d.opt) >= 0.005) p.push('選 ' + (d.opt >= 0 ? '+' : '') + d.opt.toFixed(1) + '%');
+  if (!p.length) {
+    return d.opt == null
+      ? '<span class="flat" title="來源有揭露期貨，數字是 0。選擇權這個來源沒有欄位，那一段仍然是查不到">無期貨</span>'
+      : '<span class="flat" title="期貨與選擇權來源都有揭露，數字都是 0：這一檔目前沒有衍生品部位">無</span>';
+  }
+  var t = '期貨是名目本金占淨資產的比例，不是帳上市值'
+    + (d.opt == null ? '。這個來源沒有選擇權欄位，所以選擇權的部分仍然是查不到' : '');
+  return '<span title="' + t + '">' + p.join('<br>') + '</span>';
 }
 
 // ── 組內橫條：同一欄、同一組之內的相對位置，長＝數值大，不代表好 ──
@@ -289,13 +319,15 @@ function _hdHead(role) {
       + '<th class="num" title="下一次已公告每股 ÷ 上一次 − 1。加碼前最該看的一欄">金額變化</th>';
   }
   if (role === 'cash') {
-    return '<th class="num" title="日內變動的中位數，單位是元。一天只動一到三檔的標的，百分比小到看不出差別">日內變動</th>'
+    return '<th class="num" title="期貨的名目本金與選擇權占淨資產的比例。它不在成分股清單裡，但決定這一檔真正的曝險">衍生品</th>'
+      + '<th class="num" title="日內變動的中位數，單位是元。一天只動一到三檔的標的，百分比小到看不出差別">日內變動</th>'
       + '<th class="num" title="掛在前收平盤，當天日內最低有沒有碰到（買得到）">平盤買到</th>'
       + '<th class="num" title="掛在前收平盤，當天日內最高有沒有碰到（賣得掉）">平盤賣出</th>'
       + '<th class="num" title="對台幣匯率的週報酬敏感度。持有美元資產，匯率會直接進到你的來回價差裡">匯率 beta</th>';
   }
   // swap / check
   return es
+    + '<th class="num" title="期貨的名目本金與選擇權占淨資產的比例。它不在成分股清單裡，但決定這一檔真正的曝險">衍生品</th>'
     + '<th title="解釋力最高的那一個指數，由迴歸挑，不憑名稱猜">基準</th>'
     + '<th class="num" title="判定係數：這一檔的週漲跌有多少比例是基準解釋得掉的">跟基準<br>同步</th>'
     + '<th class="num" title="對基準的敏感度（beta）。基準漲 1%，它預期漲幾 %">基準漲1%<br>它漲</th>'
@@ -328,7 +360,8 @@ function _hdCells(role, code) {
     var ff = (typeof fcFlat === 'function') ? fcFlat(code) : null;
     var f = (typeof fcGet === 'function') ? fcGet(code) : null;
     var fxb = (f && f.add === 'TWD=X') ? f.beta2 : null;
-    return '<td class="num">' + (v ? v.tickMed.toFixed(3) + ' 元' : '<span class="flat">—</span>') + '</td>'
+    return '<td class="num">' + hdDerivCell(code) + '</td>'
+      + '<td class="num">' + (v ? v.tickMed.toFixed(3) + ' 元' : '<span class="flat">—</span>') + '</td>'
       + '<td class="num"' + (ff ? ' title="' + ff.n + ' 個交易日"' : '') + '>' + (ff ? (ff.buy * 100).toFixed(0) + '%' : '<span class="flat">—</span>') + '</td>'
       + '<td class="num"' + (ff ? ' title="' + ff.n + ' 個交易日"' : '') + '>' + (ff ? (ff.sell * 100).toFixed(0) + '%' : '<span class="flat">—</span>') + '</td>'
       + '<td class="num">' + (fxb == null ? '<span class="flat">—</span>' : fxb.toFixed(2)) + '</td>';
@@ -341,6 +374,7 @@ function _hdCells(role, code) {
   var ok = ft && !ft.weak;
   var tvv = (tv && tv.n) ? tv.med : null;
   return es
+    + '<td class="num">' + hdDerivCell(code) + '</td>'
     + '<td class="hd-bench">' + (bn || '<span class="flat">—</span>') + '</td>'
     + '<td class="num">' + (ft ? (ft.weak ? '<span class="flat" title="解釋力低於 0.5，基準不明，超額報酬不可信">' + ft.r2.toFixed(2) + '</span>' : ft.r2.toFixed(2) + _hdBar(ft.r2, rg.r2)) : '<span class="flat">—</span>') + '</td>'
     + '<td class="num">' + (ft ? _hdNum(ft.beta) + (ok ? _hdBar(ft.beta, rg.beta) : '') : '<span class="flat">—</span>') + '</td>'
@@ -416,6 +450,19 @@ function _hdSay(role, code) {
         + Math.abs(f.alpha * 100).toFixed(1) + '%，那一段才是經理人做出來的。');
     }
   }
+  var dv = hdDeriv(code);
+  if (dv) {
+    if ((dv.fut || 0) === 0 && (dv.opt || 0) === 0) {
+      ss.push('沒有期貨也沒有選擇權，漲跌全部來自那些持股。');
+    } else {
+      ss.push('除了持股之外還有衍生品：'
+        + (dv.fut ? '期貨名目本金相當於淨資產的 ' + dv.fut.toFixed(1) + '%' : '')
+        + (dv.opt ? (dv.fut ? '、' : '') + '選擇權 ' + (dv.opt >= 0 ? '+' : '') + dv.opt.toFixed(1) + '%' : '')
+        + '，這一段不在成分股名單上，重疊度也看不到它。');
+    }
+  } else if (_hdOvDone && typeof isEtfCode === 'function' && isEtfCode(code)) {
+    ss.push('有沒有期貨或選擇權查不到：這一檔的清單來源只給持股。查不到不等於沒有。');
+  }
   var tv = (typeof tvStat === 'function') ? tvStat(code) : null;
   if (tv && tv.n) {
     if (tv.med === 0 && tv.max === 0) {
@@ -489,6 +536,22 @@ var HD_NOTE_OV = '<dt>成分股重疊度（點整列展開）</dt><dd>'
   + '<br>各檔清單的權重覆蓋率不同（這次拿到的是 82% 到 99%）。'
   + '覆蓋低不一定代表資料不全：可能是現金與衍生品佔掉的，也可能是來源真的漏了股票，'
   + '要逐檔查資產配置才分得出來。</dd>';
+var HD_NOTE_DV = '<dt>衍生品</dt><dd>'
+  + '<b>定義</b>：期貨的名目本金、選擇權的部位，各自占淨資產的比例，取自發行商官網的每日揭露。'
+  + '期貨記的是名目本金不是帳上市值，所以 17% 的意思是「這檔基金用期貨又多押了相當於淨資產 17% 的曝險」。'
+  + '<br><b>比較基準</b>：跟 0 比。沒有衍生品的那幾檔，漲跌全部來自持股；有的那幾檔，'
+  + '持股權重加起來不到 100% 不代表它保守，可能反而更積極。'
+  + '<br><b>白話</b>：這一檔除了買股票之外，有沒有另外用期貨或選擇權加碼或調整。'
+  + '<br><b>機制</b>：成分股清單只列持股，所以一檔股票 82%、期貨 24%、賣出買權 −18% 的基金，'
+  + '在清單上看起來像「只有八成持股、很保守」，實際總曝險超過 100%，而且上檔被買權壓住。'
+  + '這一段完全不會出現在重疊度裡：兩檔股票名單高度重疊，一檔有備兌一檔沒有，漲跌性格就是兩回事。'
+  + '實測 00406A 是股票 82.0%、期貨 +24.3%、選擇權 −17.7%（備兌），'
+  + '00404A 是股票 89.1%、期貨 +17.4%、選擇權 −0.6%（單純加槓桿），兩者做法不同。'
+  + '<br><b>行動含義</b>：在汰弱互換組裡挑對象，股票名單接近而衍生品做法不同的兩檔，不能當成同一個東西換。'
+  + '<br><b>不能告訴你什麼</b>：標「查不到」的那幾檔不是沒有部位，是那個清單來源不揭露，'
+  + '00406A 就是這樣（它的數字是人工從網頁上看到的，程式抓不到）。'
+  + '這一欄也不說期貨是在避險還是在加碼，名目本金是正的只代表方向偏多，'
+  + '要配上基準與 beta 才看得出整體曝險。選擇權只給占比，不給履約價與到期日。</dd>';
 var HD_NOTE_BAR = '<dt>數字底下那條橫條</dt><dd>同一欄、同一組之內的相對位置：'
   + '這一組最小的沒有條，最大的滿格。它只表示數值大小，不表示好壞。'
   + '「扣掉基準後」越長越好，「一個月換掉幾成」越長代表經理人動得越兇、'
@@ -496,6 +559,7 @@ var HD_NOTE_BAR = '<dt>數字底下那條橫條</dt><dd>同一欄、同一組之
   + '一組少於三檔不畫條：兩檔的相對位置永遠是一個滿格一個空的，看起來像差很多，其實只是兩個數字。</dd>';
 function _hdNote(role) {
   var h = '<div class="detail-note"><dl>' + HD_NOTE_OV;
+  if (role === 'swap' || role === 'check' || role === 'cash') h += HD_NOTE_DV;
   if (role === 'swap' || role === 'check') h += HD_NOTE_BAR;
   if (role === 'core') {
     h += '<dt>配息月份</dt><dd>'

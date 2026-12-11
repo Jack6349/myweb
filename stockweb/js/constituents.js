@@ -58,15 +58,24 @@ async function issuerHoldings(code) {
       if (c && w > 0) hs.push({ code: c, name: String(d.DetailName || '').trim(), weight: w });
     });
     if (!hs.length) return null;
-    return { source: '統一投信官網 ' + String(ds[0].TranDate || '').slice(0, 10), holdings: hs };
+    // 衍生品：統一在資產表裡給「期貨(名目本金)」(GD)，除以淨資產就是占比。
+    // 他們沒有選擇權的欄位，所以選擇權一律當作查不到，不是 0。
+    var nav = arr.filter(function (a) { return a.AssetCode === 'NAV'; })[0];
+    var gd = arr.filter(function (a) { return a.AssetCode === 'GD'; })[0];
+    var dv = (nav && nav.Value > 0 && gd) ? { fut: gd.Value / nav.Value * 100, opt: null } : null;
+    return { source: '統一投信官網 ' + String(ds[0].TranDate || '').slice(0, 10), holdings: hs, deriv: dv };
   }
   if (AB_FUNDS[code]) {
     var aj = await (await fetch(NEWS_GAS_URL + '?url='
       + encodeURIComponent(AB_URL + AB_FUNDS[code] + '/holdings'))).json();
     var gs = (aj && aj.domesticHoldings) || [];
-    var out = [], day = '';
+    var out = [], day = '', fut = null, opt = null;
     gs.forEach(function (g) {
-      if (!AB_KEEP[g.holdingCategory]) return;   // 期貨是名目本金，不是持股
+      var sum = (g.holdings || []).reduce(function (a, x) { return a + (parseFloat(x.holdingPerc) || 0); }, 0);
+      // 期貨與選擇權不是持股（名目本金），不進清單，但要單獨留下占比
+      if (g.holdingCategory === 'holdings-section-futures') { fut = (fut || 0) + sum; return; }
+      if (g.holdingCategory === 'holdings-section-options') { opt = (opt || 0) + sum; return; }
+      if (!AB_KEEP[g.holdingCategory]) return;
       day = day || String(g.asOfDate || '');
       (g.holdings || []).forEach(function (x) {
         var w = parseFloat(x.holdingPerc), c = String(x.holdingCode || '').trim();
@@ -74,9 +83,12 @@ async function issuerHoldings(code) {
       });
     });
     if (!out.length) return null;
+    // 聯博兩類都列，所以沒出現就是真的沒有部位，記 0 而不是查不到
+    var abDv = { fut: fut || 0, opt: opt || 0 };
     // 回傳日期是 MM/DD/YYYY，統一成 YYYY-MM-DD
     var m = day.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-    return { source: '聯博官網 ' + (m ? m[3] + '-' + m[1] + '-' + m[2] : day), holdings: out };
+    return { source: '聯博官網 ' + (m ? m[3] + '-' + m[1] + '-' + m[2] : day),
+             holdings: out, deriv: abDv };
   }
   return null;
 }
