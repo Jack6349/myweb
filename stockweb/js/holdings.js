@@ -138,11 +138,13 @@ async function hdOvLoad(codes) {
     var c = String(codes[i]);
     if (typeof isEtfCode === 'function' && !isEtfCode(c)) continue;
     var d = cache.map[c];
-    // 有官網 API 的（安聯）優先走官網：手動清單是抓失敗時的備援，日期可能已經很舊
-    if (typeof ALLIANZ_FUNDS !== 'undefined' && ALLIANZ_FUNDS[c] && !/安聯官網/.test((d && d.source) || '')) {
+    // 有官網來源的優先走官網：手動清單是抓失敗時的備援，日期可能已經很舊
+    if (typeof issuerFresh === 'function' && !issuerFresh(c, d && d.source)
+        && ((typeof ALLIANZ_FUNDS !== 'undefined' && ALLIANZ_FUNDS[c])
+            || (typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[c]))) {
       try {
-        var aj = await (await fetch(NEWS_GAS_URL + '?allianz=' + ALLIANZ_FUNDS[c])).json();
-        if (aj && (aj.holdings || []).length) { d = aj; cache.map[c] = aj; }
+        var aj = await issuerHoldings(c);
+        if (aj) { d = aj; cache.map[c] = aj; }
       } catch (e) { hush('holdings', e); }
     }
     if (typeof HOLDINGS_OVERRIDES !== 'undefined' && HOLDINGS_OVERRIDES[c]

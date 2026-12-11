@@ -11,6 +11,45 @@ var _constPxAt = null;     // 最近一次報價擷取完成時間（彈窗標�
 // 發行商官網成份股 API：ETF 代號 → 安聯基金代碼（GAS ?allianz= 分支，每日快取）
 // 官網資料最新（每日更新）；抓失敗自動退回下方 HOLDINGS_OVERRIDES 手動清單，下次進頁再重試官網
 var ALLIANZ_FUNDS = { '00402A': 'E0003' };
+// 統一投信官網：每日法定揭露直接寫在基金資訊頁的 HTML 裡（#DataAsset），
+// 走既有的原文代理抓回來前端解析，不必動 GAS。值是統一內部基金代碼（不是股票代號）。
+var UNI_FUNDS = { '00988A': '61YTW' };
+var UNI_URL = 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=';
+
+// 發行商官網的成份股：有官網來源的優先走官網（每日更新），失敗才退回手動清單
+function issuerFresh(code, src) {
+  src = String(src || '');
+  if (ALLIANZ_FUNDS[code]) return /安聯官網/.test(src);
+  if (UNI_FUNDS[code]) return /統一投信官網/.test(src);
+  return false;
+}
+async function issuerHoldings(code) {
+  if (ALLIANZ_FUNDS[code]) {
+    var aj = await (await fetch(NEWS_GAS_URL + '?allianz=' + ALLIANZ_FUNDS[code])).json();
+    return (aj && (aj.holdings || []).length) ? aj : null;
+  }
+  if (UNI_FUNDS[code]) {
+    var html = await (await fetch(NEWS_GAS_URL + '?urltext='
+      + encodeURIComponent(UNI_URL + UNI_FUNDS[code]))).text();
+    var el = new DOMParser().parseFromString(html, 'text/html').getElementById('DataAsset');
+    if (!el) return null;
+    var arr = JSON.parse(el.getAttribute('data-content') || '[]');
+    // 資產分成淨值、期貨、股票、現金等幾塊，成份股在「股票」那一塊的 Details 裡。
+    // NavRate 就是占淨值百分比，台股用純代號、海外用「XXXX US」這種彭博格式，
+    // 跟 CMoney 同一種寫法，後面的 constituentSymbol 接得上。
+    var st = arr.filter(function (a) { return a.AssetCode === 'ST'; })[0];
+    var ds = (st && st.Details) || [];
+    if (!ds.length) return null;
+    var hs = [];
+    ds.forEach(function (d) {
+      var c = String(d.DetailCode || '').trim(), w = +d.NavRate;
+      if (c && w > 0) hs.push({ code: c, name: String(d.DetailName || '').trim(), weight: w });
+    });
+    if (!hs.length) return null;
+    return { source: '統一投信官網 ' + String(ds[0].TranDate || '').slice(0, 10), holdings: hs };
+  }
+  return null;
+}
 
 // 手動成份股清單：境外/主動式 ETF CMoney 已將資料移到需登入 API、MoneyDJ 無收錄，
 // 純前端/GAS 抓不到 → 手動維護。code 用 CMoney 原格式「XXX US」，會經 constituentSymbol→Yahoo。
@@ -18,8 +57,8 @@ var ALLIANZ_FUNDS = { '00402A': 'E0003' };
 // 更新方式：CMoney 該檔「持股明細」頁複製，貼進下方（權重去 %）。
 var HOLDINGS_OVERRIDES = {
   // 00988A：MoneyDJ 的 API 只回台股那 9 檔（26.1% 權重），海外的 21 檔全缺；
-  // CMoney 已擋在登入後（回「解析 __NUXT__ 失敗」）。兩條自動路徑都拿不到完整清單，
-  // 所以改抄發行商官網的法定每日揭露。
+  // CMoney 已擋在登入後（回「解析 __NUXT__ 失敗」）。
+  // 2026/12/11 起改走統一投信官網自動抓（上方 UNI_FUNDS），此處清單降為抓失敗時的備援。
   // 來源：統一投信 ezmoney.com.tw/ETF/Fund/Info?fundCode=61YTW（00988A 的內部代碼）
   // 注意網址參數是 fundCode 不是 fundNo，帶錯會默默顯示另一檔基金的資料。
   // 同一頁另有「期貨(名目本金)」欄位，00988A 是 0%，確認它沒有期貨或選擇權部位。
@@ -206,14 +245,14 @@ async function initConstituents() {
     for (var i = 0; i < etfs.length; i++) {
       var code = etfs[i];
       // 發行商官網 API 優先（每日快取；失敗退回手動清單，下次進頁自動重試官網）
-      if (ALLIANZ_FUNDS[code]) {
+      if (ALLIANZ_FUNDS[code] || UNI_FUNDS[code]) {
         var cur = cache.map[code];
-        if (!cur || !(cur.holdings || []).length || !/安聯官網/.test(cur.source || '')) {
+        if (!cur || !(cur.holdings || []).length || !issuerFresh(code, cur.source)) {
           try {
-            var aj = await (await fetch(NEWS_GAS_URL + '?allianz=' + ALLIANZ_FUNDS[code])).json();
-            if (aj && (aj.holdings || []).length) cache.map[code] = aj;
-            else console.warn('[const allianz]', code, (aj && aj.error) || 'no holdings');
-          } catch (e) { console.warn('[const allianz]', code, e); }
+            var aj = await issuerHoldings(code);
+            if (aj) cache.map[code] = aj;
+            else console.warn('[const issuer]', code, 'no holdings');
+          } catch (e) { console.warn('[const issuer]', code, e); }
         }
         if (!cache.map[code] || !(cache.map[code].holdings || []).length) {
           cache.map[code] = HOLDINGS_OVERRIDES[code] || { source: null, holdings: [] };
