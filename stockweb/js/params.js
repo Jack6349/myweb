@@ -25,11 +25,14 @@ async function renderConstImport(force) {
     var rows = [];
     etfs.forEach(function (code) {
       var d = cache && cache.map && cache.map[code];
-      var az = (typeof ALLIANZ_FUNDS !== 'undefined') && ALLIANZ_FUNDS[code];
+      var az = (typeof ALLIANZ_FUNDS !== 'undefined' && ALLIANZ_FUNDS[code])
+        || (typeof UNI_FUNDS !== 'undefined' && UNI_FUNDS[code])
+        || (typeof AB_FUNDS !== 'undefined' && AB_FUNDS[code]);
       var ov = (typeof HOLDINGS_OVERRIDES !== 'undefined') && HOLDINGS_OVERRIDES[code];
-      // 官網 API 檔（如 00402A→安聯）：今日抓到官網資料顯示「自動」，否則顯示手動備援狀態
+      // 有官網來源的（安聯、統一、聯博）：今日抓到官網資料顯示「自動」，否則顯示手動備援狀態
       if (az) {
-        var okAuto = d && (d.holdings || []).length && /安聯官網/.test(d.source || '');
+        var okAuto = d && (d.holdings || []).length
+          && (typeof issuerFresh === 'function') && issuerFresh(code, d.source);
         if (okAuto) rows.push({ code: code, st: 'auto', source: d.source, n: d.holdings.length });
         else rows.push({ code: code, st: 'manual', source: ((ov && ov.source) || '') + '（官網備援）', n: ((ov || {}).holdings || []).length });
         return;
