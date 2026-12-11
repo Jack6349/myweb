@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=530">
+<link rel="stylesheet" href="css/app.css?v=531">
 </head>
 <body>
 
@@ -220,6 +220,15 @@
       </div>
       <div id="swap-sumbar" class="swap-sumbar"></div>
       <div id="swap-wrap"></div>
+    </div>
+
+    <!-- 配息變化：所有持股的配息走勢圖與除息紀錄一次列出，代號旁標最近一期是否調降 -->
+    <div id="divest-tab-dchg" style="display:none">
+      <div class="swap-toolbar">
+        <button class="btn-query" onclick="startDivTrend(true)">↻ 重新整理</button>
+        <span id="dchg-info" style="font-size:13px;color:var(--text2)"></span>
+      </div>
+      <div id="dchg-wrap"></div>
     </div>
 
     <!-- 填息追蹤：各檔歷次除息後多久回到除息前收盤價（近 2 年） -->
@@ -539,8 +548,9 @@
 <script src="js/div-mix.js?v=8"></script>
 <script src="js/div-meta.js?v=18"></script>
 <script src="js/dividend-est.js?v=104"></script>
-<script src="js/divnav.js?v=3"></script>
-<script src="js/swap.js?v=45"></script>
+<script src="js/divtrend.js?v=2"></script>
+<script src="js/divnav.js?v=4"></script>
+<script src="js/swap.js?v=46"></script>
 <script src="js/swaplog.js?v=1"></script>
 <script src="js/refill.js?v=43"></script>
 <script src="js/nav-premium.js?v=9"></script>

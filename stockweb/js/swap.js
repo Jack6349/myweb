@@ -35,7 +35,7 @@ function _swapSave() { try { localStorage.setItem(SWAP_LS, JSON.stringify(_swapS
 
 // ── 子頁籤切換（股利估算 / 換股試算 / 填息追蹤）──
 // 配息資料已提到主選單（divmeta-view），不在這裡。
-var DIV_TABS = ['est', 'swap', 'refill'];
+var DIV_TABS = ['est', 'dchg', 'swap', 'refill'];
 // 子頁籤（股利估算／換股試算／填息追蹤）記在本機：重新整理或從別頁回來時停在上次的頁籤
 var DIV_TAB_LS = 'divest_tab_v1';
 function divRestoreTab() {
@@ -47,7 +47,8 @@ function divShowTab(tab) {
   if (DIV_TABS.indexOf(tab) < 0) tab = 'est';
   try { localStorage.setItem(DIV_TAB_LS, tab); } catch (e) {}
   // 顯示哪一個 pane 由 divnav.js 的左側選單決定，這裡只管延遲載入
-  if (tab === 'swap') startSwap();
+  if (tab === 'dchg') { if (typeof startDivTrend === 'function') startDivTrend(); }
+  else if (tab === 'swap') startSwap();
   else if (tab === 'refill' && typeof startRefill === 'function' &&
     (typeof _rfNeedsRefresh !== 'function' || _rfNeedsRefresh())) startRefill();   // 未算過、跨日、或收盤前算的 → 重算
 }

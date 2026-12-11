@@ -3481,3 +3481,26 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .hd-ov-b > i { display: block; height: 100%; background: rgba(255,255,255,.42); }
 .hd-ov-v { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
 .hd-ov-n { width: 72px; text-align: right; font-size: 11px; color: var(--text3); }
+
+/* 配息變化：持股逐檔的配息走勢圖與除息紀錄一次列出 */
+.dt-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
+.dt-bar-lb { font-size: 12px; color: var(--text3); }
+.dt-bar-n { font-size: 12px; color: var(--text3); margin-left: auto; }
+.dt-sb { background: var(--bg3); color: var(--text2); border: 1px solid var(--border);
+  border-radius: 4px; font-size: 12px; padding: 3px 9px; cursor: pointer; }
+.dt-sb:hover { color: var(--text); }
+.dt-sb.on { color: var(--accent2); border-color: var(--accent2); }
+.dt-ar { margin-left: 4px; font-size: 10px; }
+.dt-card { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 14px; }
+.dt-card .es-detail { cursor: default; }
+.dt-sp { flex: 1; }
+.dt-kv { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.dt-k { color: var(--text3); margin-right: 4px; }
+.dt-cut { font-size: 15px; line-height: 1; cursor: help; }
+.dt-cut-red { color: #ff5252; }
+.dt-cut-yellow { color: #e0b020; }
+.dt-dir { font-size: 12px; }
+.dt-dir-up { color: var(--up); }
+.dt-dir-dn { color: var(--down); }
+.dt-dir-flat, .dt-dir-na { color: var(--text3); }
+.dt-few { font-size: 11px; color: var(--text3); margin-left: 4px; }

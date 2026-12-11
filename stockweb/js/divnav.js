@@ -17,6 +17,7 @@ var DV_MENU = [
   { id: 'cal', label: '除息日曆', pane: 'est', sec: '除息日曆' },
   { id: 'stk', label: '個股明細', pane: 'est', sec: '個股明細' },
   { id: 'mon', label: '月份總覽', pane: 'est', sec: '月份總覽', cash: true },
+  { id: 'dchg', label: '配息變化', pane: 'dchg', sec: null, sep: true },
   { id: 'swap', label: '換股試算', pane: 'swap', sec: null, sep: true },
   { id: 'pend', label: '未填息個股', pane: 'refill', sec: '未填息個股', sep: true },
   { id: 'rf', label: '逐檔填息', pane: 'refill', sec: '逐檔填息' }
@@ -61,7 +62,7 @@ function _dvSectionize(wrap) {
 
 function _dvApply() {
   var it = _dvItem(_dvSel);
-  ['est', 'swap', 'refill'].forEach(function (p) {
+  ['est', 'dchg', 'swap', 'refill'].forEach(function (p) {
     var pane = document.getElementById('divest-tab-' + p);
     if (pane) pane.style.display = (p === it.pane) ? '' : 'none';
   });

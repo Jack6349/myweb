@@ -1,0 +1,274 @@
+// 股利總管 Web — 配息變化（股利估算頁的一個區塊）
+//
+// 為什麼：每一檔的配息走勢圖與除息紀錄本來只在「關注股票」逐檔展開時才看得到，
+// 十四檔就是展開十四次，看完最後一檔已經忘了第一檔。這一頁把同一組圖表一次排出來，
+// 並在代號旁標出最近一期是不是調降，讓「要不要換股」有一個起點。
+//
+// 圖與表完全沿用既有的那一組，不另寫一份：同一個數字在兩頁長得不一樣的話，
+// 看到差異的人會先懷疑是哪一邊算錯。
+//
+// 警示（規則由使用者定）：
+//   紅＝最近一期已公告但還沒除息，而且金額低於前一期（還來得及反應）
+//   黃＝最近一期已經除息，而且金額低於前一期（已經少領了）
+// 顏色在這裡是急迫度，不是漲跌。
+//
+// 走向分組：升（連升、轉升）／持平（固定、升後平、降後平）／降（轉降、連降）。
+// 「降後平」歸持平：同一個金額已經穩住三期以上，當作已經止穩。
+// 只配過兩期、推不出走向的，直接比那兩期的高低（使用者指定）；只有一期的沒得比。
+
+var _dtRows = [], _dtBusy = false, _dtDone = false;
+var _dtSortKey = 'alert', _dtSortAsc = false;
+var DT_SORT_LS = 'divtrend_sort_v1';
+try {
+  var _dtS = JSON.parse(localStorage.getItem(DT_SORT_LS) || 'null');
+  if (_dtS && _dtS.k) { _dtSortKey = _dtS.k; _dtSortAsc = !!_dtS.a; }
+} catch (e) {}
+
+var DT_KEYS = [
+  { k: 'alert', label: '警示' },
+  { k: 'dir',   label: '走向' },
+  { k: 'code',  label: '代碼' },
+  { k: 'yEst',  label: '預估年配' },
+  { k: 'yCons', label: '保守年配' }
+];
+
+// 目前持股（已出清的不列：配息再怎麼變都與現在無關）
+function _dtCodes() {
+  var ps = (typeof _positions !== 'undefined' && _positions) || [];
+  var seen = {}, out = [];
+  ps.forEach(function (p) {
+    var c = String(p.code);
+    if (!c || seen[c] || !(p.shares > 0)) return;
+    seen[c] = 1; out.push(c);
+  });
+  return out;
+}
+
+function _dtRecs(code) {
+  return ((typeof _divRecMap !== 'undefined' && _divRecMap[code]) || [])
+    .filter(function (r) { return r.exDate && r.amount > 0; })
+    .slice().sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; });
+}
+
+var DT_UP = { '連升': 1, '轉升': 1 }, DT_DN = { '轉降': 1, '連降': 1 };
+
+function _dtRow(code) {
+  var recs = _dtRecs(code);
+  var last = recs[recs.length - 1], prev = recs[recs.length - 2];
+  var today = (typeof _divTwDate === 'function') ? _divTwDate().iso : '';
+  var cut = (last && prev && last.amount < prev.amount)
+    ? (last.exDate > today ? 'red' : 'yellow') : null;
+  var r = (typeof esMetricsFor === 'function') ? esMetricsFor(code) : null;
+  var trend = r && r.trend;
+  var dir, few = 0;
+  if (trend) dir = DT_UP[trend] ? 1 : (DT_DN[trend] ? -1 : 0);
+  else if (last && prev) { dir = last.amount > prev.amount ? 1 : (last.amount < prev.amount ? -1 : 0); few = recs.length; }
+  else dir = null;
+  var name = (typeof _esNameOf === 'function') ? _esNameOf(code)
+    : ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].name) || '');
+  // 預估年配：與股利估算同一個算法，直接取那邊算好的
+  var s = ((typeof _divEstResult !== 'undefined' && _divEstResult && _divEstResult.stocks) || [])
+    .filter(function (x) { return x.code === code; })[0];
+  var m = (s && typeof _divStockMetrics === 'function') ? _divStockMetrics(s) : null;
+  var yEst = (m && m.yld != null) ? m.yld : _dtEstFallback(code, recs);
+  return {
+    code: code, name: name, cut: cut, dir: dir, few: few, trend: trend, r: r,
+    recs: recs, last: last, prev: prev,
+    yEst: yEst,
+    yCons: (r && r.yCons != null) ? r.yCons : null
+  };
+}
+
+// 預估年配優先取股利估算算好的那一份：同一個數字在兩個區塊不該有兩種算法。
+// 那一份還沒算完時才自己算一次，公式相同（最近一期每股 × 一年期數 ÷ 現價）。
+function _dtEstFallback(code, recs) {
+  var last = recs[recs.length - 1];
+  if (!last || !(last.amount > 0)) return null;
+  var px = ((typeof _rows !== 'undefined' && _rows[code] && _rows[code].close > 0) ? _rows[code].close : null)
+    || ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].reference) || null);
+  if (!px) return null;
+  var step = (typeof _divInferStep === 'function') ? _divInferStep(recs) : 12;
+  return last.amount * (12 / step) / px * 100;
+}
+
+// 排序：缺值一律沉底，不論升冪降冪。缺值跟著方向跑的話，
+// 切一次方向就會有一整排「—」擋在最前面。
+function _dtCmp(a, b) {
+  var k = _dtSortKey, sgn = _dtSortAsc ? 1 : -1;
+  if (k === 'code') return (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) * sgn;
+  var va, vb;
+  if (k === 'alert') { va = a.cut === 'red' ? 2 : a.cut === 'yellow' ? 1 : 0; vb = b.cut === 'red' ? 2 : b.cut === 'yellow' ? 1 : 0; }
+  else if (k === 'dir') { va = a.dir; vb = b.dir; }
+  else { va = a[k]; vb = b[k]; }
+  var na = (va == null), nb = (vb == null);
+  if (na && nb) return a.code < b.code ? -1 : 1;
+  if (na) return 1;
+  if (nb) return -1;
+  if (va === vb) return a.code < b.code ? -1 : 1;
+  return (va < vb ? -1 : 1) * sgn;
+}
+
+function dtSort(k) {
+  if (_dtSortKey === k) _dtSortAsc = !_dtSortAsc;
+  else { _dtSortKey = k; _dtSortAsc = (k === 'code'); }
+  try { localStorage.setItem(DT_SORT_LS, JSON.stringify({ k: _dtSortKey, a: _dtSortAsc })); } catch (e) {}
+  dtRender();
+}
+
+function _dtCutHtml(row) {
+  if (!row.cut) return '';
+  var d = row.prev ? (row.last.amount - row.prev.amount) : 0;
+  var pct = (row.prev && row.prev.amount) ? (d / row.prev.amount * 100) : null;
+  var t = '最近一期 ' + row.last.amount.toFixed(3) + '，前一期 ' + row.prev.amount.toFixed(3)
+    + (pct == null ? '' : '，少 ' + Math.abs(pct).toFixed(1) + '%')
+    + (row.cut === 'red'
+      ? '。這一期已公告、還沒除息，調整還來得及。'
+      : '。這一期已經除息，這筆已經少領了。');
+  return '<span class="dt-cut dt-cut-' + row.cut + '" title="' + t + '">⚠</span>';
+}
+
+function _dtDirHtml(row) {
+  if (row.trend && typeof esTrendHtml === 'function' && row.r) return esTrendHtml(row.r);
+  if (row.dir == null) {
+    // 零期與一期是兩回事：一個是還沒配過，一個是配過但沒有前一期可比
+    return !row.recs.length
+      ? '<span class="dt-dir dt-dir-na" title="這一檔還沒配過息，沒有變化可言">尚未配息</span>'
+      : '<span class="dt-dir dt-dir-na" title="只有一期紀錄，沒有前一期可以比">只有 1 期</span>';
+  }
+  var lb = row.dir > 0 ? '升' : row.dir < 0 ? '降' : '持平';
+  return '<span class="dt-dir dt-dir-' + (row.dir > 0 ? 'up' : row.dir < 0 ? 'dn' : 'flat') + '"'
+    + ' title="只有 ' + row.few + ' 期紀錄，推不出連升連降，這裡直接比這兩期的高低">'
+    + lb + '<span class="dt-few">僅 ' + row.few + ' 期</span></span>';
+}
+
+function _dtPct(v) { return v == null ? '<span class="flat">—</span>' : v.toFixed(2) + '%'; }
+
+function dtRender() {
+  var wrap = document.getElementById('dchg-wrap');
+  if (!wrap) return;
+  if (!_dtRows.length) {
+    wrap.innerHTML = '<div class="modal-loading">' + (_dtBusy ? '讀取配息紀錄…' : '沒有持股') + '</div>';
+    return;
+  }
+  var rows = _dtRows.filter(function (r) { return r.name !== undefined; }).slice().sort(_dtCmp);
+  var bar = '<div class="dt-bar"><span class="dt-bar-lb">排序</span>'
+    + DT_KEYS.map(function (x) {
+        var on = _dtSortKey === x.k;
+        return '<button class="dt-sb' + (on ? ' on' : '') + '" onclick="dtSort(\'' + x.k + '\')">'
+          + x.label + (on ? '<span class="dt-ar">' + (_dtSortAsc ? '▲' : '▼') + '</span>' : '') + '</button>';
+      }).join('')
+    + '<span class="dt-bar-n">' + rows.length + ' 檔</span></div>';
+
+  var cards = rows.map(function (row) {
+    return '<div class="dt-card">'
+      + '<div class="es-detail" data-code="' + row.code + '">'
+        + '<div class="es-dhead"><span class="es-dcode">' + row.code + '</span>'
+          + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
+          + '<span class="dt-sp"></span>' + _dtDirHtml(row)
+          + '<span class="dt-kv"><span class="dt-k">預估年配</span>' + _dtPct(row.yEst) + '</span>'
+          + '<span class="dt-kv"><span class="dt-k">保守年配</span>' + _dtPct(row.yCons) + '</span>'
+        + '</div>'
+        + '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div>'
+          + '<div class="divest-hist" data-code="' + row.code + '"><div class="modal-loading">讀取中…</div></div></div>'
+        + '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div>'
+          + '<div class="es-evt" data-code="' + row.code + '"><div class="modal-loading">讀取中…</div></div></div>'
+      + '</div></div>';
+  }).join('');
+
+  wrap.innerHTML = bar + cards + _dtNote();
+  rows.forEach(function (row) { _dtFill(wrap, row.code); });
+}
+
+// 圖與紀錄表：兩邊都用既有的那一份，資料到齊才畫得出來，所以每次重畫都重填一次
+function _dtFill(wrap, code) {
+  var he = wrap.querySelector('.divest-hist[data-code="' + code + '"]');
+  if (he && typeof _divHistDraw === 'function') {
+    try { _divHistDraw(he, code); } catch (e) { hush('divtrend', e); }
+  }
+  var te = wrap.querySelector('.es-evt[data-code="' + code + '"]');
+  if (te && typeof _esRecTable === 'function') {
+    var recs = _dtRecs(code);
+    var base = {};
+    (((typeof _esBase !== 'undefined' && _esBase) && _esBase.divs[code]) || [])
+      .forEach(function (e) { base[e.ex] = e; });
+    var bars = (typeof _esBars !== 'undefined' && _esBars[code]) || null;
+    try { te.innerHTML = _esRecTable(code, recs, base, bars); } catch (e) { hush('divtrend', e); }
+  }
+}
+
+function _dtNote() {
+  return '<div class="detail-note"><dl>'
+    + '<dt>這一頁在回答什麼</dt><dd>手上每一檔最近一期配息是變多還是變少，一次看完，不用逐檔展開。'
+    + '圖與右邊的紀錄表跟「關注股票」展開時是同一份資料，數字不會有兩套。</dd>'
+    + '<dt>警示三角</dt><dd>最近一期比前一期少才會出現。'
+    + '<span class="dt-cut dt-cut-red">⚠</span>＝那一期已經公告、但還沒除息，現在調整還來得及；'
+    + '<span class="dt-cut dt-cut-yellow">⚠</span>＝那一期已經除息，這一筆已經少領了。'
+    + '這裡的紅黃是急迫度，不是漲跌。滑鼠移上去會顯示前後兩期金額與減少幅度。</dd>'
+    + '<dt>走向怎麼分組</dt><dd>升（連升、轉升）、持平（固定、升後平、降後平）、降（轉降、連降）。'
+    + '「降後平」歸在持平：它降過，但同一個金額已經連配三期以上，當作已經止穩。'
+    + '只配過兩期的推不出連升連降，直接比那兩期的高低，標「僅 N 期」；只有一期的沒有前一期可比。</dd>'
+    + '<dt>這一頁不能告訴你什麼</dt><dd>配息變少不等於該換，變多也不等於該留：'
+    + '金額變化跟配息來源（本業賺的還是本金配回來）是兩件事，那在配息資料那一頁。'
+    + '警示也只看最近一期對前一期，不看配息頻率有沒有改過，'
+    + '頻率從月配改季配會讓單次金額自然變大，在這裡會看成「升」。</dd>'
+    + '</dl></div>';
+}
+
+// 兩年日線同時給圖的折線與紀錄表的填息判斷用。原本兩邊各自抓一份一模一樣的，
+// 單檔展開看不出來，一次列十四檔就是抓二十八次。這裡抓一次、兩邊共用。
+async function _dtBars(code) {
+  var mkt = ((typeof _esBase !== 'undefined' && _esBase && _esBase.c0[code] && _esBase.c0[code].mkt))
+    || ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].exchange === 'OTC') ? 'OTC' : 'TSE');
+  var bars = [];
+  if (typeof _esBarsOf === 'function') {
+    try { bars = await _esBarsOf(code, mkt); } catch (e) { hush('divtrend', e); }
+  }
+  if (bars && bars.length && typeof _divPx !== 'undefined' && typeof _divTwDate === 'function') {
+    var day = _divTwDate().iso;
+    if (!_divPx[code] || _divPx[code].day !== day || !(_divPx[code].bars || []).length) {
+      _divPx[code] = { day: day, bars: bars };
+    }
+  }
+  return bars;
+}
+
+async function startDivTrend(force) {
+  if (_dtBusy) return;
+  if (_dtDone && !force) { dtRender(); return; }
+  _dtBusy = true;
+  var info = document.getElementById('dchg-info');
+  var codes = _dtCodes();
+  try {
+    if (info) info.textContent = '讀取配息紀錄…';
+    for (var i = 0; i < codes.length; i++) {
+      if (typeof _divGetRecs === 'function') {
+        try { await _divGetRecs(codes[i], force); } catch (e) { hush('divtrend', e); }
+      }
+    }
+    // 走向、保守年配要評比那幾份資料檔
+    if (typeof _esGetBase === 'function') { try { await _esGetBase(false); } catch (e) { hush('divtrend', e); } }
+    if (typeof _esLoadFreq === 'function') { try { await _esLoadFreq(); } catch (e) { hush('divtrend', e); } }
+    _dtRows = codes.map(_dtRow);
+    dtRender();
+    // 日線逐檔補，補一檔重畫一檔（先出現的不必等最慢的那一檔）
+    for (var k = 0; k < codes.length; k++) {
+      if (info) info.textContent = '讀取日線 ' + (k + 1) + '/' + codes.length + '（' + codes[k] + '）';
+      await _dtBars(codes[k]);
+      var wrap = document.getElementById('dchg-wrap');
+      if (wrap) _dtFill(wrap, codes[k]);
+    }
+    _dtDone = true;
+    if (info) info.textContent = codes.length + ' 檔，資料與關注股票同一份';
+  } catch (e) {
+    hush('divtrend', e);
+    if (info) info.textContent = '載入失敗：' + (e && e.message ? e.message : e);
+  }
+  _dtBusy = false;
+}
+
+window.addEventListener('resize', function () {
+  var w = document.getElementById('dchg-wrap');
+  if (w && w.offsetParent && w.querySelector('.divest-hist')) {
+    _dtRows.forEach(function (r) { if (r.code) _dtFill(w, r.code); });
+  }
+});
