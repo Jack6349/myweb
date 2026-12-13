@@ -605,6 +605,7 @@ function _catLineFit(line) {
 window.addEventListener('resize', function () {
   var line = document.querySelector('#inv-cats .cat-line');
   if (line && line.clientWidth) _catLineFit(line);
+  invFitWrap();
 });
 
 function renderInvTable() {
@@ -668,6 +669,22 @@ function renderInvTable() {
   if (typeof rbStreakFill === 'function') rbStreakFill(tb);
   // 分類配置已移到頂欄抽屜，跟表格同一個重繪周期，隨行情與稅費切換同步
   if (typeof renderDrawer === 'function') renderDrawer();
+  invFitWrap();
+}
+
+// 表格真的比容器寬才開橫向捲動；順便把表頭該黏的位置量出來。
+// 寫死斷點的話欄位一增加就會畫到框外，所以兩個值都現量。
+function invFitWrap() {
+  var w = document.querySelector('#inv-view > .inv-table-wrap');
+  if (!w) return;
+  var t = w.querySelector('table');
+  if (!t) return;
+  w.classList.remove('inv-scroll');
+  if (t.scrollWidth > w.clientWidth + 1) w.classList.add('inv-scroll');
+  // 合計列是 sticky，表頭要停在它下面，不然兩層疊在一起把數字蓋掉
+  var sm = document.getElementById('inv-summary');
+  var sh = (sm && sm.offsetParent !== null) ? sm.getBoundingClientRect().height : 0;
+  w.style.setProperty('--inv-th-top', 'calc(var(--h-chrome) + ' + Math.round(sh) + 'px)');
 }
 
 // 即時更新（SSE 觸發）：整表重繪，讓現值比/現值率等「跨列指標」隨任一檔跳動同步一致

@@ -273,6 +273,23 @@ html, body { overflow-x: clip; }
 /* ── 持股庫存表格 ── */
 /* 自身垂直+水平捲動容器；標題列 sticky top:0 相對本容器，不與頂欄打架 */
 .inv-table-wrap { overflow: auto; max-height: calc(100vh - 150px); }
+/* 持股庫存本表：解掉高度上限（與關注股票、評比、新上市、資產統計同一個解法）。
+   原因不是列數太多，是兩條捲軸互相餵養：表格寬度與容器可用寬相等（實測 1579 對 1579），
+   直捲軸一出現就吃掉 15px → 橫捲軸出現 → 再吃掉 15px 高 → 可視高 735 小於內容 740 →
+   直捲軸留著。只差 5px 就卡成兩條捲軸都在。高度上限拿掉後整頁自己捲，迴圈不成立。
+   overflow 一併改 visible，否則容器雖不再垂直捲動，sticky 仍以它為準而完全不黏。 */
+#inv-view > .inv-table-wrap { max-height: none; overflow: visible; }
+/* 視窗放不下表格時才讓它自己橫捲（見 invFitWrap）。html/body 是 overflow-x: clip，
+   不改成 auto 的話右邊欄位會直接被切掉看不到。 */
+#inv-view > .inv-table-wrap.inv-scroll { overflow-x: auto; }
+/* 表頭改黏在「導覽列下緣＋合計列高度」：合計列本身也是 sticky top: --h-chrome，
+   只寫 --h-chrome 兩者會疊在一起。合計列高度會變（一行或兩行），由 invFitWrap 量完寫進
+   --inv-th-top。只挑外層那張表自己的表頭，用後代選取器會連展開的建倉明細表頭一起選到，
+   那張的 sticky 會被推到資料中間。 */
+#inv-view > .inv-table-wrap > .inv-table > thead > tr > th { top: var(--inv-th-top, var(--h-chrome)); }
+/* 加上 inv-scroll 後容器本身又成了捲動容器，sticky 基準從頁面換回容器，
+   偏移值會把表頭往下推進資料裡。這種情況容器沒有高度上限、不垂直捲動，歸零就對了。 */
+#inv-view > .inv-table-wrap.inv-scroll > .inv-table > thead > tr > th { top: 0; }
 /* 表格共同骨架。原本 8 個表格各自宣告同一組 width + border-collapse。
    字級、tabular-nums、table-layout 等差異留在各自規則裡，沒有合併 —— 它們是真的不同。 */
 .inv-table, .tx-settle-table, .tx-otable, .bid-table, .rs-table,
