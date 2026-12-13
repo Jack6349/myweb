@@ -916,10 +916,11 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
    所以同一欄在不同列的位置永遠不一樣。改成固定欄寬的 grid，欄位名只留在表頭。
    窄螢幕用橫向捲動而不是換行：對齊就是這次要的東西，換行等於只有桌機做到。 */
 .divest-stocks { overflow-x: auto; }
-.divest-hrow, .divest-stock { min-width: 1290px; }
+.divest-hrow, .divest-stock { min-width: 1314px; }
 .divest-hrow, .divest-shead {
   display: grid; align-items: center; gap: 0 10px;
-  grid-template-columns: 72px minmax(110px, 1fr) 62px 78px 126px 60px 98px 108px 152px 86px 86px 86px 20px; }
+  /* 配息頻率留到 150px：補齊後最長的是雙月配六個月份再加星號 */
+  grid-template-columns: 72px minmax(110px, 1fr) 62px 78px 150px 60px 98px 108px 152px 86px 86px 86px 20px; }
 /* 配息月份：接在頻率後面，字小一階，是補充不是主詞 */
 .divest-fmo { margin-left: 3px; font-size: 11px; color: var(--text3); }
 /* 推算出來的月份：用記號而不是亮度區分。近期除息那一欄的暗色是「尚未公告」，
