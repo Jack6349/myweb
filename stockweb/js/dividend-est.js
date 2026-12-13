@@ -896,7 +896,7 @@ function computeEtfNextYear(recs, res, shares, todayIso, year, code) {
 // 可排序的只有四欄（代碼、配息頻率、預估年殖利率、成本殖利率），其餘欄位排了沒有意義。
 var DIV_EST_SORT_LS = 'divest_stock_sort_v1';
 var _divEstSort = (function () {
-  try { var v = localStorage.getItem(DIV_EST_SORT_LS); if (/^(code|yld|cyld|freq|trend|yr12)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
+  try { var v = localStorage.getItem(DIV_EST_SORT_LS); if (/^(code|yld|cyld|freq|trend|dir|yr12)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
   return 'codeAsc';
 })();
 function divEstSort(key) {
@@ -1088,6 +1088,9 @@ function renderDividendEst() {
     var get = function (c) {
       var m = met[c];
       if (sKey === 'freq') return 12 / m.step;
+      // 走向比的是帶正負號的變動幅度：降冪＝升最多的在上、降最多的在下。
+      // 與趨勢那一欄排出來不一樣：趨勢先分級，同級再比幅度，所以升幅大小在趨勢裡排不出來。
+      if (sKey === 'dir') return m.tnd ? m.tnd.pct : null;
       if (sKey === 'trend') {
         var b = m.tnd && m.tnd.bucket && (typeof DT_BUCKET !== 'undefined') ? DT_BUCKET[m.tnd.bucket] : null;
         if (!b) return null;
@@ -1136,7 +1139,7 @@ function renderDividendEst() {
     '<span class="sort-th' + sOn('code') + '" onclick="divEstSort(\'code\')" title="點擊排序">代碼<span class="sort-ind">' + sArrow('code') + '</span></span>' +
     '<span>名稱</span>' +
     '<span class="sort-th' + sOn('trend') + '" onclick="divEstSort(\'trend\')" title="近兩年每股配息的走向，與配息變化那一頁同一個判定。降冪＝降最多的在上。點擊排序">趨勢<span class="sort-ind">' + sArrow('trend') + '</span></span>' +
-    '<span class="num">走向</span>' +
+    '<span class="num sort-th' + sOn('dir') + '" onclick="divEstSort(\'dir\')" title="最近一期與前一期的每股配息變動幅度，帶正負號。降冪＝升最多的在上。點擊排序">走向<span class="sort-ind">' + sArrow('dir') + '</span></span>' +
     '<span class="sort-th' + sOn('freq') + '" onclick="divEstSort(\'freq\')" title="依除息日間隔的中位數推算；配息資料頁手動覆寫過的以覆寫為準。括號內是近兩年實際的除息月。點擊排序">配息頻率<span class="sort-ind">' + sArrow('freq') + '</span></span>' +
     '<span class="num">現價</span>' +
     '<span class="num sort-th' + sOn('yld') + '" onclick="divEstSort(\'yld\')" title="每股配息 × 年配息次數 ÷ 現價：現在買進的預估年報酬。點擊排序">預估年殖利率<span class="sort-ind">' + sArrow('yld') + '</span></span>' +
@@ -1284,6 +1287,8 @@ function renderDividendEst() {
       '所以同一檔在兩頁不會有兩種說法。<b>走向</b>只講最近一期與前一期差多少：' +
       '降配警示圖標（紅＝降息已公告但還沒除息，黃＝已經除息過），升配黃字，' +
       '沒動就是 0%。降轉平與升轉平的最近一期確實沒有動，所以走向是 0%，' +
+      '兩欄都能排序，排出來不一樣：趨勢先分級、同級再比降幅；走向直接比帶正負號的幅度，' +
+      '升最多的在最上面。' +
       '往哪邊走過看趨勢那一欄。' +
       '這兩欄<b>不能告訴你</b>金額變化的原因：收益平準金用掉多少、資本利得多寡、' +
       '成分股換股，都會讓配息變動，這裡只看得到結果。' +
