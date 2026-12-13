@@ -896,7 +896,7 @@ function computeEtfNextYear(recs, res, shares, todayIso, year, code) {
 // 可排序的只有四欄（代碼、配息頻率、預估年殖利率、成本殖利率），其餘欄位排了沒有意義。
 var DIV_EST_SORT_LS = 'divest_stock_sort_v1';
 var _divEstSort = (function () {
-  try { var v = localStorage.getItem(DIV_EST_SORT_LS); if (/^(code|yld|cyld|freq)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
+  try { var v = localStorage.getItem(DIV_EST_SORT_LS); if (/^(code|yld|cyld|freq|trend|yr12)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
   return 'codeAsc';
 })();
 function divEstSort(key) {
@@ -906,6 +906,80 @@ function divEstSort(key) {
   _divEstSort = (_divEstSort === key + first) ? key + (first === 'Asc' ? 'Desc' : 'Asc') : key + first;
   try { localStorage.setItem(DIV_EST_SORT_LS, _divEstSort); } catch (e) { hush('dividend-est', e); }
   renderDividendEst();
+}
+
+// ── 配息月份（配息頻率欄的括號內容）──
+// 來源是實際除息紀錄的「除息月」，不是官方規格的文字：官方寫法有十幾種格式，
+// 而這一欄的頻率本來就是用除息間隔推出來的，月份跟著同一份資料才不會自相矛盾。
+// 月配不列：十二個月全列等於沒講。
+// 期數比應有的多（頻率剛改過、或有特別配息）時，取出現次數最多的那幾個月。
+function _divFreqMonths(code, step) {
+  if (!step || step < 2) return null;
+  var all = ((typeof _divRecMap !== 'undefined' && _divRecMap[code]) || [])
+    .filter(function (r) { return r.exDate; });
+  if (!all.length) return null;
+  var cut = _esIso(Date.parse(_divTwDate().iso) - 730 * 86400000);
+  var recs = all.filter(function (r) { return r.exDate >= cut; });
+  if (!recs.length) recs = all;                      // 近兩年沒有紀錄就用全部，不留空白
+  var cnt = {};
+  recs.forEach(function (r) { var mm = +r.exDate.slice(5, 7); cnt[mm] = (cnt[mm] || 0) + 1; });
+  var ms = Object.keys(cnt).map(Number);
+  var want = Math.round(12 / step);
+  if (ms.length > want) {
+    ms.sort(function (a, b) { return cnt[b] - cnt[a] || a - b; });
+    ms = ms.slice(0, want);
+  }
+  ms.sort(function (a, b) { return a - b; });
+  return ms.length ? ms : null;
+}
+
+// 日期加月份（推算下次除息日用）。落到不存在的日期時退回該月最後一天。
+function _divAddMonths(iso, n) {
+  var y = +iso.slice(0, 4), m = +iso.slice(5, 7), d = +iso.slice(8, 10);
+  var t = y * 12 + (m - 1) + n;
+  var ny = Math.floor(t / 12), nm = t % 12 + 1;
+  var lastDay = new Date(ny, nm, 0).getDate();
+  if (d > lastDay) d = lastDay;
+  return ny + '-' + ('0' + nm).slice(-2) + '-' + ('0' + d).slice(-2);
+}
+
+// ── 近期除息（原本只看本月）──
+// 三層，優先序由確定到推算：
+//   本月已公告 → 下一次已公告（除息日在今天之後）→ 用前次除息日加一個配息間隔推算。
+// 只看本月的話，月份一過就整欄空白，看起來像沒有配息，實際是下一次還沒進到這個月。
+function _divNearEx(s, step) {
+  if (s.soldOut) return null;                        // 已出清：這次領不到，標了像有錢要進來
+  var today = _divTwDate().iso, ym = today.slice(0, 7);
+  var recs = ((typeof _divRecMap !== 'undefined' && _divRecMap[s.code]) || [])
+    .filter(function (r) { return r.exDate; })
+    .slice().sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; });
+  var cur = recs.filter(function (r) { return r.exDate.slice(0, 7) === ym; })[0];
+  if (cur) return { exDate: cur.exDate, amount: cur.amount, kind: 'cur' };
+  var nxt = recs.filter(function (r) { return r.exDate > today; })[0];
+  if (nxt) return { exDate: nxt.exDate, amount: nxt.amount, kind: 'next' };
+  var last = recs[recs.length - 1];
+  if (!last || !step) return null;
+  return { exDate: _divAddMonths(last.exDate, step), amount: last.amount, kind: 'proj',
+           fromDate: last.exDate };
+}
+
+// ── 年估算：本月起往後 12 個月的該檔總額 ──
+// 起點與欄位範圍跟下方月份總覽完全一樣（同一個基準月、同樣只收 0 到 11 格），
+// 所以這個數字等於該檔在月份總覽那一列的橫向合計。兩邊對不起來就是有一邊算錯。
+// 含本月已入帳的那一筆：月份總覽第一格本來就是本月發放。
+function _divYr12(s) {
+  var tw = _divTwDate(), base = tw.y * 12 + (+tw.iso.slice(5, 7) - 1);
+  var tot = 0, any = false;
+  var add = function (res, yr) {
+    (res && res.months || []).forEach(function (mo) {
+      var idx = yr * 12 + (mo.month - 1) - base;
+      if (idx < 0 || idx > 11) return;
+      tot += mo.total; any = true;
+    });
+  };
+  add(s.res, tw.y);
+  add(s.resNext, tw.y + 1);
+  return any ? tot : null;
 }
 
 // 每檔表頭的三個數字。抽出來是因為排序要先有值才排得了，
@@ -940,7 +1014,11 @@ function _divStockMetrics(s) {
   var ex = s.soldOut ? null : ((typeof _divRecMap !== 'undefined' && _divRecMap[s.code]) || [])
     .filter(function (r) { return r.exDate && r.exDate.slice(0, 7) === _ym; })
     .sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; })[0];
-  return { price: price, yld: yld, cyld: cyld, ex: ex, step: step };
+  // 趨勢與走向取配息變化那一頁的判定，不自己再寫一套：同一檔在兩頁必須同一個說法
+  var tnd = (typeof dtTrendOf === 'function') ? dtTrendOf(s.code) : null;
+  return { price: price, yld: yld, cyld: cyld, ex: ex, step: step,
+           fmo: _divFreqMonths(s.code, step),
+           tnd: tnd, nearEx: _divNearEx(s, step), yr12: _divYr12(s) };
 }
 
 function renderDividendEst() {
@@ -1002,7 +1080,18 @@ function renderDividendEst() {
     // 沒有值的一律墊底（升冪降冪都是）：把「讀不到成本」的檔排到最前面沒有意義，
     // 同值時以代碼固定次序，每次重繪的順序才一樣。
     // 頻率用「年配息次數」（12 ÷ 間隔月數）比大小：降冪＝月配在上，升冪＝年配在上
-    var get = function (c) { return sKey === 'freq' ? (12 / met[c].step) : met[c][sKey]; };
+    // 趨勢比的是七級的級別，同為下降時再比降幅，與配息變化那一頁同一套次序：
+    // 降冪＝降最多的在上，一路排到連升；還沒配過的沒有級別，墊底。
+    var get = function (c) {
+      var m = met[c];
+      if (sKey === 'freq') return 12 / m.step;
+      if (sKey === 'trend') {
+        var b = m.tnd && m.tnd.bucket && (typeof DT_BUCKET !== 'undefined') ? DT_BUCKET[m.tnd.bucket] : null;
+        if (!b) return null;
+        return b.s * 1000 + (m.tnd.bucket === '下降' ? Math.abs(m.tnd.pct || 0) : 0);
+      }
+      return m[sKey];
+    };
     var va = get(a.code), vb = get(b.code);
     if (va == null && vb == null) return byCode;
     if (va == null) return 1;
@@ -1043,13 +1132,16 @@ function renderDividendEst() {
   html += '<div class="divest-stocks"><div class="divest-hrow">' +
     '<span class="sort-th' + sOn('code') + '" onclick="divEstSort(\'code\')" title="點擊排序">代碼<span class="sort-ind">' + sArrow('code') + '</span></span>' +
     '<span>名稱</span>' +
-    '<span class="sort-th' + sOn('freq') + '" onclick="divEstSort(\'freq\')" title="依除息日間隔的中位數推算；配息資料頁手動覆寫過的以覆寫為準。點擊排序">配息頻率<span class="sort-ind">' + sArrow('freq') + '</span></span>' +
+    '<span class="sort-th' + sOn('trend') + '" onclick="divEstSort(\'trend\')" title="近兩年每股配息的走向，與配息變化那一頁同一個判定。降冪＝降最多的在上。點擊排序">趨勢<span class="sort-ind">' + sArrow('trend') + '</span></span>' +
+    '<span class="num">走向</span>' +
+    '<span class="sort-th' + sOn('freq') + '" onclick="divEstSort(\'freq\')" title="依除息日間隔的中位數推算；配息資料頁手動覆寫過的以覆寫為準。括號內是近兩年實際的除息月。點擊排序">配息頻率<span class="sort-ind">' + sArrow('freq') + '</span></span>' +
     '<span class="num">現價</span>' +
     '<span class="num sort-th' + sOn('yld') + '" onclick="divEstSort(\'yld\')" title="每股配息 × 年配息次數 ÷ 現價：現在買進的預估年報酬。點擊排序">預估年殖利率<span class="sort-ind">' + sArrow('yld') + '</span></span>' +
-    '<span class="num sort-th' + sOn('cyld') + '" onclick="divEstSort(\'cyld\')" title="每股配息 × 年配息次數 ÷ 持股成本均價：手上這批持股的配息報酬。點擊排序">成本殖利率<span class="sort-ind">' + sArrow('cyld') + '</span></span>' +
-    '<span>本月除息</span>' +
+    '<span class="num sort-th' + sOn('cyld') + '" onclick="divEstSort(\'cyld\')" title="每股配息 × 年配息次數 ÷ 持股成本均價：手上這批持股的配息報酬。點擊排序">平均成本殖利率<span class="sort-ind">' + sArrow('cyld') + '</span></span>' +
+    '<span>近期除息</span>' +
     '<span class="num">已領</span>' +
     '<span class="num">估算</span>' +
+    '<span class="num sort-th' + sOn('yr12') + '" onclick="divEstSort(\'yr12\')" title="本月起往後 12 個月的該檔配息總額，與下方月份總覽同一份資料。點擊排序">年估算<span class="sort-ind">' + sArrow('yr12') + '</span></span>' +
     '<span></span></div>';
   sorted.forEach(function (s) {
     var open = !!_divEstOpen[s.code];
@@ -1091,14 +1183,47 @@ function renderDividendEst() {
     // 推不出間隔時退回「次/年」的數字，不留空白
     var freqTxt = (typeof DIV_FREQ_NAME !== 'undefined' && DIV_FREQ_NAME[m.step]) ||
       (m.step ? (12 / m.step) + ' 次/年' : '—');
-    // 本月除息：欄位名在表頭，這裡只放日期與金額
-    var exHtml = m.ex ? (md(m.ex.exDate) + ' 每股 <b>' +
-      (m.ex.amount != null ? m.ex.amount.toFixed(3) : '待公告') + '</b>') : '';
+    if (m.fmo) freqTxt += '<span class="divest-fmo">(' + m.fmo.join(',') + ')</span>';
+    // 趨勢與走向
+    var tn = m.tnd, tb = tn && tn.bucket, tbd = (tb && typeof DT_BUCKET !== 'undefined') ? DT_BUCKET[tb] : null;
+    var trHtml = tb ? '<span class="dt-dir dt-dir-' + tbd.cls + '" title="近兩年 ' + tn.seqN + ' 期">'
+        + tb + '</span>'
+      : '<span class="dt-dir dt-dir-na" title="近兩年沒有已公布金額的除息紀錄">—</span>';
+    // 走向：下降配警示圖標、上升配黃字、平一律 0%（降轉平與升轉平的最近一期確實沒有動，
+    // 往哪邊走過由趨勢那一欄講）
+    var dirHtml = '<span class="flat">—</span>';
+    if (tb && tn.pct != null) {
+      var pv = +tn.pct.toFixed(2);
+      if (pv < 0) {
+        // 紅黃之分與配息變化同義：紅＝降息已公告但還沒除息，黃＝已經發生
+        var fut = tn.recs.length && tn.recs[tn.recs.length - 1].exDate > _divTwDate().iso;
+        dirHtml = '<span class="dt-cut dt-cut-' + (fut ? 'red' : 'yellow') + '">⚠</span>'
+          + '<span class="divest-dirp divest-dirp-dn">' + Math.abs(pv).toFixed(2) + '%</span>';
+      } else if (pv > 0) {
+        dirHtml = '<span class="divest-dirp divest-dirp-up">+' + pv.toFixed(2) + '%</span>';
+      } else {
+        dirHtml = '<span class="divest-dirp divest-dirp-flat">0%</span>';
+      }
+    }
+    // 近期除息：本月的維持原字體；已取得金額加底線；下次已公告或推算出來的調暗一階
+    var nx = m.nearEx, exHtml = '';
+    if (nx) {
+      var hasAmt = nx.kind !== 'proj' && nx.amount != null;
+      var cls = 'divest-exv' + (hasAmt ? ' divest-exv-fix' : '');
+      var tip = nx.kind === 'cur' ? '本月除息'
+        : nx.kind === 'next' ? '下一次除息日已公告'
+        : '尚未公告，依前次除息日 ' + md(nx.fromDate) + ' 加一個配息間隔推算，每股金額沿用前期';
+      exHtml = '<span class="' + (nx.kind === 'cur' ? '' : 'divest-exdim') + '" title="' + tip + '">'
+        + md(nx.exDate) + ' 每股 <span class="' + cls + '">'
+        + (nx.amount != null ? nx.amount.toFixed(3) : '待公告') + '</span></span>';
+    }
     html += '<div class="divest-stock">' +
       '<div class="divest-shead" onclick="toggleDivStock(\'' + s.code + '\')">' +
         '<span class="divest-scode">' + s.code + '</span>' +
         '<span class="divest-sname">' + s.name +
           (s.soldOut ? ' <span class="dexm-lent">(已出清)</span>' : '') + '</span>' +
+        '<span class="divest-trend">' + trHtml + '</span>' +
+        '<span class="num divest-dir">' + dirHtml + '</span>' +
         '<span class="divest-freq">' + freqTxt + '</span>' +
         '<span class="num divest-px">' + (price != null ? price.toFixed(2) : '—') + '</span>' +
         '<span class="num divest-y">' + (yld != null ? yld.toFixed(2) + '%' : '—') + '</span>' +
@@ -1107,6 +1232,7 @@ function renderDividendEst() {
         '<span class="divest-exnow">' + exHtml + '</span>' +
         '<span class="num divest-got">' + money(s.res.actualTotal) + '</span>' +
         '<span class="num divest-est">' + money(s.res.estTotal) + '</span>' +
+        '<span class="num divest-yr12">' + (m.yr12 != null ? money(m.yr12) : '—') + '</span>' +
         '<span class="divest-chev">' + (open ? '▼' : '▶') + '</span>' +
       '</div>' +
       (open ? '<div class="divest-detail">' + _divEsStatHtml(s.code) + det +
@@ -1147,6 +1273,26 @@ function renderDividendEst() {
       '兩者同時成立才不列。除息日當天持有就有領息權，而入帳是 20 到 40 天後，' +
       '所以賣掉之後還有一筆在路上是常態，那種會留著。' +
       '不列的檔其已領金額仍計入月份總覽與年估總額——那是今年實際的收入。</dd>' +
+    '<dt>趨勢與走向</dt><dd><b>趨勢</b>是近兩年每股配息的級別，七級：' +
+      '下降、降轉平、固定、升轉平、平轉升、上升、連升，與配息變化那一頁同一個判定，' +
+      '所以同一檔在兩頁不會有兩種說法。<b>走向</b>只講最近一期與前一期差多少：' +
+      '降配警示圖標（紅＝降息已公告但還沒除息，黃＝已經除息過），升配黃字，' +
+      '沒動就是 0%。降轉平與升轉平的最近一期確實沒有動，所以走向是 0%，' +
+      '往哪邊走過看趨勢那一欄。' +
+      '這兩欄<b>不能告訴你</b>金額變化的原因：收益平準金用掉多少、資本利得多寡、' +
+      '成分股換股，都會讓配息變動，這裡只看得到結果。' +
+      '只有一期紀錄的併入固定，一期都沒有的寫「—」。</dd>' +
+    '<dt>配息頻率的括號</dt><dd>近兩年實際的<b>除息月</b>，不是發放月，' +
+      '也不是官方規格的文字。月配不列月份。</dd>' +
+    '<dt>近期除息</dt><dd>三層，由確定到推算：本月已公告 → 下一次已公告 → ' +
+      '用前次除息日加一個配息間隔推算、每股金額沿用前期。' +
+      '本月的用正常字體，下次與推算的<span class="divest-exdim">調暗一階</span>；' +
+      '每股金額<span class="divest-exv-fix">加底線</span>代表金額已公告，' +
+      '推算出來的不會有底線。</dd>' +
+    '<dt>年估算</dt><dd>本月起往後 12 個月的該檔總額，與下方月份總覽同一份資料，' +
+      '所以它等於該檔在月份總覽那一列的橫向合計。含本月已入帳的那一筆：' +
+      '月份總覽第一格本來就是本月發放。跟「估算」不同，' +
+      '「估算」是今年度還沒領的部分。</dd>' +
     '<dt>資料來源</dt><dd>上市 ETF＝TWSE e添富；上櫃／債券 ETF＝Yahoo 歷史推估。</dd>' +
     '</dl></div>';
   wrap.innerHTML = html;

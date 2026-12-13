@@ -916,10 +916,24 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
    所以同一欄在不同列的位置永遠不一樣。改成固定欄寬的 grid，欄位名只留在表頭。
    窄螢幕用橫向捲動而不是換行：對齊就是這次要的東西，換行等於只有桌機做到。 */
 .divest-stocks { overflow-x: auto; }
-.divest-hrow, .divest-stock { min-width: 930px; }
+.divest-hrow, .divest-stock { min-width: 1290px; }
 .divest-hrow, .divest-shead {
   display: grid; align-items: center; gap: 0 10px;
-  grid-template-columns: 72px minmax(120px, 1fr) 72px 64px 100px 92px 152px 88px 88px 20px; }
+  grid-template-columns: 72px minmax(110px, 1fr) 62px 78px 126px 60px 98px 108px 152px 86px 86px 86px 20px; }
+/* 配息月份：接在頻率後面，字小一階，是補充不是主詞 */
+.divest-fmo { margin-left: 3px; font-size: 11px; color: var(--text3); }
+.divest-trend { font-size: 12px; }
+.divest-dir { font-size: 12px; font-variant-numeric: tabular-nums; }
+.divest-dirp { margin-left: 2px; font-weight: 700; }
+.divest-dirp-dn { color: #e0b020; }
+.divest-dirp-up { color: var(--accent2); }
+.divest-dirp-flat { color: var(--text); }
+/* 近期除息：本月的用正常亮度，下次已公告與推算的調暗一階 */
+.divest-exdim { opacity: .62; }
+.divest-exv { color: var(--accent2); font-weight: 700; }
+/* 底線＝每股金額已公告，不會再變 */
+.divest-exv-fix { text-decoration: underline; text-underline-offset: 2px; }
+.divest-yr12 { font-size: 12px; color: var(--accent); font-weight: 700; }
 .divest-freq { font-size: 12px; color: var(--text2); }
 .divest-hrow { padding: 6px 2px; font-size: 11px; color: var(--text3);
   border-bottom: 1px solid var(--border-strong); }

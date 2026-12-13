@@ -104,6 +104,26 @@ function _dtPending(code) {
   return { step: step, months: mo, cycles: cyc };
 }
 
+// 趨勢判定抽出來共用：股利估算的個股明細要顯示同一個結果，
+// 同一檔在兩頁不能有兩種說法。
+// 不讓那邊直接呼叫 _dtRow：_dtRow 會回頭取股利估算算好的殖利率，
+// 個股明細再呼叫 _dtRow 就繞成無窮迴圈。這裡只碰除息紀錄，不碰任何殖利率。
+//
+// pct＝最近一期與前一期的變動幅度。降轉平、升轉平、固定一律 0%：
+// 最近一期確實沒有動，往哪邊走過由趨勢那一欄講。
+function dtTrendOf(code) {
+  var recs = _dtRecs(code);
+  var seq = recs.map(function (x) { return x.amount; });
+  var tr = (seq.length >= 2 && typeof _esTrend === 'function') ? _esTrend(seq) : null;
+  var bucket;
+  if (seq.length < 2) bucket = seq.length ? '固定' : null;
+  else if (seq.length === 2) bucket = seq[1] > seq[0] ? '上升' : (seq[1] < seq[0] ? '下降' : '固定');
+  else bucket = DT_MAP[tr] || '固定';
+  var last = seq[seq.length - 1], prev = seq[seq.length - 2];
+  var pct = (prev > 0 && last != null) ? (last - prev) / prev * 100 : null;
+  return { bucket: bucket, trend: tr, seqN: seq.length, pct: pct, recs: recs };
+}
+
 function _dtRow(code) {
   var recs = _dtRecs(code);
   var last = recs[recs.length - 1], prev = recs[recs.length - 2];
@@ -118,11 +138,8 @@ function _dtRow(code) {
   // 但旁邊的表列著 0.770 → 0.923 → 1.710 → 3.050 四期連升，同一張卡兩種說法。
   // 標籤要跟看得到的證據一致，所以這裡改用整張表的期數。
   var seq = recs.map(function (x) { return x.amount; });
-  var tr = (seq.length >= 2 && typeof _esTrend === 'function') ? _esTrend(seq) : null;
-  var bucket;
-  if (seq.length < 2) bucket = seq.length ? '固定' : null;          // 只有一期：沒有變化可言，併入固定
-  else if (seq.length === 2) bucket = seq[1] > seq[0] ? '上升' : (seq[1] < seq[0] ? '下降' : '固定');
-  else bucket = DT_MAP[tr] || '固定';
+  var _t = dtTrendOf(code);
+  var tr = _t.trend, bucket = _t.bucket;
   var hold = (typeof _esHold === 'function') ? _esHold(seq) : null;
   var name = (typeof _esNameOf === 'function') ? _esNameOf(code)
     : ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].name) || '');
