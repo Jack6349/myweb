@@ -930,10 +930,36 @@ function _divFreqMonths(code, step) {
     ms = ms.slice(0, want);
   }
   ms.sort(function (a, b) { return a - b; });
-  // 列出的月份比應有的期數少＝新上市、還沒走完一輪，標「…」說清楚是紀錄不足。
-  // 不照間隔往後推補齊：00922 半年配的兩次除息落在 3 月與 10 月，差 7 個月，
-  // 推出來的月份會是錯的。
-  return ms.length ? { ms: ms, partial: ms.length < want } : null;
+
+  // ── 還沒走完一輪的補齊 ──
+  // 章程訂的是「哪幾個月」，不是「每隔幾個月」，所以不能無條件照頻率往後推。
+  // 00922 的條文是「每年 3 月、10 月起第 45 個營業日前進行分配」，
+  // 三年七次除息的間隔是 5,7,5,7,5,7：半年配只代表一年兩次，不保證等距。
+  // 反過來，季配與月配幾乎只有一種等距排法，實測也站得住腳
+  // （00918 十四個間隔全是 3、00927 十三個全是 3、00981A 三個全是 3）。
+  // 所以判斷依據取這一檔自己量到的間隔，不看頻率的名稱：
+  //   量到的間隔全部等於頻率 → 往後推補齊，推出來的標「*」。
+  //   量到的間隔有一個不等於頻率 → 不推，列已發生的並標「…」。
+  var gaps = [];
+  for (var i = 1; i < all.length; i++) {
+    var a = all[i - 1].exDate, b = all[i].exDate;
+    gaps.push((+b.slice(0, 4) * 12 + +b.slice(5, 7)) - (+a.slice(0, 4) * 12 + +a.slice(5, 7)));
+  }
+  var even = gaps.length ? gaps.every(function (g) { return g === step; }) : null;
+  var derived = [];
+  if (ms.length < want && even !== false) {
+    var set = {};
+    ms.forEach(function (m) { set[m] = 1; });
+    var cur = ms[ms.length - 1], guard = 0;
+    while (Object.keys(set).length < want && guard++ < 12) {
+      cur = ((cur - 1 + step) % 12) + 1;
+      if (set[cur]) break;                           // 繞回已有的月份：不再往下推
+      set[cur] = 1; derived.push(cur);
+    }
+    ms = Object.keys(set).map(Number).sort(function (x, y) { return x - y; });
+  }
+  return ms.length ? { ms: ms, derived: derived, partial: ms.length < want,
+                       measured: !!even } : null;
 }
 
 // 日期加月份（推算下次除息日用）。落到不存在的日期時退回該月最後一天。
@@ -1189,10 +1215,24 @@ function renderDividendEst() {
     // 推不出間隔時退回「次/年」的數字，不留空白
     var freqTxt = (typeof DIV_FREQ_NAME !== 'undefined' && DIV_FREQ_NAME[m.step]) ||
       (m.step ? (12 / m.step) + ' 次/年' : '—');
-    if (m.fmo) freqTxt += '<span class="divest-fmo" title="'
-      + (m.fmo.partial ? '近兩年只有這幾期除息紀錄，其餘月份還沒發生；不照間隔往後推補齊，推出來的會是錯的'
-                       : '近兩年實際的除息月')
-      + '">(' + m.fmo.ms.join(',') + (m.fmo.partial ? '…' : '') + ')</span>';
+    if (m.fmo) {
+      var fo = m.fmo, dv = {};
+      fo.derived.forEach(function (x) { dv[x] = 1; });
+      // 推出來的月份標「*」，不用調暗：近期除息那一欄的暗色是「尚未公告」的意思，
+      // 同一列並排兩種暗色，兩個意義會混在一起。
+      var mtxt = fo.ms.map(function (x) {
+        return dv[x] ? '<span class="divest-fmo-d">' + x + '*</span>' : x;
+      }).join(',');
+      var ftip = fo.derived.length
+        ? '標 * 的月份還沒實際除息過，是依' + (fo.measured ? '這一檔實測的間隔' : '宣告的頻率')
+          + '（' + m.step + ' 個月）往後推的'
+          + (fo.measured ? '' : '；這一檔自己的間隔還沒量到，只有一期紀錄')
+        : fo.partial
+          ? '這一檔實測的除息間隔不等於宣告的頻率，不照間隔往後推：推出來會錯月份。列出的是已經發生的'
+          : '近兩年實際的除息月';
+      freqTxt += '<span class="divest-fmo" title="' + ftip + '">('
+        + mtxt + (fo.partial ? '…' : '') + ')</span>';
+    }
     // 趨勢與走向
     var tn = m.tnd, tb = tn && tn.bucket, tbd = (tb && typeof DT_BUCKET !== 'undefined') ? DT_BUCKET[tb] : null;
     var trHtml = tb ? '<span class="dt-dir dt-dir-' + tbd.cls + '" title="近兩年 ' + tn.seqN + ' 期">'
@@ -1293,10 +1333,17 @@ function renderDividendEst() {
       '這兩欄<b>不能告訴你</b>金額變化的原因：收益平準金用掉多少、資本利得多寡、' +
       '成分股換股，都會讓配息變動，這裡只看得到結果。' +
       '只有一期紀錄的併入固定，走向寫「—」：沒有前一期可以比；一期都沒有的兩欄都是「—」。</dd>' +
-    '<dt>配息頻率的括號</dt><dd>近兩年實際的<b>除息月</b>，不是發放月，' +
-      '也不是官方規格的文字。月配不列月份。月份數比頻率應有的期數少時標「…」' +
-      '（新上市、還沒走完一輪），不照間隔往後推補齊：00922 半年配的兩次除息落在 3 月與 10 月，' +
-      '差 7 個月，推出來的月份會是錯的。</dd>' +
+    '<dt>配息頻率的括號</dt><dd>實際的<b>除息月</b>，不是發放月，也不是官方規格的文字。' +
+      '月配不列月份。新上市、還沒走完一輪的檔會補齊，' +
+      '補出來的月份標<span class="divest-fmo-d">*</span>（滑過去看依據），' +
+      '實際除息過之後自己就會變成實測值。' +
+      '<br>補不補看這一檔<b>自己量到的間隔</b>，不看頻率的名稱：' +
+      '全部等於頻率才補，有一個不等於就不補、改標「…」只列已發生的。' +
+      '原因是章程訂的是「哪幾個月」而不是「每隔幾個月」：' +
+      '00922 的條文寫「每年 3 月、10 月起第 45 個營業日前進行分配」，' +
+      '三年七次除息的間隔是 5、7、5、7、5、7，半年配只代表一年兩次，不保證等距。' +
+      '季配與月配一年裡幾乎只有一種等距排法，實測也站得住腳' +
+      '（00918 十四個間隔全是 3、00927 十三個全是 3），所以推得過去。</dd>' +
     '<dt>近期除息</dt><dd>三層，由確定到推算：本月已公告 → 下一次已公告 → ' +
       '用前次除息日加一個配息間隔推算、每股金額沿用前期。' +
       '本月的用正常字體，下次與推算的<span class="divest-exdim">調暗一階</span>；' +

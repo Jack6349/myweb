@@ -922,6 +922,9 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
   grid-template-columns: 72px minmax(110px, 1fr) 62px 78px 126px 60px 98px 108px 152px 86px 86px 86px 20px; }
 /* 配息月份：接在頻率後面，字小一階，是補充不是主詞 */
 .divest-fmo { margin-left: 3px; font-size: 11px; color: var(--text3); }
+/* 推算出來的月份：用記號而不是亮度區分。近期除息那一欄的暗色是「尚未公告」，
+   同一列並排兩種暗色會把兩個意義混在一起 */
+.divest-fmo-d { color: var(--text2); }
 .divest-trend { font-size: 12px; }
 .divest-dir { font-size: 12px; font-variant-numeric: tabular-nums; }
 .divest-dirp { margin-left: 2px; font-weight: 700; }
