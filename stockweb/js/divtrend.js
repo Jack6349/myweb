@@ -224,7 +224,8 @@ function dtRender() {
   var cards = rows.map(function (row) {
     return '<div class="dt-card">'
       + '<div class="es-detail" data-code="' + row.code + '">'
-        + '<div class="es-dhead"><span class="es-dcode">' + row.code + '</span>'
+        + '<div class="es-dhead"><span class="es-dcode code-link" title="看線圖"'
+          + ' onclick="event.stopPropagation();openChartPop(\'' + row.code + '\')">' + row.code + '</span>'
           + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
           + '<span class="dt-sp"></span>' + _dtDirHtml(row)
           + '<span class="dt-kv"><span class="dt-k">預估年配</span>' + _dtPct(row.yEst) + '</span>'
