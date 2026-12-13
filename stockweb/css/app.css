@@ -3526,3 +3526,4 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-wait-t { font-variant-numeric: tabular-nums; }
 .dt-card-flat { padding: 10px 14px; }
 .dt-card-flat .es-dhead { border-bottom: 0; margin: 0; padding: 0; }
+.dt-late { color: #e0b020 !important; }

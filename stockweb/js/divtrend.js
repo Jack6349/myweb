@@ -87,6 +87,23 @@ function _dtNoPay(code) {
   return !!(m && /不配|不分配/.test(String(m.dist || '')));
 }
 
+// 還沒配過的檔：「尚未配息」四個字沒有資訊，旁邊三個「—」已經說完同一件事。
+// 有資訊的是宣告頻率、上市多久、依那個頻率算應該已經配過幾次。
+// 00405A 季配、上市 6 個月、兩個應配週期過了還沒紀錄，跟 00402A 年配、上市 6 個月、
+// 第一個年度都還沒走完，是兩回事，但舊標籤把它們寫成同一句話。
+function _dtPending(code) {
+  var m = (typeof _divMeta !== 'undefined' && _divMeta[code]) || null;
+  var step = (typeof _divFreqOverride === 'function') ? _divFreqOverride(code) : null;
+  var lis = m && m.listed ? String(m.listed).replace(/\./g, '-') : null;
+  var mo = null;
+  if (lis) {
+    var t = Date.parse(lis);
+    if (!isNaN(t)) mo = Math.floor((Date.now() - t) / 86400000 / 30.44);
+  }
+  var cyc = (step && mo != null) ? Math.floor(mo / step) : null;
+  return { step: step, months: mo, cycles: cyc };
+}
+
 function _dtRow(code) {
   var recs = _dtRecs(code);
   var last = recs[recs.length - 1], prev = recs[recs.length - 2];
@@ -211,7 +228,15 @@ function _dtDirHtml(row) {
     return '<span class="dt-dir dt-dir-na" title="官方規格的收益分配欄寫明不分配收益，不是還沒配">不配息</span>';
   }
   if (!row.bucket) {
-    return '<span class="dt-dir dt-dir-na" title="這一檔還沒配過息，沒有變化可言">尚未配息</span>';
+    var p = _dtPending(row.code);
+    var lb = p.step ? DIV_FREQ_NAME[p.step] : '頻率未知';
+    var det = [];
+    if (p.months != null) det.push('上市 ' + p.months + ' 個月');
+    if (p.cycles != null) det.push(p.cycles >= 1 ? '已過 ' + p.cycles + ' 期無紀錄' : '首期未到');
+    var late = p.cycles >= 1;
+    return '<span class="dt-dir dt-dir-na" title="宣告的配息頻率，取自官方規格或手動設定">'
+      + lb + '</span>'
+      + (det.length ? '<span class="dt-few' + (late ? ' dt-late' : '') + '">' + det.join('，') + '</span>' : '');
   }
   var b = DT_BUCKET[row.bucket];
   var tip = row.seqN === 1 ? '只有一期紀錄，沒有前一期可以比，併入固定'
@@ -296,13 +321,14 @@ function dtRender() {
       + ' onclick="event.stopPropagation();openChartPop(\'' + row.code + '\')">' + row.code + '</span>'
       + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
       + '<span class="dt-sp"></span>' + _dtDirHtml(row)
-      // 不配息的不列三個年配：分子永遠是零，列出來只是三個「—」佔版面
-      + (row.noPay ? ''
+      // 不配息與還沒配過的都不列三個年配：三個「—」佔一整排，卻只重複標籤已經說過的事
+      + ((row.noPay || !row.recs.length) ? ''
         : '<span class="dt-kv"><span class="dt-k">成本預估年配</span>' + _dtPct(row.yCost) + '</span>'
           + '<span class="dt-kv"><span class="dt-k">現價預估年配</span>' + _dtPct(row.yEst) + '</span>'
           + '<span class="dt-kv"><span class="dt-k">保守年配</span>' + _dtPct(row.yCons) + '</span>')
       + '</div>';
-    if (row.noPay) return '<div class="dt-card dt-card-flat">' + head + '</div>';
+    // 沒有任何紀錄的也只列一行：圖與表都是空的，兩個空框不會讓人多知道什麼
+    if (row.noPay || !row.recs.length) return '<div class="dt-card dt-card-flat">' + head + '</div>';
     return '<div class="dt-card">'
       + '<div class="es-detail" data-code="' + row.code + '">' + head
         + '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div>'
@@ -348,8 +374,13 @@ function _dtNote() {
     + '「降轉平」是降過但同一個金額已連配三期以上，當作已止穩；「升轉平」同理。'
     + '只有兩期的直接比高低，歸「上升」或「下降」；只有一期的沒有變化可言，歸「固定」。'
     + '還沒配過息的檔不參與排序，一律在最後，只有依代碼排序時才照代號歸位。'
-    + '官方規格寫明不分配收益的（例 00407A）標「不配息」，排在最後面，'
-    + '只列一行標題，不給三個年配，也沒有走勢圖與紀錄表：那些欄位對它永遠是空的。</dd>'
+    + '官方規格寫明不分配收益的（例 00407A）標「不配息」，排在最後面。</dd>'
+    + '<dt>還沒配過的那幾檔寫什麼</dt><dd>不寫「尚未配息」：那句話旁邊的空欄已經說完了。'
+    + '改寫宣告頻率、上市幾個月，以及依那個頻率算應該已經配過幾次。'
+    + '00405A 季配、上市 6 個月、兩個應配週期過了仍無紀錄，與 00402A 年配、上市 6 個月、'
+    + '第一個年度還沒走完，是兩回事。期數由上市至今的月數除以配息間隔推算，'
+    + '不是逐一對官方的收益評價日，所以跨在評價日前後時可能差一期。'
+    + '這幾檔與不配息的都只列一行：圖與表是空的，三個年配也算不出來。</dd>'
     + '<dt>走向看的是這張卡上的兩年</dt><dd>用右邊那張表的所有期數判定。'
     + '「關注股票」那一頁依配息頻率取較短的區間（半年配只看近 12 個月，等於 2 期），'
     + '所以同一檔在兩邊可能寫不同的字：00923 近兩年 0.770、0.923、1.710、3.050 四期連升，'
