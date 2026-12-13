@@ -78,6 +78,15 @@ function _dtRecs(code) {
     .slice().sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; });
 }
 
+// 官方規格寫明不分配收益的（例：00407A 主動凱基台灣，收益分配欄「不分配收益」）。
+// 這種檔不是「還沒配」，是這輩子都不會配，三個年配算出來都是零或無意義，
+// 走向也沒有東西可走。與「尚未配息」分開：一個在等，一個不會來。
+function _dtNoPay(code) {
+  if (typeof _divFreqOverride === 'function' && _divFreqOverride(code)) return false;
+  var m = (typeof _divMeta !== 'undefined' && _divMeta[code]) || null;
+  return !!(m && /不配|不分配/.test(String(m.dist || '')));
+}
+
 function _dtRow(code) {
   var recs = _dtRecs(code);
   var last = recs[recs.length - 1], prev = recs[recs.length - 2];
@@ -109,12 +118,13 @@ function _dtRow(code) {
   // 分子與現價版同一個年化每股配息，分母換成券商的持股成本均價。
   // 同一個數字不自己再算一套，兩套遲早會對不起來。
   var yCost = (m && m.cyld != null) ? m.cyld : null;
+  var nop = _dtNoPay(code);
   return {
     code: code, name: name, cut: cut, cutPct: cutPct, r: r,
-    bucket: bucket, trend: tr, seqN: seq.length, hold: hold,
+    bucket: bucket, trend: tr, seqN: seq.length, hold: hold, noPay: _dtNoPay(code),
     recs: recs, last: last, prev: prev,
-    yEst: yEst, yCost: yCost,
-    yCons: (r && r.yCons != null) ? r.yCons : _dtConsFallback(code, recs)
+    yEst: nop ? null : yEst, yCost: nop ? null : yCost,
+    yCons: nop ? null : ((r && r.yCons != null) ? r.yCons : _dtConsFallback(code, recs))
   };
 }
 
@@ -152,7 +162,11 @@ function _dtCmp(a, b) {
   // 還沒配過息的檔沒有配息可比，任何一種排序都放最後（只有依代碼排序時照代號歸位）
   var ea = !a.recs.length, eb = !b.recs.length;
   if (ea !== eb) return ea ? 1 : -1;
-  if (ea && eb) return a.code < b.code ? -1 : 1;
+  if (ea && eb) {
+    // 同樣沉底，「不配息」再排在「尚未配息」之後：一個不會來，一個在等
+    if (!a.noPay !== !b.noPay) return a.noPay ? 1 : -1;
+    return a.code < b.code ? -1 : 1;
+  }
   var va, vb;
   if (k === 'dir') { va = _dtScore(a); vb = _dtScore(b); }
   else { va = a[k]; vb = b[k]; }
@@ -193,6 +207,9 @@ function _dtCutHtml(row) {
 }
 
 function _dtDirHtml(row) {
+  if (row.noPay) {
+    return '<span class="dt-dir dt-dir-na" title="官方規格的收益分配欄寫明不分配收益，不是還沒配">不配息</span>';
+  }
   if (!row.bucket) {
     return '<span class="dt-dir dt-dir-na" title="這一檔還沒配過息，沒有變化可言">尚未配息</span>';
   }
@@ -275,16 +292,19 @@ function dtRender() {
     + '<span class="dt-bar-n">' + rows.length + ' 檔</span></div>';
 
   var cards = rows.map(function (row) {
-    return '<div class="dt-card">'
-      + '<div class="es-detail" data-code="' + row.code + '">'
-        + '<div class="es-dhead"><span class="es-dcode code-link" title="看線圖"'
-          + ' onclick="event.stopPropagation();openChartPop(\'' + row.code + '\')">' + row.code + '</span>'
-          + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
-          + '<span class="dt-sp"></span>' + _dtDirHtml(row)
-          + '<span class="dt-kv"><span class="dt-k">成本預估年配</span>' + _dtPct(row.yCost) + '</span>'
+    var head = '<div class="es-dhead"><span class="es-dcode code-link" title="看線圖"'
+      + ' onclick="event.stopPropagation();openChartPop(\'' + row.code + '\')">' + row.code + '</span>'
+      + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
+      + '<span class="dt-sp"></span>' + _dtDirHtml(row)
+      // 不配息的不列三個年配：分子永遠是零，列出來只是三個「—」佔版面
+      + (row.noPay ? ''
+        : '<span class="dt-kv"><span class="dt-k">成本預估年配</span>' + _dtPct(row.yCost) + '</span>'
           + '<span class="dt-kv"><span class="dt-k">現價預估年配</span>' + _dtPct(row.yEst) + '</span>'
-          + '<span class="dt-kv"><span class="dt-k">保守年配</span>' + _dtPct(row.yCons) + '</span>'
-        + '</div>'
+          + '<span class="dt-kv"><span class="dt-k">保守年配</span>' + _dtPct(row.yCons) + '</span>')
+      + '</div>';
+    if (row.noPay) return '<div class="dt-card dt-card-flat">' + head + '</div>';
+    return '<div class="dt-card">'
+      + '<div class="es-detail" data-code="' + row.code + '">' + head
         + '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div>'
           + '<div class="divest-hist" data-code="' + row.code + '"><div class="modal-loading">讀取中…</div></div></div>'
         + '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div>'
@@ -327,7 +347,9 @@ function _dtNote() {
     + '下降（同級再比降幅，降多的在前）、降轉平、固定、升轉平、平轉升、上升、連升。升冪反向。'
     + '「降轉平」是降過但同一個金額已連配三期以上，當作已止穩；「升轉平」同理。'
     + '只有兩期的直接比高低，歸「上升」或「下降」；只有一期的沒有變化可言，歸「固定」。'
-    + '還沒配過息的檔不參與排序，一律在最後，只有依代碼排序時才照代號歸位。</dd>'
+    + '還沒配過息的檔不參與排序，一律在最後，只有依代碼排序時才照代號歸位。'
+    + '官方規格寫明不分配收益的（例 00407A）標「不配息」，排在最後面，'
+    + '只列一行標題，不給三個年配，也沒有走勢圖與紀錄表：那些欄位對它永遠是空的。</dd>'
     + '<dt>走向看的是這張卡上的兩年</dt><dd>用右邊那張表的所有期數判定。'
     + '「關注股票」那一頁依配息頻率取較短的區間（半年配只看近 12 個月，等於 2 期），'
     + '所以同一檔在兩邊可能寫不同的字：00923 近兩年 0.770、0.923、1.710、3.050 四期連升，'
