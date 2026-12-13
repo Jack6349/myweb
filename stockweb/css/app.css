@@ -3504,3 +3504,4 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-dir-dn { color: var(--down); }
 .dt-dir-flat, .dt-dir-na { color: var(--text3); }
 .dt-few { font-size: 11px; color: var(--text3); margin-left: 4px; }
+.dt-cutp { font-size: 11px; margin-left: 2px; font-variant-numeric: tabular-nums; }

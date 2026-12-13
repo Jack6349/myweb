@@ -36,15 +36,17 @@ var DT_KEYS = [
 // 來源與換股試算同一份持股股數表，不自己從券商庫存列重組：
 // 庫存列的欄位名稱是 quantity 不是 shares，自己數一次就有數錯的機會。
 function _dtCodes() {
+  // 不列入的個股沿用持股評比那份名單，不自己再寫一份
+  var skip = (typeof HD_EXCLUDE !== 'undefined' && HD_EXCLUDE) || {};
   var sm = (typeof _sharesMap !== 'undefined' && _sharesMap) || null;
   if (sm && Object.keys(sm).length) {
-    return Object.keys(sm).filter(function (c) { return sm[c] > 0; });
+    return Object.keys(sm).filter(function (c) { return sm[c] > 0 && !skip[c]; });
   }
   var ps = (typeof _positions !== 'undefined' && _positions) || [];
   var seen = {}, out = [];
   ps.forEach(function (p) {
     var c = String(p.code), q = (p.quantity != null) ? p.quantity : p.shares;
-    if (!c || seen[c] || !(q > 0)) return;
+    if (!c || seen[c] || skip[c] || !(q > 0)) return;
     seen[c] = 1; out.push(c);
   });
   return out;
@@ -64,6 +66,8 @@ function _dtRow(code) {
   var today = (typeof _divTwDate === 'function') ? _divTwDate().iso : '';
   var cut = (last && prev && last.amount < prev.amount)
     ? (last.exDate > today ? 'red' : 'yellow') : null;
+  // 警示排序看的是降了多少，不是降了沒有：只看有沒有的話，排出來跟走向那一欄一模一樣
+  var cutPct = cut ? (prev.amount - last.amount) / prev.amount * 100 : null;
   var r = (typeof esMetricsFor === 'function') ? esMetricsFor(code) : null;
   var trend = r && r.trend;
   var dir, few = 0;
@@ -78,7 +82,7 @@ function _dtRow(code) {
   var m = (s && typeof _divStockMetrics === 'function') ? _divStockMetrics(s) : null;
   var yEst = (m && m.yld != null) ? m.yld : _dtEstFallback(code, recs);
   return {
-    code: code, name: name, cut: cut, dir: dir, few: few, trend: trend, r: r,
+    code: code, name: name, cut: cut, cutPct: cutPct, dir: dir, few: few, trend: trend, r: r,
     recs: recs, last: last, prev: prev,
     yEst: yEst,
     yCons: (r && r.yCons != null) ? r.yCons : null
@@ -102,8 +106,12 @@ function _dtEstFallback(code, recs) {
 function _dtCmp(a, b) {
   var k = _dtSortKey, sgn = _dtSortAsc ? 1 : -1;
   if (k === 'code') return (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) * sgn;
+  // 還沒配過息的檔沒有配息可比，任何一種排序都放最後（只有依代碼排序時照代號歸位）
+  var ea = !a.recs.length, eb = !b.recs.length;
+  if (ea !== eb) return ea ? 1 : -1;
+  if (ea && eb) return a.code < b.code ? -1 : 1;
   var va, vb;
-  if (k === 'alert') { va = a.cut === 'red' ? 2 : a.cut === 'yellow' ? 1 : 0; vb = b.cut === 'red' ? 2 : b.cut === 'yellow' ? 1 : 0; }
+  if (k === 'alert') { va = a.cutPct; vb = b.cutPct; }
   else if (k === 'dir') { va = a.dir; vb = b.dir; }
   else { va = a[k]; vb = b[k]; }
   var na = (va == null), nb = (vb == null);
@@ -130,7 +138,8 @@ function _dtCutHtml(row) {
     + (row.cut === 'red'
       ? '。這一期已公告、還沒除息，調整還來得及。'
       : '。這一期已經除息，這筆已經少領了。');
-  return '<span class="dt-cut dt-cut-' + row.cut + '" title="' + t + '">⚠</span>';
+  return '<span class="dt-cut dt-cut-' + row.cut + '" title="' + t + '">⚠'
+    + (pct == null ? '' : '<span class="dt-cutp">' + Math.abs(pct).toFixed(0) + '%</span>') + '</span>';
 }
 
 function _dtDirHtml(row) {
@@ -212,10 +221,13 @@ function _dtNote() {
     + '<dt>警示三角</dt><dd>最近一期比前一期少才會出現。'
     + '<span class="dt-cut dt-cut-red">⚠</span>＝那一期已經公告、但還沒除息，現在調整還來得及；'
     + '<span class="dt-cut dt-cut-yellow">⚠</span>＝那一期已經除息，這一筆已經少領了。'
-    + '這裡的紅黃是急迫度，不是漲跌。滑鼠移上去會顯示前後兩期金額與減少幅度。</dd>'
+    + '這裡的紅黃是急迫度，不是漲跌。三角後面那個百分比是這一期比前一期少了多少，'
+    + '依「警示」排序就是依這個數字由大到小排，不是依紅黃排：'
+    + '只看有沒有警示的話，排出來會跟「走向」那一欄一模一樣。</dd>'
     + '<dt>走向怎麼分組</dt><dd>升（連升、轉升）、持平（固定、升後平、降後平）、降（轉降、連降）。'
     + '「降後平」歸在持平：它降過，但同一個金額已經連配三期以上，當作已經止穩。'
-    + '只配過兩期的推不出連升連降，直接比那兩期的高低，標「僅 N 期」；只有一期的沒有前一期可比。</dd>'
+    + '只配過兩期的推不出連升連降，直接比那兩期的高低，標「僅 N 期」；只有一期的沒有前一期可比。'
+    + '還沒配過息的檔不論怎麼排都在最後，只有依代碼排序時才照代號歸位。</dd>'
     + '<dt>這一頁不能告訴你什麼</dt><dd>配息變少不等於該換，變多也不等於該留：'
     + '金額變化跟配息來源（本業賺的還是本金配回來）是兩件事，那在配息資料那一頁。'
     + '警示也只看最近一期對前一期，不看配息頻率有沒有改過，'
