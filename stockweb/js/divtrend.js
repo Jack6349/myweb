@@ -27,7 +27,8 @@ try {
 var DT_KEYS = [
   { k: 'dir',   label: '警示／走向' },
   { k: 'code',  label: '代碼' },
-  { k: 'yEst',  label: '預估年配' },
+  { k: 'yCost', label: '成本預估年配' },
+  { k: 'yEst',  label: '現價預估年配' },
   { k: 'yCons', label: '保守年配' }
 ];
 
@@ -104,11 +105,15 @@ function _dtRow(code) {
     .filter(function (x) { return x.code === code; })[0];
   var m = (s && typeof _divStockMetrics === 'function') ? _divStockMetrics(s) : null;
   var yEst = (m && m.yld != null) ? m.yld : _dtEstFallback(code, recs);
+  // 成本版直接取股利估算算好的那一份（那邊叫「成本殖利率」）：
+  // 分子與現價版同一個年化每股配息，分母換成券商的持股成本均價。
+  // 同一個數字不自己再算一套，兩套遲早會對不起來。
+  var yCost = (m && m.cyld != null) ? m.cyld : null;
   return {
     code: code, name: name, cut: cut, cutPct: cutPct, r: r,
     bucket: bucket, trend: tr, seqN: seq.length, hold: hold,
     recs: recs, last: last, prev: prev,
-    yEst: yEst,
+    yEst: yEst, yCost: yCost,
     yCons: (r && r.yCons != null) ? r.yCons : _dtConsFallback(code, recs)
   };
 }
@@ -276,7 +281,8 @@ function dtRender() {
           + ' onclick="event.stopPropagation();openChartPop(\'' + row.code + '\')">' + row.code + '</span>'
           + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
           + '<span class="dt-sp"></span>' + _dtDirHtml(row)
-          + '<span class="dt-kv"><span class="dt-k">預估年配</span>' + _dtPct(row.yEst) + '</span>'
+          + '<span class="dt-kv"><span class="dt-k">成本預估年配</span>' + _dtPct(row.yCost) + '</span>'
+          + '<span class="dt-kv"><span class="dt-k">現價預估年配</span>' + _dtPct(row.yEst) + '</span>'
           + '<span class="dt-kv"><span class="dt-k">保守年配</span>' + _dtPct(row.yCons) + '</span>'
         + '</div>'
         + '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div>'
@@ -326,6 +332,12 @@ function _dtNote() {
     + '「關注股票」那一頁依配息頻率取較短的區間（半年配只看近 12 個月，等於 2 期），'
     + '所以同一檔在兩邊可能寫不同的字：00923 近兩年 0.770、0.923、1.710、3.050 四期連升，'
     + '在那一頁因為只採到最後兩期而標成轉升。這一頁的標籤要跟旁邊看得到的表一致，所以採整張表。</dd>'
+    + '<dt>三個年配是三個問題</dt><dd>分子都一樣（最近一期每股 × 一年期數），差在分母與取樣。'
+    + '「成本預估年配」分母是券商的持股成本均價，回答手上這批能領多少，與股利估算的「成本殖利率」同一份數字；'
+    + '「現價預估年配」分母是現價，回答現在進場能領多少；'
+    + '「保守年配」用近兩年最低的那一期當分子、現價當分母，回答每一期都像最差那一期時剩多少。'
+    + '成本版低於現價版代表這檔從你買進之後跌了，高於則是漲了，兩者的差距就是價格變動，與配息政策無關。'
+    + '已出清的沒有成本基準，寫「—」。</dd>'
     + '<dt>這一頁不能告訴你什麼</dt><dd>配息變少不等於該換，變多也不等於該留：'
     + '金額變化跟配息來源（本業賺的還是本金配回來）是兩件事，那在配息資料那一頁。'
     + '警示也只看最近一期對前一期，不看配息頻率有沒有改過，'
