@@ -3517,3 +3517,10 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-card .dt-k { font-size: 15px; color: var(--text2); margin-right: 5px; }
 .dt-dir-dn2 { color: #e0b020; }
 .dt-dir-up2 { color: var(--text2); }
+
+/* 配息變化：等待與讀取的進度 */
+.dt-wait { padding: 18px 4px; color: var(--text2); font-size: 14px; text-align: center; }
+.dt-prog { height: 6px; border-radius: 3px; background: var(--line); margin: 10px auto; max-width: 320px; overflow: hidden; }
+.dt-prog i { display: block; height: 100%; background: var(--accent2); transition: width .3s; }
+.dt-prog-warn i { background: #e0b020; }
+.dt-wait-t { font-variant-numeric: tabular-nums; }
