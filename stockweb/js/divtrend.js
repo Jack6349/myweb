@@ -32,13 +32,19 @@ var DT_KEYS = [
   { k: 'yCons', label: '保守年配' }
 ];
 
-// 目前持股（已出清的不列：配息再怎麼變都與現在無關）
+// 目前持股（已出清的不列：配息再怎麼變都與現在無關）。
+// 來源與換股試算同一份持股股數表，不自己從券商庫存列重組：
+// 庫存列的欄位名稱是 quantity 不是 shares，自己數一次就有數錯的機會。
 function _dtCodes() {
+  var sm = (typeof _sharesMap !== 'undefined' && _sharesMap) || null;
+  if (sm && Object.keys(sm).length) {
+    return Object.keys(sm).filter(function (c) { return sm[c] > 0; });
+  }
   var ps = (typeof _positions !== 'undefined' && _positions) || [];
   var seen = {}, out = [];
   ps.forEach(function (p) {
-    var c = String(p.code);
-    if (!c || seen[c] || !(p.shares > 0)) return;
+    var c = String(p.code), q = (p.quantity != null) ? p.quantity : p.shares;
+    if (!c || seen[c] || !(q > 0)) return;
     seen[c] = 1; out.push(c);
   });
   return out;
@@ -147,7 +153,10 @@ function dtRender() {
   var wrap = document.getElementById('dchg-wrap');
   if (!wrap) return;
   if (!_dtRows.length) {
-    wrap.innerHTML = '<div class="modal-loading">' + (_dtBusy ? '讀取配息紀錄…' : '沒有持股') + '</div>';
+    wrap.innerHTML = '<div class="modal-loading">'
+      + (_dtBusy ? '讀取配息紀錄…'
+                 : '讀不到持股。這一頁的持股來自券商庫存，先回「股利估算」等它載完，再回來按重新整理。')
+      + '</div>';
     return;
   }
   var rows = _dtRows.filter(function (r) { return r.name !== undefined; }).slice().sort(_dtCmp);
@@ -239,6 +248,11 @@ async function startDivTrend(force) {
   var info = document.getElementById('dchg-info');
   var codes = _dtCodes();
   try {
+    // 沒有持股就不要去搬那幾份資料檔：它們要跑快一分鐘，跑完也沒有東西可以算
+    if (!codes.length) {
+      if (info) info.textContent = '讀不到持股';
+      return;
+    }
     if (info) info.textContent = '讀取配息紀錄…';
     for (var i = 0; i < codes.length; i++) {
       if (typeof _divGetRecs === 'function') {
@@ -257,13 +271,16 @@ async function startDivTrend(force) {
       var wrap = document.getElementById('dchg-wrap');
       if (wrap) _dtFill(wrap, codes[k]);
     }
-    _dtDone = true;
+    _dtDone = codes.length > 0;
     if (info) info.textContent = codes.length + ' 檔，資料與關注股票同一份';
   } catch (e) {
     hush('divtrend', e);
     if (info) info.textContent = '載入失敗：' + (e && e.message ? e.message : e);
+  } finally {
+    // 提早結束（沒有持股）也要走到這裡，否則畫面會卡在載入中
+    _dtBusy = false;
+    dtRender();
   }
-  _dtBusy = false;
 }
 
 window.addEventListener('resize', function () {
