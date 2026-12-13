@@ -715,6 +715,7 @@ async function startInventory() {
   renderInvTable();
   _updateInvSortArrows();
   renderSummary('inv-summary');
+  invFitWrap();   // 合計列這時才顯示出來，表頭要停的位置得重量一次
   if (typeof renderTopbarTotals === 'function') renderTopbarTotals();
   info.textContent = '已連線｜' + _positions.length + ' 檔庫存';
   _invStarted = true;

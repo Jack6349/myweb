@@ -290,6 +290,10 @@ html, body { overflow-x: clip; }
 /* 加上 inv-scroll 後容器本身又成了捲動容器，sticky 基準從頁面換回容器，
    偏移值會把表頭往下推進資料裡。這種情況容器沒有高度上限、不垂直捲動，歸零就對了。 */
 #inv-view > .inv-table-wrap.inv-scroll > .inv-table > thead > tr > th { top: 0; }
+/* 22 欄 × 左右各 1px 省下 44px。不省的話表格最小寬 1598，而 1650 視窗扣掉左右留白 56
+   與頁面捲軸 15 只剩 1579，差 19px 就得多一條橫向捲軸。與關注股票那三張同一個做法。 */
+#inv-view > .inv-table-wrap > .inv-table > thead > tr > th,
+#inv-view > .inv-table-wrap > .inv-table > tbody > tr > td { padding-left: 7px; padding-right: 7px; }
 /* 表格共同骨架。原本 8 個表格各自宣告同一組 width + border-collapse。
    字級、tabular-nums、table-layout 等差異留在各自規則裡，沒有合併 —— 它們是真的不同。 */
 .inv-table, .tx-settle-table, .tx-otable, .bid-table, .rs-table,
