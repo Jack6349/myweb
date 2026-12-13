@@ -66,18 +66,47 @@ async function fetchEtfDividendList(force) {
     try { var c = JSON.parse(localStorage.getItem(lsKey) || 'null'); if (c && c.day === day) { _divEstRows = c; return c.rows; } } catch (e) {}
   }
   var yr = _divTwDate().y;
-  var url = 'https://www.twse.com.tw/zh/ETFortune/dividendList?stkNo=&startDate=' + (yr - 1) + '&endDate=' + yr;
-  var r = await fetch(NEWS_GAS_URL + '?urltext=' + encodeURIComponent(url));
-  if (!r.ok) throw new Error('e添富 HTTP ' + r.status);
-  var text = await r.text();
-  // GAS 端錯誤（如 urlfetch 配額爆掉）會回 JSON {"error":...} → 丟出可讀訊息，不要當 HTML 解析
-  if (text.charAt(0) === '{') {
-    var je = null;
-    try { je = JSON.parse(text); } catch (pe) { hush('dividend-est', pe); }
-    if (je && je.error) throw new Error(je.error);
+  var qs = '?stkNo=&startDate=' + (yr - 1) + '&endDate=' + yr;
+  // 先直連，代抓留作後路。
+  //
+  // 2026-12-13 安燈：這份清單連三次抓不到，訊息寫「回應無資料」。實際回來的是
+  //   「因為安全性考量，您所執行的頁面無法呈現 ... 錯誤代碼：7692643790666366487」
+  // 證交所的防護擋掉了代抓用的 Google 伺服器 IP，是間歇性的（同一天稍早抓得到）。
+  // 從使用者自己的瀏覽器直連 /rwd/ 這支拿得到完整 894 筆，證交所這支帶 CORS 標頭。
+  // 把 Google 從路徑上拿掉，失敗率才不是別人說了算。
+  var directUrl = 'https://www.twse.com.tw/rwd/zh/ETFortune/dividendList' + qs;
+  var proxyUrl = 'https://www.twse.com.tw/zh/ETFortune/dividendList' + qs;
+  var rows = [], text = '', viaProxy = false;
+  try {
+    var dr = await _divFetchT(directUrl, 40000);
+    if (!dr.ok) throw new Error('direct HTTP ' + dr.status);
+    text = await dr.text();
+    rows = parseEtfDividendHtml(text);
+    if (!rows.length) throw new Error('direct 無表格');
+  } catch (de) {
+    viaProxy = true;
+    var r = await _divFetchT(NEWS_GAS_URL + '?urltext=' + encodeURIComponent(proxyUrl), 40000);
+    if (!r.ok) throw new Error('e添富 HTTP ' + r.status);
+    text = await r.text();
+    // GAS 端錯誤（如 urlfetch 配額爆掉）會回 JSON {"error":...} → 丟出可讀訊息，不要當 HTML 解析
+    if (text.charAt(0) === '{') {
+      var je = null;
+      try { je = JSON.parse(text); } catch (pe) { hush('dividend-est', pe); }
+      if (je && je.error) throw new Error(je.error);
+    }
+    rows = parseEtfDividendHtml(text);
   }
-  var rows = parseEtfDividendHtml(text);
-  if (!rows.length) throw new Error('e添富回應無資料（來源異常，稍後再試）'); // 空結果不可快取成當日資料
+  // 空結果不可快取成當日資料。訊息要分得出「被擋」與「真的沒有」：
+  // 寫成「無資料」會讓人去查資料對不對，但該查的是這條路通不通。
+  if (!rows.length) {
+    if (/安全性考量|SECURITY REASONS/.test(text)) {
+      var ec = (text.match(/錯誤代碼：(\d+)/) || [])[1];
+      throw new Error('證交所擋下' + (viaProxy ? '代抓的伺服器' : '這次連線')
+        + '（來源端防護，非資料問題，稍後再試）' + (ec ? '，錯誤代碼 ' + ec : ''));
+    }
+    throw new Error('e添富回應沒有表格（' + (viaProxy ? '經代抓' : '直連')
+      + '，收到 ' + text.length + ' 位元組，來源異常，稍後再試）');
+  }
   _divEstRows = { day: day, rows: rows };
   try { localStorage.setItem(lsKey, JSON.stringify(_divEstRows)); } catch (e) {}
   return rows;
