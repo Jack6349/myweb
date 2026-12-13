@@ -208,8 +208,7 @@ function dtRender() {
   if (!_dtRows.length) {
     wrap.innerHTML = '<div class="modal-loading">'
       + (_dtBusy ? '讀取配息紀錄…'
-                 : '券商庫存還沒載入，沒有持股可以列。庫存一到會自己補上，不用切走再回來；'
-                   + '如果一直停在這裡，用頁首的「重新載入整頁」。')
+                 : '等券商庫存，到了自動列出。一直沒動：按頁首「重新載入整頁」。')
       + '</div>';
     return;
   }
