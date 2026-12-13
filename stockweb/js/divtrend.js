@@ -66,9 +66,14 @@ function _dtCodes() {
   return out;
 }
 
+// 取樣區間＝旁邊那張圖與那張表的區間（近兩年，與 _esRecTable 的 730 天同一條線）。
+// 不取全部：00929 全部有 42 期、回溯到 2023，但表只列 25 期。
+// 走向寫「42 期」、表上數得出 25 期，就是同一張卡自己對不起來。
 function _dtRecs(code) {
+  var today = (typeof _divTwDate === 'function') ? _divTwDate().iso : '';
+  var cut = today ? _esIso(Date.parse(today) - 730 * 86400000) : '';
   return ((typeof _divRecMap !== 'undefined' && _divRecMap[code]) || [])
-    .filter(function (r) { return r.exDate && r.amount > 0; })
+    .filter(function (r) { return r.exDate && r.amount > 0 && (!cut || r.exDate >= cut); })
     .slice().sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; });
 }
 
@@ -104,7 +109,7 @@ function _dtRow(code) {
     bucket: bucket, trend: tr, seqN: seq.length, hold: hold,
     recs: recs, last: last, prev: prev,
     yEst: yEst,
-    yCons: (r && r.yCons != null) ? r.yCons : null
+    yCons: (r && r.yCons != null) ? r.yCons : _dtConsFallback(code, recs)
   };
 }
 
@@ -118,6 +123,20 @@ function _dtEstFallback(code, recs) {
   if (!px) return null;
   var step = (typeof _divInferStep === 'function') ? _divInferStep(recs) : 12;
   return last.amount * (12 / step) / px * 100;
+}
+
+// 保守年配同理：評比頁算好就用它的，沒有才自己算（取樣區間內最低一期 × 一年期數 ÷ 現價）。
+// 00996A 只配過一期，評比頁沒有它的值，但「最低一期」就是那一期，算得出來。
+// 預估有值、保守卻留空白，會讓人以為算壞了。
+function _dtConsFallback(code, recs) {
+  if (!recs.length) return null;
+  var px = ((typeof _rows !== 'undefined' && _rows[code] && _rows[code].close > 0) ? _rows[code].close : null)
+    || ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].reference) || null);
+  if (!px) return null;
+  var mn = Math.min.apply(null, recs.map(function (x) { return x.amount; }));
+  if (!(mn > 0)) return null;
+  var step = (typeof _divInferStep === 'function') ? _divInferStep(recs) : 12;
+  return mn * (12 / step) / px * 100;
 }
 
 // 排序：缺值一律沉底，不論升冪降冪。缺值跟著方向跑的話，
@@ -325,9 +344,32 @@ async function startDivTrend(force) {
   }
 }
 
-window.addEventListener('resize', function () {
+function _dtRedrawAll() {
   var w = document.getElementById('dchg-wrap');
   if (w && w.offsetParent && w.querySelector('.divest-hist')) {
     _dtRows.forEach(function (r) { if (r.code) _dtFill(w, r.code); });
   }
-});
+}
+window.addEventListener('resize', _dtRedrawAll);
+
+// 這一頁可能在還沒顯示出來的時候就把資料備齊了（例如從別的分頁切過來、
+// 或先在背景載入）。走勢圖要有寬度才畫得出來，寬度是 0 的時候畫不出任何東西，
+// 而且不會自己再試一次，整頁就停在「載入中」。
+// 寬度從 0 變成有值時補畫一次，不靠使用者去縮放視窗。
+(function () {
+  if (typeof ResizeObserver !== 'function') return;
+  var started = false;
+  function watch() {
+    var w = document.getElementById('dchg-wrap');
+    if (!w || started) return;
+    started = true;
+    var lastW = 0;
+    new ResizeObserver(function () {
+      var now = w.clientWidth;
+      if (now > 0 && lastW === 0) _dtRedrawAll();
+      lastW = now;
+    }).observe(w);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
+  else watch();
+})();
