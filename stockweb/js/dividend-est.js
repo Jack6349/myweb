@@ -930,7 +930,10 @@ function _divFreqMonths(code, step) {
     ms = ms.slice(0, want);
   }
   ms.sort(function (a, b) { return a - b; });
-  return ms.length ? ms : null;
+  // 列出的月份比應有的期數少＝新上市、還沒走完一輪，標「…」說清楚是紀錄不足。
+  // 不照間隔往後推補齊：00922 半年配的兩次除息落在 3 月與 10 月，差 7 個月，
+  // 推出來的月份會是錯的。
+  return ms.length ? { ms: ms, partial: ms.length < want } : null;
 }
 
 // 日期加月份（推算下次除息日用）。落到不存在的日期時退回該月最後一天。
@@ -1183,7 +1186,10 @@ function renderDividendEst() {
     // 推不出間隔時退回「次/年」的數字，不留空白
     var freqTxt = (typeof DIV_FREQ_NAME !== 'undefined' && DIV_FREQ_NAME[m.step]) ||
       (m.step ? (12 / m.step) + ' 次/年' : '—');
-    if (m.fmo) freqTxt += '<span class="divest-fmo">(' + m.fmo.join(',') + ')</span>';
+    if (m.fmo) freqTxt += '<span class="divest-fmo" title="'
+      + (m.fmo.partial ? '近兩年只有這幾期除息紀錄，其餘月份還沒發生；不照間隔往後推補齊，推出來的會是錯的'
+                       : '近兩年實際的除息月')
+      + '">(' + m.fmo.ms.join(',') + (m.fmo.partial ? '…' : '') + ')</span>';
     // 趨勢與走向
     var tn = m.tnd, tb = tn && tn.bucket, tbd = (tb && typeof DT_BUCKET !== 'undefined') ? DT_BUCKET[tb] : null;
     var trHtml = tb ? '<span class="dt-dir dt-dir-' + tbd.cls + '" title="近兩年 ' + tn.seqN + ' 期">'
@@ -1281,9 +1287,11 @@ function renderDividendEst() {
       '往哪邊走過看趨勢那一欄。' +
       '這兩欄<b>不能告訴你</b>金額變化的原因：收益平準金用掉多少、資本利得多寡、' +
       '成分股換股，都會讓配息變動，這裡只看得到結果。' +
-      '只有一期紀錄的併入固定，一期都沒有的寫「—」。</dd>' +
+      '只有一期紀錄的併入固定，走向寫「—」：沒有前一期可以比；一期都沒有的兩欄都是「—」。</dd>' +
     '<dt>配息頻率的括號</dt><dd>近兩年實際的<b>除息月</b>，不是發放月，' +
-      '也不是官方規格的文字。月配不列月份。</dd>' +
+      '也不是官方規格的文字。月配不列月份。月份數比頻率應有的期數少時標「…」' +
+      '（新上市、還沒走完一輪），不照間隔往後推補齊：00922 半年配的兩次除息落在 3 月與 10 月，' +
+      '差 7 個月，推出來的月份會是錯的。</dd>' +
     '<dt>近期除息</dt><dd>三層，由確定到推算：本月已公告 → 下一次已公告 → ' +
       '用前次除息日加一個配息間隔推算、每股金額沿用前期。' +
       '本月的用正常字體，下次與推算的<span class="divest-exdim">調暗一階</span>；' +
