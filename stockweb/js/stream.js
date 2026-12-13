@@ -268,6 +268,8 @@ async function loadBrokerPositionsFull(say) {
     if (typeof sdOnLots === 'function') { try { sdOnLots(); } catch (e) { hush('stream', e); } }
     // 關注清單的「持」要等這裡才畫得出來：它比庫存早畫好，而且不會自己再畫一次
     if (typeof wtOnShares === 'function') { try { wtOnShares(); } catch (e) { hush('stream', e); } }
+    // 配息變化那一頁可能比庫存先開，開的時候一檔都列不出來（見 divtrend.js dtOnShares）
+    if (typeof dtOnShares === 'function') { try { dtOnShares(); } catch (e) { hush('stream', e); } }
     // 順手記下今天各檔借出幾張：股利估算拆「直接入帳／借券補償」要知道除息日當天的借出量，
     // 券商 API 沒有歷史，只能自己逐日記（見 lent-log.js）。不等寫入完成，失敗不影響庫存載入。
     if (typeof lentLogRecord === 'function') { lentLogRecord().catch(function (e) { console.warn('[lent log]', e); }); }

@@ -208,7 +208,8 @@ function dtRender() {
   if (!_dtRows.length) {
     wrap.innerHTML = '<div class="modal-loading">'
       + (_dtBusy ? '讀取配息紀錄…'
-                 : '讀不到持股。這一頁的持股來自券商庫存，先回「股利估算」等它載完，再回來按重新整理。')
+                 : '券商庫存還沒載入，沒有持股可以列。庫存一到會自己補上，不用切走再回來；'
+                   + '如果一直停在這裡，用頁首的「重新載入整頁」。')
       + '</div>';
     return;
   }
@@ -312,10 +313,11 @@ async function startDivTrend(force) {
   try {
     // 沒有持股就不要去搬那幾份資料檔：它們要跑快一分鐘，跑完也沒有東西可以算
     if (!codes.length) {
-      if (info) info.textContent = '讀不到持股';
+      if (info) info.textContent = '等券商庫存';
       return;
     }
     if (info) info.textContent = '讀取配息紀錄…';
+    dtRender();                 // 把「等券商庫存」換掉，不要讓舊訊息留在畫面上誤導
     for (var i = 0; i < codes.length; i++) {
       if (typeof _divGetRecs === 'function') {
         try { await _divGetRecs(codes[i], force); } catch (e) { hush('divtrend', e); }
@@ -343,6 +345,19 @@ async function startDivTrend(force) {
     _dtBusy = false;
     dtRender();
   }
+}
+
+// 券商庫存載入完成時由 stream.js 叫一次：這一頁可能比庫存先開，
+// 開的時候沒有持股可列。等使用者自己發現再按重新整理，等於把系統知道的事情
+// 丟給使用者去猜。
+function dtOnShares() {
+  if (_dtBusy || _dtRows.length) return;
+  // offsetParent 為 null＝這一頁或它的任何上層是隱藏的。只看自己那一層會誤判：
+  // 整個股利估算收起來的時候，這一頁自己仍然是 display:block。
+  var pane = document.getElementById('divest-tab-dchg');
+  if (!pane || !pane.offsetParent) return;                          // 沒在看這一頁就不要搶資源
+  if (!_dtCodes().length) return;
+  startDivTrend(false);
 }
 
 function _dtRedrawAll() {
