@@ -705,12 +705,73 @@ async function _divMergeCm(recMap, codes, force) {
   await Promise.all(ws);
 }
 
+// ── 載入進度（股利估算整頁）──
+//
+// 原本整段 17 秒只有一行「讀取持股與配息資料…」，卡住與正常等待長得一模一樣。
+//
+// 階段權重取自實測，不平均分配：2026-12-13 以 17 檔持股連跑兩次，
+//   券商庫存與行情 15519／15416 ms，佔整段 91%；
+//   Yahoo 配息後備與官方規格 1529 ms（四檔併發）；
+//   已賣出批次、e添富清單、TPEx 預告、除息日曆、借券張數每段都在 1 ms 以內（當日快取）。
+// 平均分成八段的話，進度條會在第一格停 15 秒不動，等於沒有進度條。
+//
+// 條子走法：時間推進與階段下限取大的那個。
+//   同一階段內沒有細部進度可報，所以照實測時間推進，但最多推到這一階段的上限；
+//   階段跑完就把下限抬到該階段結束的位置。這樣早完成不會倒退，卡住也不會假裝前進。
+var DIV_LOAD_T = [
+  { lb: '讀取券商庫存與行情', ms: 15500 },
+  { lb: '讀取配息紀錄與官方規格', ms: 1550 },
+  { lb: '試算與繪製', ms: 50 }
+];
+var DIV_LOAD_TOT = DIV_LOAD_T.reduce(function (a, x) { return a + x.ms; }, 0);
+var DIV_LOAD_STALL = DIV_LOAD_TOT * 2;
+var _divLoadT0 = 0, _divLoadStage = 0, _divLoadTimer = null;
+
+// 進度條的 HTML 由這裡出，配息變化那一頁的 _dtBar 也呼叫這支：同一個東西不畫兩套
+function divProgBar(pct, warn) {
+  return '<div class="dt-prog' + (warn ? ' dt-prog-warn' : '') + '">'
+    + '<i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>';
+}
+
+function _divLoadHtml() {
+  var el = Date.now() - _divLoadT0, sec = Math.floor(el / 1000);
+  var stall = el >= DIV_LOAD_STALL;
+  var done = 0;
+  for (var i = 0; i < _divLoadStage; i++) done += DIV_LOAD_T[i].ms;
+  var cur = DIV_LOAD_T[Math.min(_divLoadStage, DIV_LOAD_T.length - 1)];
+  var lo = done / DIV_LOAD_TOT, hi = (done + cur.ms) / DIV_LOAD_TOT;
+  var pct = Math.min(hi, Math.max(lo, el / DIV_LOAD_TOT)) * 100;
+  return '<div class="dt-wait">'
+    + '<div>' + (stall
+        ? '超過 ' + Math.round(DIV_LOAD_STALL / 1000) + ' 秒沒有回應，按頁首「重新載入整頁」。'
+        : cur.lb + '…') + '</div>'
+    + divProgBar(stall ? 100 : pct, stall)
+    + '<div class="dt-wait-t">已等 ' + sec + ' 秒（一般約 '
+      + Math.round(DIV_LOAD_TOT / 1000) + ' 秒）・第 ' + (Math.min(_divLoadStage, 2) + 1)
+      + '／' + DIV_LOAD_T.length + ' 段</div></div>';
+}
+function _divLoadPaint() {
+  var box = document.getElementById('divest-load-box');
+  if (!box) { _divLoadStop(); return; }
+  box.innerHTML = _divLoadHtml();
+}
+function _divLoadStop() {
+  if (_divLoadTimer) { clearInterval(_divLoadTimer); _divLoadTimer = null; }
+}
+function _divLoadStart(wrap) {
+  _divLoadT0 = Date.now(); _divLoadStage = 0;
+  wrap.innerHTML = '<div id="divest-load-box">' + _divLoadHtml() + '</div>';
+  _divLoadStop();
+  _divLoadTimer = setInterval(_divLoadPaint, 1000);
+}
+function _divLoadNext(stage) { _divLoadStage = stage; _divLoadPaint(); }
+
 async function startDividendEst(force) {
   var errEl = document.getElementById('divest-error');
   var wrap = document.getElementById('divest-wrap');
   var info = document.getElementById('divest-info');
   errEl.style.display = 'none';
-  wrap.innerHTML = '<div class="modal-loading">讀取持股與配息資料…</div>';
+  _divLoadStart(wrap);
 
   // 辦公日曆要在算發放日之前載好，否則第一次算出來的還是「只跳過週六日」的舊規則
   if (typeof _wdReady !== 'undefined') { try { await _wdReady; } catch (e) { hush('dividend-est', e); } }
@@ -722,9 +783,10 @@ async function startDividendEst(force) {
     info.textContent = '重抓券商庫存…';
     try { await refreshPositions(); } catch (e) { hush('dividend-est', e); }
   }
+  _divLoadNext(1);                                   // 券商庫存與行情到此結束
   var shareMap = (typeof _sharesMap !== 'undefined' && _sharesMap) ? _sharesMap : {};
   var codes = Object.keys(shareMap).filter(isEtfCode);
-  if (!codes.length) { wrap.innerHTML = '<div class="modal-loading">無持有 ETF</div>'; return; }
+  if (!codes.length) { _divLoadStop(); wrap.innerHTML = '<div class="modal-loading">無持有 ETF</div>'; return; }
   // 已賣出批次先載入（當日快取，通常瞬間完成）：需要它才知道哪些檔今年持有過、現在已出清
   await _divLoadSoldLots(force);
   var soldOut = Object.keys(_soldLotsMap).filter(function (c) {
@@ -734,7 +796,7 @@ async function startDividendEst(force) {
 
   var rows;
   try { rows = await fetchEtfDividendList(force); }
-  catch (e) { errEl.style.display = 'block'; errEl.textContent = 'e添富配息資料讀取失敗：' + e.message; wrap.innerHTML = ''; return; }
+  catch (e) { _divLoadStop(); errEl.style.display = 'block'; errEl.textContent = 'e添富配息資料讀取失敗：' + e.message; wrap.innerHTML = ''; return; }
 
   // 依代號分組（e添富＝上市）
   var byCode = {};
@@ -764,6 +826,7 @@ async function startDividendEst(force) {
       if (_divOffHistReady(codes)) startDividendEst(false);
     });
   }
+  _divLoadNext(2);                                   // 配息紀錄與官方規格到此結束
   // 上櫃 ETF 的未來除息只有 TPEx 有；先確保當日快取存在（每日 1 次全市場），股利估算不再相依填息追蹤頁
   try { await fetchTpexExright(); } catch (e) { hush('dividend-est', e); }
   // Yahoo 下一期金額（div-mix.js 非同步載入）：沒等它就併，第一次進頁會少一筆金額
@@ -813,9 +876,10 @@ async function startDividendEst(force) {
     }
     stocks.push({ code: code, name: name, res: res, resNext: resNext, soldOut: out, src: (byCode[code] && byCode[code].length) ? 'e添富' : 'Yahoo' });
   });
-  if (!stocks.length) { wrap.innerHTML = '<div class="modal-loading">持有 ETF 皆無配息紀錄</div>'; return; }
+  if (!stocks.length) { _divLoadStop(); wrap.innerHTML = '<div class="modal-loading">持有 ETF 皆無配息紀錄</div>'; return; }
   stocks.sort(function (a, b) { return String(a.code).localeCompare(String(b.code), undefined, { numeric: true }); });
 
+  _divLoadStop();
   _divEstResult = { stocks: stocks, year: tw.y };
   info.textContent = tw.y + ' 年・' + stocks.length + ' 檔配息 ETF';
   renderDividendEst();

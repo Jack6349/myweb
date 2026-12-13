@@ -3523,6 +3523,9 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-dir-flat, .dt-dir-na { color: var(--text3); }
 .dt-few { font-size: 11px; color: var(--text3); margin-left: 4px; }
 .dt-cutp { font-size: 11px; margin-left: 2px; font-variant-numeric: tabular-nums; }
+/* 配息頻率與月份：卡片標頭的輔助資訊，用與「幾期」同一階的字級，不跟著放大到 18px，
+   否則一行放不下三個年配 */
+.dt-freq { font-size: 15px; color: var(--text2); margin-left: 8px; }
 
 /* 配息變化：卡片標題列除名稱外一律放大加亮，與代號同級 */
 .dt-card .es-dhead { font-size: 18px; color: var(--text); }

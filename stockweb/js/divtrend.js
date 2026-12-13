@@ -124,6 +124,31 @@ function dtTrendOf(code) {
   return { bucket: bucket, trend: tr, seqN: seq.length, pct: pct, recs: recs };
 }
 
+// 配息頻率與除息月份：與股利估算的個股明細共用同一支（_divFreqMonths），
+// 補齊規則、星號、「…」三件事都跟那邊一致，兩頁不會各寫各的。
+function _dtFreqHtml(code) {
+  var step = (typeof _divFreqOverride === 'function') ? _divFreqOverride(code) : null;
+  if (!step) return '';
+  var nm = (typeof DIV_FREQ_NAME !== 'undefined' && DIV_FREQ_NAME[step]) || (12 / step) + ' 次/年';
+  var fo = (typeof _divFreqMonths === 'function') ? _divFreqMonths(code, step) : null;
+  var txt = nm, tip = '宣告的配息頻率，取自官方規格或手動設定';
+  if (fo) {
+    var dv = {};
+    fo.derived.forEach(function (x) { dv[x] = 1; });
+    txt += '(' + fo.ms.map(function (x) {
+      return dv[x] ? '<span class="divest-fmo-d">' + x + '*</span>' : x;
+    }).join(',') + (fo.partial ? '…' : '') + ')';
+    tip = fo.derived.length
+      ? '標 * 的月份還沒實際除息過，是依' + (fo.measured ? '這一檔實測的間隔' : '宣告的頻率')
+        + '（' + step + ' 個月）往後推的'
+        + (fo.measured ? '' : '；這一檔自己的間隔還沒量到，只有一期紀錄')
+      : fo.partial
+        ? '這一檔實測的除息間隔不等於宣告的頻率，不照間隔往後推：推出來會錯月份。列出的是已經發生的'
+        : '實際的除息月';
+  }
+  return '<span class="dt-freq" title="' + tip + '">' + txt + '</span>';
+}
+
 function _dtRow(code) {
   var recs = _dtRecs(code);
   var last = recs[recs.length - 1], prev = recs[recs.length - 2];
@@ -274,7 +299,9 @@ function _dtPct(v) { return v == null ? '<span class="flat">—</span>' : v.toFi
 var DT_WAIT_MS = 15200, DT_STALL_MS = DT_WAIT_MS * 2;
 var _dtWaitT0 = 0, _dtWaitTimer = null;
 
+// 進度條的 HTML 與股利估算頁共用（divProgBar 在 dividend-est.js）：同一個東西不畫兩套
 function _dtBar(pct, warn) {
+  if (typeof divProgBar === 'function') return divProgBar(pct, warn);
   return '<div class="dt-prog' + (warn ? ' dt-prog-warn' : '') + '">'
     + '<i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>';
 }
@@ -338,6 +365,7 @@ function dtRender() {
       + ' onclick="event.stopPropagation();openChartPop(\'' + row.code + '\')">' + row.code + '</span>'
       + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
       + '<span class="dt-sp"></span>' + _dtDirHtml(row)
+      + ((row.noPay || !row.recs.length) ? '' : _dtFreqHtml(row.code))   // 還沒配過的頻率已寫在走向那一格
       // 不配息與還沒配過的都不列三個年配：三個「—」佔一整排，卻只重複標籤已經說過的事
       + ((row.noPay || !row.recs.length) ? ''
         : '<span class="dt-kv"><span class="dt-k">成本預估年配</span>' + _dtPct(row.yCost) + '</span>'
@@ -392,6 +420,13 @@ function _dtNote() {
     + '只有兩期的直接比高低，歸「上升」或「下降」；只有一期的沒有變化可言，歸「固定」。'
     + '還沒配過息的檔不參與排序，一律在最後，只有依代碼排序時才照代號歸位。'
     + '官方規格寫明不分配收益的（例 00407A）標「不配息」，排在最後面。</dd>'
+    + '<dt>配息頻率後面的月份</dt><dd>實際的<b>除息月</b>，不是發放月。月配不列月份。'
+    + '還沒走完一輪的檔會補齊，補出來的標<span class="divest-fmo-d">*</span>，'
+    + '實際除息過之後自己就會變成實測值。補不補看這一檔自己量到的間隔：全部等於頻率才補，'
+    + '有一個不等於就不補、改標「…」只列已發生的。原因是章程訂的是「哪幾個月」而不是「每隔幾個月」：'
+    + '00922 的條文寫「每年 3 月、10 月起第 45 個營業日前進行分配」，'
+    + '三年七次除息的間隔是 5、7、5、7、5、7。'
+    + '與股利估算的個股明細同一份判定，兩頁不會各寫各的。</dd>'
     + '<dt>還沒配過的那幾檔寫什麼</dt><dd>不寫「尚未配息」：那句話旁邊的空欄已經說完了。'
     + '改寫宣告頻率、上市幾個月，以及依那個頻率算應該已經配過幾次。'
     + '00405A 季配、上市 6 個月、兩個應配週期過了仍無紀錄，與 00402A 年配、上市 6 個月、'
