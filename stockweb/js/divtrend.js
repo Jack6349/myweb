@@ -17,20 +17,34 @@
 // 只配過兩期、推不出走向的，直接比那兩期的高低（使用者指定）；只有一期的沒得比。
 
 var _dtRows = [], _dtBusy = false, _dtDone = false;
-var _dtSortKey = 'alert', _dtSortAsc = false;
+var _dtSortKey = 'dir', _dtSortAsc = false;
 var DT_SORT_LS = 'divtrend_sort_v1';
 try {
   var _dtS = JSON.parse(localStorage.getItem(DT_SORT_LS) || 'null');
-  if (_dtS && _dtS.k) { _dtSortKey = _dtS.k; _dtSortAsc = !!_dtS.a; }
+  if (_dtS && _dtS.k) { _dtSortKey = (_dtS.k === 'alert') ? 'dir' : _dtS.k; _dtSortAsc = !!_dtS.a; }
 } catch (e) {}
 
 var DT_KEYS = [
-  { k: 'alert', label: '警示' },
-  { k: 'dir',   label: '走向' },
+  { k: 'dir',   label: '警示／走向' },
   { k: 'code',  label: '代碼' },
   { k: 'yEst',  label: '預估年配' },
   { k: 'yCons', label: '保守年配' }
 ];
+
+// 走向分七級，降冪由「降最多」排到「連升」。
+// 分數高的排前面（降冪），同為下降時再比降幅。
+var DT_BUCKET = {
+  '下降':   { s: 6, cls: 'dn' },
+  '降轉平': { s: 5, cls: 'dn2' },
+  '固定':   { s: 4, cls: 'flat' },
+  '升轉平': { s: 3, cls: 'up2' },
+  '平轉升': { s: 2, cls: 'up' },
+  '上升':   { s: 1, cls: 'up' },
+  '連升':   { s: 0, cls: 'up' }
+};
+// 既有走向用語 → 這一頁的七級。連降與轉降都是「下降」，差別改用降幅表達。
+var DT_MAP = { '連降': '下降', '轉降': '下降', '降後平': '降轉平', '固定': '固定',
+               '升後平': '升轉平', '轉升': '平轉升', '連升': '連升' };
 
 // 目前持股（已出清的不列：配息再怎麼變都與現在無關）。
 // 來源與換股試算同一份持股股數表，不自己從券商庫存列重組：
@@ -58,8 +72,6 @@ function _dtRecs(code) {
     .slice().sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; });
 }
 
-var DT_UP = { '連升': 1, '轉升': 1 }, DT_DN = { '轉降': 1, '連降': 1 };
-
 function _dtRow(code) {
   var recs = _dtRecs(code);
   var last = recs[recs.length - 1], prev = recs[recs.length - 2];
@@ -69,11 +81,17 @@ function _dtRow(code) {
   // 警示排序看的是降了多少，不是降了沒有：只看有沒有的話，排出來跟走向那一欄一模一樣
   var cutPct = cut ? (prev.amount - last.amount) / prev.amount * 100 : null;
   var r = (typeof esMetricsFor === 'function') ? esMetricsFor(code) : null;
-  var trend = r && r.trend;
-  var dir, few = 0;
-  if (trend) dir = DT_UP[trend] ? 1 : (DT_DN[trend] ? -1 : 0);
-  else if (last && prev) { dir = last.amount > prev.amount ? 1 : (last.amount < prev.amount ? -1 : 0); few = recs.length; }
-  else dir = null;
+  // 走向用這張卡片自己列出的那兩年序列判定，不用評比頁的短區間。
+  // 評比頁依配息頻率取樣（半年配只看近 12 個月＝2 期），00923 因此被標成「平轉升」，
+  // 但旁邊的表列著 0.770 → 0.923 → 1.710 → 3.050 四期連升，同一張卡兩種說法。
+  // 標籤要跟看得到的證據一致，所以這裡改用整張表的期數。
+  var seq = recs.map(function (x) { return x.amount; });
+  var tr = (seq.length >= 2 && typeof _esTrend === 'function') ? _esTrend(seq) : null;
+  var bucket;
+  if (seq.length < 2) bucket = seq.length ? '固定' : null;          // 只有一期：沒有變化可言，併入固定
+  else if (seq.length === 2) bucket = seq[1] > seq[0] ? '上升' : (seq[1] < seq[0] ? '下降' : '固定');
+  else bucket = DT_MAP[tr] || '固定';
+  var hold = (typeof _esHold === 'function') ? _esHold(seq) : null;
   var name = (typeof _esNameOf === 'function') ? _esNameOf(code)
     : ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].name) || '');
   // 預估年配：與股利估算同一個算法，直接取那邊算好的
@@ -82,7 +100,8 @@ function _dtRow(code) {
   var m = (s && typeof _divStockMetrics === 'function') ? _divStockMetrics(s) : null;
   var yEst = (m && m.yld != null) ? m.yld : _dtEstFallback(code, recs);
   return {
-    code: code, name: name, cut: cut, cutPct: cutPct, dir: dir, few: few, trend: trend, r: r,
+    code: code, name: name, cut: cut, cutPct: cutPct, r: r,
+    bucket: bucket, trend: tr, seqN: seq.length, hold: hold,
     recs: recs, last: last, prev: prev,
     yEst: yEst,
     yCons: (r && r.yCons != null) ? r.yCons : null
@@ -111,8 +130,7 @@ function _dtCmp(a, b) {
   if (ea !== eb) return ea ? 1 : -1;
   if (ea && eb) return a.code < b.code ? -1 : 1;
   var va, vb;
-  if (k === 'alert') { va = a.cutPct; vb = b.cutPct; }
-  else if (k === 'dir') { va = a.dir; vb = b.dir; }
+  if (k === 'dir') { va = _dtScore(a); vb = _dtScore(b); }
   else { va = a[k]; vb = b[k]; }
   var na = (va == null), nb = (vb == null);
   if (na && nb) return a.code < b.code ? -1 : 1;
@@ -122,9 +140,17 @@ function _dtCmp(a, b) {
   return (va < vb ? -1 : 1) * sgn;
 }
 
+// 走向的排序值：級距為主，同為下降時降幅大的在前
+function _dtScore(row) {
+  var b = DT_BUCKET[row.bucket];
+  if (!b) return null;
+  return b.s * 1000 + (row.cutPct || 0);
+}
+
 function dtSort(k) {
   if (_dtSortKey === k) _dtSortAsc = !_dtSortAsc;
   else { _dtSortKey = k; _dtSortAsc = (k === 'code'); }
+  if (_dtSortKey === 'alert') _dtSortKey = 'dir';          // 舊的「警示」已併入走向
   try { localStorage.setItem(DT_SORT_LS, JSON.stringify({ k: _dtSortKey, a: _dtSortAsc })); } catch (e) {}
   dtRender();
 }
@@ -143,17 +169,16 @@ function _dtCutHtml(row) {
 }
 
 function _dtDirHtml(row) {
-  if (row.trend && typeof esTrendHtml === 'function' && row.r) return esTrendHtml(row.r);
-  if (row.dir == null) {
-    // 零期與一期是兩回事：一個是還沒配過，一個是配過但沒有前一期可比
-    return !row.recs.length
-      ? '<span class="dt-dir dt-dir-na" title="這一檔還沒配過息，沒有變化可言">尚未配息</span>'
-      : '<span class="dt-dir dt-dir-na" title="只有一期紀錄，沒有前一期可以比">只有 1 期</span>';
+  if (!row.bucket) {
+    return '<span class="dt-dir dt-dir-na" title="這一檔還沒配過息，沒有變化可言">尚未配息</span>';
   }
-  var lb = row.dir > 0 ? '升' : row.dir < 0 ? '降' : '持平';
-  return '<span class="dt-dir dt-dir-' + (row.dir > 0 ? 'up' : row.dir < 0 ? 'dn' : 'flat') + '"'
-    + ' title="只有 ' + row.few + ' 期紀錄，推不出連升連降，這裡直接比這兩期的高低">'
-    + lb + '<span class="dt-few">僅 ' + row.few + ' 期</span></span>';
+  var b = DT_BUCKET[row.bucket];
+  var tip = row.seqN === 1 ? '只有一期紀錄，沒有前一期可以比，併入固定'
+    : row.seqN === 2 ? '只有兩期，直接比這兩期的高低'
+    : ('近兩年 ' + row.seqN + ' 期，看最近一次實際調整的方向'
+       + (row.trend && row.trend !== row.bucket ? '（細分是「' + row.trend + '」）' : ''));
+  return '<span class="dt-dir dt-dir-' + b.cls + '" title="' + tip + '">' + row.bucket + '</span>'
+    + '<span class="dt-few">' + row.seqN + ' 期</span>';
 }
 
 function _dtPct(v) { return v == null ? '<span class="flat">—</span>' : v.toFixed(2) + '%'; }
@@ -224,10 +249,15 @@ function _dtNote() {
     + '這裡的紅黃是急迫度，不是漲跌。三角後面那個百分比是這一期比前一期少了多少，'
     + '依「警示」排序就是依這個數字由大到小排，不是依紅黃排：'
     + '只看有沒有警示的話，排出來會跟「走向」那一欄一模一樣。</dd>'
-    + '<dt>走向怎麼分組</dt><dd>升（連升、轉升）、持平（固定、升後平、降後平）、降（轉降、連降）。'
-    + '「降後平」歸在持平：它降過，但同一個金額已經連配三期以上，當作已經止穩。'
-    + '只配過兩期的推不出連升連降，直接比那兩期的高低，標「僅 N 期」；只有一期的沒有前一期可比。'
-    + '還沒配過息的檔不論怎麼排都在最後，只有依代碼排序時才照代號歸位。</dd>'
+    + '<dt>走向分七級，排序也是這七級</dt><dd>降冪由差到好：'
+    + '下降（同級再比降幅，降多的在前）、降轉平、固定、升轉平、平轉升、上升、連升。升冪反向。'
+    + '「降轉平」是降過但同一個金額已連配三期以上，當作已止穩；「升轉平」同理。'
+    + '只有兩期的直接比高低，歸「上升」或「下降」；只有一期的沒有變化可言，歸「固定」。'
+    + '還沒配過息的檔不參與排序，一律在最後，只有依代碼排序時才照代號歸位。</dd>'
+    + '<dt>走向看的是這張卡上的兩年</dt><dd>用右邊那張表的所有期數判定。'
+    + '「關注股票」那一頁依配息頻率取較短的區間（半年配只看近 12 個月，等於 2 期），'
+    + '所以同一檔在兩邊可能寫不同的字：00923 近兩年 0.770、0.923、1.710、3.050 四期連升，'
+    + '在那一頁因為只採到最後兩期而標成轉升。這一頁的標籤要跟旁邊看得到的表一致，所以採整張表。</dd>'
     + '<dt>這一頁不能告訴你什麼</dt><dd>配息變少不等於該換，變多也不等於該留：'
     + '金額變化跟配息來源（本業賺的還是本金配回來）是兩件事，那在配息資料那一頁。'
     + '警示也只看最近一期對前一期，不看配息頻率有沒有改過，'

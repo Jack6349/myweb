@@ -3505,3 +3505,15 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-dir-flat, .dt-dir-na { color: var(--text3); }
 .dt-few { font-size: 11px; color: var(--text3); margin-left: 4px; }
 .dt-cutp { font-size: 11px; margin-left: 2px; font-variant-numeric: tabular-nums; }
+
+/* 配息變化：卡片標題列除名稱外一律放大加亮，與代號同級 */
+.dt-card .es-dhead { font-size: 18px; color: var(--text); }
+.dt-card .es-dname { font-size: 14px; color: var(--text2); }
+.dt-card .dt-cut { font-size: 18px; }
+.dt-card .dt-cutp { font-size: 18px; margin-left: 3px; }
+.dt-card .dt-dir { font-size: 18px; font-weight: 700; }
+.dt-card .dt-few { font-size: 15px; color: var(--text2); margin-left: 5px; }
+.dt-card .dt-kv { font-size: 18px; color: var(--text); }
+.dt-card .dt-k { font-size: 15px; color: var(--text2); margin-right: 5px; }
+.dt-dir-dn2 { color: #e0b020; }
+.dt-dir-up2 { color: var(--text2); }
