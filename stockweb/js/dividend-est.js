@@ -915,8 +915,11 @@ function divEstSort(key) {
 // 期數比應有的多（頻率剛改過、或有特別配息）時，取出現次數最多的那幾個月。
 function _divFreqMonths(code, step) {
   if (!step || step < 2) return null;
+  // 排序自己做：_divRecMap 給的是新到舊，不排就會算出負的間隔，
+  // 下面「間隔是否等於頻率」的判定會整個相反
   var all = ((typeof _divRecMap !== 'undefined' && _divRecMap[code]) || [])
-    .filter(function (r) { return r.exDate; });
+    .filter(function (r) { return r.exDate; })
+    .slice().sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; });
   if (!all.length) return null;
   var cut = _esIso(Date.parse(_divTwDate().iso) - 730 * 86400000);
   var recs = all.filter(function (r) { return r.exDate >= cut; });
