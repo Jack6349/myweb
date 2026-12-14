@@ -3493,6 +3493,14 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .hd-t td, .hd-t th { padding-left: 3px; padding-right: 3px; }
 /* 基準是文字欄，長短不一，固定寬度才不會把右邊整排數字推歪 */
 .hd-bench { white-space: nowrap; font-size: 12px; min-width: 96px; }
+/* 與買進時落差：上面是差額、下面一行小字是基準與涵蓋範圍。
+   兩行塞一格是因為這張表在 1650 視窗本來就要橫捲，拆成兩欄會更長。
+   不用紅綠：這一頁的紅綠是漲跌，配息變差借過來會讀成「跌了」。 */
+.hd-bg { line-height: 1.25; }
+.hd-bg-dn { color: #e0b020; font-weight: 700; }
+.hd-bg-up { color: var(--accent2); font-weight: 700; }
+.hd-bg-fl { color: var(--text); }
+.hd-bg-s { font-size: 10.5px; color: var(--text3); white-space: nowrap; }
 .hd-role { background: var(--bg3); color: var(--text); border: 1px solid var(--border);
   border-radius: 4px; font-size: 12px; padding: 1px 2px; cursor: pointer;
   color-scheme: dark; }
