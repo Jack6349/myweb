@@ -593,7 +593,12 @@ html, body { overflow-x: clip; }
 .news-row { display: flex; align-items: baseline; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .news-time { color: var(--text3); font-size: 12px; white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .news-src { color: var(--accent2); font-size: 11.5px; white-space: nowrap; flex-shrink: 0; background: rgba(240,204,122,.08); border: 1px solid rgba(240,204,122,.25); padding: 1px 8px; border-radius: 6px; }
-.news-title { color: var(--text); text-decoration: none; line-height: 1.5; min-width: 0; }
+/* 標題不用全站的 --text（#e8eef5，偏冷的白）：一整頁都是標題，整片高亮度的冷白看久了刺眼。
+   改成暖米色並調暗一階。暗多少不憑感覺，取自這一頁自己已經有的東西：
+   來源標籤用的強調色對底色是 10.64，這個暖米色是 10.65，兩者亮度相同。
+   也就是標題降到跟旁邊那顆標籤一樣亮，而那顆標籤沒有刺眼的問題。
+   原本是 14.04，--text2 是 7.37，所以這是兩者之間、偏亮的那一階，不是直接掉到次要文字。 */
+.news-title { color: #d9d0b4; text-decoration: none; line-height: 1.5; min-width: 0; }
 a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .news-prompt-ta { width: 100%; height: 50vh; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; color: var(--text); font-size: 12px; line-height: 1.6; padding: 12px; font-family: Consolas, monospace; resize: vertical; box-sizing: border-box; }
 
