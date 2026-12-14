@@ -3599,6 +3599,8 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .ovm-t .ovm-avg { width: 62px; border-left: 1px solid var(--border-strong);
   color: var(--accent2); font-weight: 600; }
 .ovm-t .ovm-na { color: var(--text3); }
+/* 右上半不畫。留白本身就是刻度，不加框線也不加底色 */
+.ovm-t .ovm-blank { background: transparent; border-color: transparent; }
 /* 深淺五階。色相固定，只動不透明度，所以深淺的順序一眼讀得出來，
    不需要對照圖例才知道哪個比較重。 */
 .ovm-c.ovm-l0 { background: transparent; }

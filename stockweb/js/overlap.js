@@ -126,7 +126,7 @@ function ovmLevel(x, b) {
 function _ovmName(c) { return (typeof _esNameOf === 'function') ? (_esNameOf(c) || '') : ''; }
 function _ovmTip(c) { var n = _ovmName(c); return n ? n.replace(/"/g, '&quot;') + '｜' : ''; }
 function _ovmHead(order) {
-  var h = '<th class="ovm-corner" title="橫軸與縱軸都是持股清單。點任何一個代號，整張表就照「對那一檔的重疊度」由高到低重排，再點一次回到平均排序。最右邊的平均欄也可以點">／</th>';
+  var h = '<th class="ovm-corner" title="橫軸與縱軸都是持股清單，只畫左下半（右上是同一組數字鏡射）。一檔對其他人的重疊度，一半在它那一列、一半在它那一欄。點任何一個代號，整張表就照「對那一檔的重疊度」由高到低重排，再點一次回到平均排序">／</th>';
   order.forEach(function (c) {
     var on = (_ovmOrder === 'pivot:' + c);
     h += '<th class="num ovm-h' + (on ? ' ovm-on' : '') + '" onclick="ovmSetOrder(\'pivot:' + c + '\')"'
@@ -148,10 +148,17 @@ function _ovmCell(a, b, bands) {
 function _ovmMatrix(order, bands) {
   var h = '<div class="inv-table-wrap wt-wrap"><table class="inv-table wt-table ovm-t"><thead><tr>'
     + _ovmHead(order) + '</tr></thead><tbody>';
-  order.forEach(function (a) {
-    h += '<tr><th class="ovm-r" title="' + _ovmTip(a) + '這一列是 ' + a + ' 對其他每一檔的重疊度">'
+  order.forEach(function (a, i) {
+    h += '<tr><th class="ovm-r" title="' + _ovmTip(a)
+      + '這一列是 ' + a + ' 對排在它上面那幾檔的重疊度；排在它下面的，到那幾列的這一欄去看">'
       + a + '</th>';
-    order.forEach(function (b) { h += _ovmCell(a, b, bands); });
+    // 只畫左下半。右上是同一組數字鏡射一次，看兩遍不會多知道什麼，
+    // 空著反而讓三角形的邊界本身變成刻度，一眼看得出這一列有幾個對手。
+    // 整列空白的第一列與整欄空白的最後一欄留著：第一列那一檔的平均在最右邊要看，
+    // 最後一欄的標題是用來對齊列名的，拿掉會對不上。
+    order.forEach(function (b, j) {
+      h += (j > i) ? '<td class="ovm-blank"></td>' : _ovmCell(a, b, bands);
+    });
     var av = ovmAvg(order, a);
     h += '<td class="num ovm-avg">' + (av == null ? '—' : av.toFixed(1)) + '</td></tr>';
   });
@@ -266,6 +273,9 @@ function _ovmFoot(pick) {
     + '平均值直接列出來，不是看不見的排序依據。'
     + '點任一欄的代號，整張表改照「對那一檔的重疊度」由高到低排，再點一次回到平均。'
     + '任何一種順序都是橫軸縱軸一起重排，對角線才留得住。'
+    + '只畫左下半：右上半是同一組數字鏡射一次，看兩遍不會多知道什麼。'
+    + '代價是一檔對其他人的重疊度不在同一條直線上，一半在它那一列、一半在它那一欄，'
+    + '要一次看完一檔請點它的欄位標題，排序之後那一檔會排到最前面，整欄由高到低。'
     + '平均看的是「這一檔整體上跟手上其他持股多像」，'
     + '它會把單一極端值攤平：00922 的平均 34.3% 只排中段，'
     + '但它跟 00923 那一組是全表最高的 87.9%。'
