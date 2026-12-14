@@ -86,7 +86,10 @@ function hdHoldings() {
 // 使用者買 00934 的理由是補月配收入，賣掉它損失的是特定月份的現金流，
 // 那個洞不是用殖利率補得回來的。整年的缺口不在這裡算，股利估算的月份總覽已經有了。
 function hdPayMonths(code) {
-  var list = (typeof _dmMap !== 'undefined' && _dmMap && _dmMap[String(code)]) || [];
+  // 改讀合併表：只讀配息組成檔的話，它名單漏掉的那幾檔會變成「—」，
+  // 看起來像沒配過息，但官方結果表裡有紀錄。
+  var list = (typeof drRecs === 'function') ? drRecs(String(code))
+    : ((typeof _dmMap !== 'undefined' && _dmMap && _dmMap[String(code)]) || []);
   if (!list.length) return null;
   var from = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
   var set = {}, n = 0;

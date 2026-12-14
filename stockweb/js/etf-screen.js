@@ -940,10 +940,18 @@ function _esFreqTag(code) {
   var wrap = function (txt, tip) { return '<span class="es-freq" title="' + tip + '">(' + txt + ')</span>'; };
   if (s === 1) return wrap('月配', '配息頻率：月配（來源 MoneyDJ）');
   if (!s || 12 % s) return t ? wrap(t, '配息頻率：' + t + '（來源 MoneyDJ）') : '';
-  var recs = (_esMix && _esMix[String(code)]) || [];
+  // 改讀合併表。只讀配息組成檔的時候，它名單漏掉的那 18 檔會整檔沒有紀錄，
+  // 於是這裡印出「近三年沒有實際除息紀錄」——但官方結果表裡明明有，
+  // 00996A 就是 10/19 除過息卻被寫成沒紀錄。
+  var recs = (typeof drRecs === 'function') ? drRecs(String(code))
+                                            : ((_esMix && _esMix[String(code)]) || []);
   var need = 12 / s;
   var use = recs.slice().sort(function (a, b) { return a.ex < b.ex ? -1 : 1; }).slice(-need);
-  if (!use.length) return wrap(t, '配息頻率：' + t + '。近三年沒有實際除息紀錄，無法列出月份');
+  if (!use.length) {
+    return wrap(t, '配息頻率：' + t + '。'
+      + ((typeof drReady === 'function' && !drReady()) ? '除息紀錄還在載入，載完會補上月份'
+                                                       : '近三年沒有實際除息紀錄，無法列出月份'));
+  }
   var got = {};
   use.forEach(function (x) { got[+x.ex.slice(5, 7)] = 1; });
   var last = +use[use.length - 1].ex.slice(5, 7), all = [];
