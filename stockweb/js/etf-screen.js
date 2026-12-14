@@ -148,6 +148,7 @@ async function _esLoadBase(force) {
   var t = Date.parse(today), DAY = 86400000;
   _esMsg = '讀取收盤價（今天、半年前、一年前）…'; renderEtfScreen();
   var now = await _esClosesNear(today);
+  await _esNavTopUp(list, now.map);
   var m6 = await _esClosesNear(_esIso(t - 182 * DAY));
   var m12 = await _esClosesNear(_esIso(t - 365 * DAY));
   _esMsg = '讀取近 12 個月除息紀錄…'; renderEtfScreen();
@@ -163,6 +164,50 @@ async function _esLoadBase(force) {
     try { localStorage.setItem(ES_LS, JSON.stringify({ day: today, base: base })); } catch (e) {}
   }
   return base;
+}
+
+// ── 交易所總表漏掉的 ETF：用每日淨值檔補回來 ──
+//
+// 右邊那一整排指標的起點是交易所那份全市場 ETF 總表。不在總表裡的，
+// 下面算指標時整檔跳過，結果不是少幾個數字，而是整列從排名、殖利率、填息
+// 一路空到規模，股利估算、趨勢評估、持股評比、新上市、近期關注也跟著一起空。
+//
+// 2026-12-14 實測：總表 368 檔，少了 00996A、00921、00932、00943、00957B、00847B。
+// 前五檔都是兆豐發行，但同為兆豐的 00690 在表裡，所以不是整家被排除，
+// 是那份表自己漏。00847B 連收盤價都沒有（已下市），補了也會在下一關被濾掉。
+//
+// 每日淨值檔這幾檔都有受益權單位數與淨值，拿來補。兩個刻意的取捨：
+//
+// 規模用「單位數 × 當日收盤價」，不是其他檔用的「單位數 × 淨值」。
+// 淨值檔落後兩到三個交易日：2026-12-14 最新淨值停在 12/09 的 9.42，當天收 8.66。
+// 這批平時折溢價在 ±1% 以內，用收盤價頂多差 1%，用三天前的淨值會差到 9%。
+//
+// 折溢價不補，留空。拿落後的淨值去減今天的價格，算出來的是這幾天漲跌掉的幅度，
+// 不是折溢價。那會生出一個看起來像訊號的假數字，比空白更糟。
+async function _esNavTopUp(list, closes) {
+  var j = null;
+  try { var rs = await fetch('data/etf-nav.json', { cache: 'no-cache' }); j = rs.ok ? await rs.json() : null; }
+  catch (e) { j = null; }
+  if (!j || !j.map) return;
+  var dates = (j.dates || []).map(function (s) {
+    return s.length === 8 ? s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6) : s;
+  });
+  Object.keys(j.map).forEach(function (code) {
+    if (list[code]) return;                       // 總表有，照總表
+    var c0 = closes[code];
+    if (!(c0 && c0.c > 0)) return;                // 沒有收盤價（已下市）→ 不補
+    var u = j.units && j.units[code];
+    if (!u) return;
+    var ks = Object.keys(u).sort();
+    if (!ks.length) return;
+    var units = u[ks[ks.length - 1]];
+    if (!(units > 0)) return;
+    list[code] = {
+      code: code, full: (j.names && j.names[code]) || (c0.n || code),
+      units: units, nav: null, px: c0.c, prem: null,
+      size: units * c0.c / 1e8, navFb: 1
+    };
+  });
 }
 
 function _esGroupOf(code, name, full) {
@@ -201,7 +246,8 @@ function _esMetrics(base) {
     if (divs.length) { try { step = _divInferStep(divs.map(function (r) { return { code: code, exDate: r.ex, amount: r.amt }; })); } catch (e) { step = null; } }
     var r = {
       code: code, name: name, grp: g.key, cat: g.cat, mkt: (c0 && c0.mkt) || ((c12 && c12.mkt) || 'TSE'),
-      size: (L.units && L.nav) ? L.units * L.nav / 1e8 : null, nav: L.nav, prem0: L.prem,
+      size: (L.size != null) ? L.size : ((L.units && L.nav) ? L.units * L.nav / 1e8 : null),
+      nav: L.nav, prem0: L.prem, navFb: L.navFb || 0,
       lastAmt: last ? last.amt : null, step: step, sum6: sum(d6s), sum12: sum(d12s), n12: d12s.length,
       c6: c6 ? c6.c : null, c12: c12 ? c12.c : null,
       young: !c12, events: d12s, day: today
@@ -999,8 +1045,8 @@ function renderEtfScreen() {
         ? (_esFillBusy[r.code] ? '<span class="const-spin"></span>' : esFillDaysNA(r)) : v.toFixed(1) + ' 天';
       case 'cnt': return v == null ? dim('—') : v + ' 次';
       case 'trend': return v == null ? esSeqNA(r, true) : esTrendHtml(r);
-      case 'sgn': return sg(v);
-      case 'size': return v == null ? dim('—') : Math.round(v).toLocaleString('zh-TW');
+      case 'sgn': return (c[0] === 'prem') ? esPremHtml(r, sg) : sg(v);
+      case 'size': return esSizeHtml(r);
       case 'fee': return v == null ? dim('—') : v.toFixed(2) + '%';
       // 按鈕上的字是「按下去會發生什麼」，不是「現在是什麼狀態」。
       // 「✓ 已關注」讀起來像狀態標示，讓人不確定點下去會不會取消。
@@ -1305,6 +1351,23 @@ function esCostCell(code, yPx, px) {
     + c.y.toFixed(2) + '%</span>';
 }
 
+// 總表漏掉、改用每日淨值檔補的那幾列，規模與折溢價要看得出來源不同。
+// 兩張表共用這兩個函式：各寫一份的話，日後改了說明一定會漏掉其中一張。
+function esSizeHtml(r) {
+  if (r.size == null) return '<span class="dm-dim">—</span>';
+  var t = Math.round(r.size).toLocaleString('zh-TW');
+  if (!r.navFb) return t;
+  return '<span class="es-navfb" title="交易所的全市場 ETF 總表沒有這一檔，規模改用每日淨值檔的受益權單位數 × 當日收盤價。&#10;'
+    + '其他 ETF 是單位數 × 淨值。這一檔用收盤價代淨值，平時兩者差距在 1% 以內，'
+    + '而淨值檔落後兩到三個交易日，用舊淨值反而差更多。">' + t + '</span>';
+}
+function esPremHtml(r, sg) {
+  if (r.prem != null || !r.navFb) return sg(r.prem);
+  return esDash('交易所的全市場 ETF 總表沒有這一檔，拿不到當日預估淨值。&#10;'
+    + '每日淨值檔有淨值，但落後兩到三個交易日，拿它減今天的價格算出來的是這幾天漲跌掉的幅度，'
+    + '不是折溢價，所以這一格留空。');
+}
+
 function esWatchCells(code, cols, plain, estRef) {
   cols = cols || ES_WCOLS;
   var r = esMetricsFor(code);
@@ -1349,9 +1412,9 @@ function esWatchCells(code, cols, plain, estRef) {
     fillDays: r.fillDays == null
       ? (_esFillBusy[r.code] ? '<span class="const-spin"></span>' : esFillDaysNA(r)) : r.fillDays.toFixed(1) + ' 天',
     g6: sg(r.g6), g12: sg(r.g12), tr6: sg(r.tr6), tr12: sg(r.tr12),
-    size: r.size == null ? dim('—') : Math.round(r.size).toLocaleString('zh-TW'),
+    size: esSizeHtml(r),
     fee: r.fee == null ? dim('—') : r.fee.toFixed(2) + '%',
-    prem: sg(r.prem)
+    prem: esPremHtml(r, sg)
   };
   return cols.map(function (k) { return '<td class="num es-wm">' + cell[k] + '</td>'; }).join('');
 }
