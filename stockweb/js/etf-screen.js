@@ -930,7 +930,7 @@ async function esWatchToggle(code) {
 // 取最近一個完整週期（季配 4 次、半年配 2 次、年配 1 次），
 // 固定用「近 13 個月」的話一半的年配檔會落空。
 // 月配不列月份：紀錄本身不齊（有的近 13 月只出現 4 個月），列出來反而像漏配。
-var _esFreq = null, _esMix = null, _esNext = null, _esFreqBusy = false;
+var _esFreq = null, _esMix = null, _esNext = null, _esFreqBusy = false, _esFreqDay = null;
 async function _esLoadFreq() {
   if (_esFreq || _esFreqBusy) return;
   _esFreqBusy = true;
@@ -940,6 +940,7 @@ async function _esLoadFreq() {
   try {
     var r = await Promise.all([get('data/etf-freq.json'), get('data/etf-div-mix.json'), get('data/etf-div-next.json')]);
     _esFreq = (r[0] && r[0].map) || {};
+    _esFreqDay = (r[0] && r[0].updated) || null;   // 名單的日期，用來說明「為什麼沒有這一檔」
     _esMix = (r[1] && r[1].map) || {};
     _esNext = (r[2] && r[2].map) || {};
   } catch (e) { hush('etf-screen', e); _esFreq = _esFreq || {}; _esMix = _esMix || {}; }
@@ -948,11 +949,24 @@ async function _esLoadFreq() {
 function _esFreqTag(code) {
   if (!_esFreq) return '';
   var f = _esFreq[String(code)];
-  if (!f) return '';
-  var s = f.s, t = f.t || '';
+  var s = f ? f.s : null, t = (f && f.t) || '';
   var wrap = function (txt, tip) { return '<span class="es-freq" title="' + tip + '">(' + txt + ')</span>'; };
+  // 括號整個不見與括號裡寫 N/A，在表上是兩種看起來完全不同的東西，
+  // 但原因都只是「來源沒有這一檔的頻率」。原本名單裡沒有的那幾檔是整個不印，
+  // 看起來像這一欄壞掉。兩種都印 N/A，差別寫在滑過去的說明裡：
+  //   名單裡有、頻率是 N/A → 來源查過了，沒有標頻率。
+  //   名單裡沒有這一檔     → 來源還沒涵蓋到，新掛牌的通常是這一種。
+  if (!f) return wrap('N/A', '配息頻率：來源（MoneyDJ）的名單還沒有這一檔，'
+    + '新掛牌的通常要等它更新才會出現。'
+    + (_esFreqDay ? '這份名單的日期是 ' + _esFreqDay + '。' : ''));
   if (s === 1) return wrap('月配', '配息頻率：月配（來源 MoneyDJ）');
-  if (!s || 12 % s) return t ? wrap(t, '配息頻率：' + t + '（來源 MoneyDJ）') : '';
+  if (!s || 12 % s) {
+    // 來源自己就寫 N/A 的，說明要講「查過了但沒標」，不能只把 N/A 重複一次
+    var na = (!t || t === 'N/A');
+    return wrap(na ? 'N/A' : t, na
+      ? '配息頻率：來源（MoneyDJ）查過這一檔，但沒有標配息頻率'
+      : '配息頻率：' + t + '（來源 MoneyDJ）');
+  }
   // 月份的推法搬到除息紀錄合併表，三頁同一套。
   // 原本這裡是自己寫的一套：拿最後一次除息的月份，無條件照頻率往後推一輪，
   // 沒發生過的標「?」。那個推法對半年配是錯的——00922 的章程寫「3 月、10 月起算」，
