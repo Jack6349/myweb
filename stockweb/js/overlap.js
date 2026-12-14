@@ -20,11 +20,13 @@ var OVM_TW_MIN = 0.5;   // 台股權重 ÷ 名單總權重，低於此不列入
 // 門檻放在這個空隙的中間。不是訂一個「至少要有一半」的標準，是這批資料自己分成兩群。
 
 var OVM_LS = 'ovm_order_v1';
-var _ovmOrder = 'cluster';   // cluster｜code｜pivot:<代號>
+var _ovmOrder = 'avg';   // avg｜code｜pivot:<代號>
 var _ovmRankDesc = true;
 var _ovmBusy = false;
 
-try { _ovmOrder = localStorage.getItem(OVM_LS) || 'cluster'; } catch (e) {}
+try { _ovmOrder = localStorage.getItem(OVM_LS) || 'avg'; } catch (e) {}
+// 舊版存過「相似分群」，那個排法已經移除，讀到就當預設
+if (_ovmOrder === 'cluster') _ovmOrder = 'avg';
 
 // ── 入選的持股 ──
 // 三種情況分開：入選、台股太少、名單抓不到。
@@ -42,6 +44,18 @@ function ovmPick() {
     else drop.push({ code: c, tw: r * 100 });
   });
   return { keep: keep, drop: drop, nolist: nolist };
+}
+
+// 這一檔對其他每一檔的平均重疊。排序用它，表格最右邊也把它列出來，
+// 不然使用者看不到排序是依據什麼。
+function ovmAvg(keep, a) {
+  var s = 0, n = 0;
+  keep.forEach(function (b) {
+    if (b === a) return;
+    var v = ovmPairVal(a, b);
+    if (v != null) { s += v; n++; }
+  });
+  return n ? s / n : null;
 }
 
 function ovmPairVal(a, b) {
@@ -68,29 +82,14 @@ function ovmOrderOf(keep) {
     });
     return [p].concat(rest);
   }
-  // 相似分群：從「對其他人平均重疊最高」的那一檔起頭，
-  // 每次接上與目前隊尾最像的一檔。深色格子會沿對角線聚成方塊，看得出有幾群。
-  // 平均只決定從哪裡起頭，不用來排名次：平均會把單一極端值攤平，
-  // 而極端值（實測最高那一對 87.9%）正是要看的東西。
+  // 預設：依平均重疊由高到低
   var avg = {};
-  list.forEach(function (a) {
-    var s = 0, n = 0;
-    list.forEach(function (b) { if (b === a) return; var v = ovmPairVal(a, b); if (v != null) { s += v; n++; } });
-    avg[a] = n ? s / n : -1;
-  });
-  var rest2 = list.slice().sort(function (x, y) { return avg[y] - avg[x] || (x < y ? -1 : 1); });
-  if (!rest2.length) return [];
-  var out = [rest2.shift()];
-  while (rest2.length) {
-    var last = out[out.length - 1], best = 0, bv = -1;
-    rest2.forEach(function (b, i) { var v = ovmPairVal(last, b); if (v != null && v > bv) { bv = v; best = i; } });
-    out.push(rest2.splice(best, 1)[0]);
-  }
-  return out;
+  list.forEach(function (a) { var v = ovmAvg(list, a); avg[a] = (v == null) ? -1 : v; });
+  return list.sort(function (x, y) { return avg[y] - avg[x] || (x < y ? -1 : 1); });
 }
 function ovmSetOrder(o) {
-  // 已經照這一欄排了，再點一次回到相似分群
-  if (_ovmOrder === o) o = 'cluster';
+  // 已經照這一欄排了，再點一次回到平均排序
+  if (_ovmOrder === o) o = 'avg';
   _ovmOrder = o;
   try { localStorage.setItem(OVM_LS, o); } catch (e) {}
   renderOvMatrix();
@@ -127,13 +126,17 @@ function ovmLevel(x, b) {
 function _ovmName(c) { return (typeof _esNameOf === 'function') ? (_esNameOf(c) || '') : ''; }
 function _ovmTip(c) { var n = _ovmName(c); return n ? n.replace(/"/g, '&quot;') + '｜' : ''; }
 function _ovmHead(order) {
-  var h = '<th class="ovm-corner" title="橫軸與縱軸都是持股清單。點任何一個代號，整張表就照「對那一檔的重疊度」由高到低重排，再點一次回到相似分群">／</th>';
+  var h = '<th class="ovm-corner" title="橫軸與縱軸都是持股清單。點任何一個代號，整張表就照「對那一檔的重疊度」由高到低重排，再點一次回到平均排序。最右邊的平均欄也可以點">／</th>';
   order.forEach(function (c) {
     var on = (_ovmOrder === 'pivot:' + c);
     h += '<th class="num ovm-h' + (on ? ' ovm-on' : '') + '" onclick="ovmSetOrder(\'pivot:' + c + '\')"'
       + ' title="' + _ovmTip(c) + '點一下照這一欄由高到低排">' + c + (on ? ' ↓' : '') + '</th>';
   });
-  return h;
+  return h + '<th class="num ovm-h ovm-avg' + (_ovmOrder === 'avg' ? ' ovm-on' : '') + '"'
+    + ' onclick="ovmSetOrder(\'avg\')"'
+    + ' title="這一檔對其他每一檔的平均重疊，也是預設的排序依據。'
+    + '平均會把單一極端值攤平：00922 的平均只排中段，但它跟 00923 那一組是全表最高的 87.9%，'
+    + '要看極端值請看下面的排行榜">平均' + (_ovmOrder === 'avg' ? ' ↓' : '') + '</th>';
 }
 function _ovmCell(a, b, bands) {
   if (a === b) return '<td class="num ovm-self" title="自己跟自己">·</td>';
@@ -149,7 +152,8 @@ function _ovmMatrix(order, bands) {
     h += '<tr><th class="ovm-r" title="' + _ovmTip(a) + '這一列是 ' + a + ' 對其他每一檔的重疊度">'
       + a + '</th>';
     order.forEach(function (b) { h += _ovmCell(a, b, bands); });
-    h += '</tr>';
+    var av = ovmAvg(order, a);
+    h += '<td class="num ovm-avg">' + (av == null ? '—' : av.toFixed(1)) + '</td></tr>';
   });
   return h + '</tbody></table></div>';
 }
@@ -258,12 +262,16 @@ function _ovmFoot(pick) {
       + '（個股本來就沒有名單可比；如果是 ETF，代表來源暫時抓不到，按重新整理會再試一次）。';
   }
   h += '</dd>'
-    + '<dt>排序</dt><dd>預設是相似分群：從對其他人平均重疊最高的那一檔起頭，'
-    + '每次接上與隊尾最像的一檔，深色格子會沿對角線聚成方塊，一眼看得出有幾群。'
-    + '點任一欄的代號，整張表改照「對那一檔的重疊度」由高到低排，再點一次回到分群。'
+    + '<dt>排序</dt><dd>預設照最右邊那一欄的平均重疊由高到低，'
+    + '平均值直接列出來，不是看不見的排序依據。'
+    + '點任一欄的代號，整張表改照「對那一檔的重疊度」由高到低排，再點一次回到平均。'
     + '任何一種順序都是橫軸縱軸一起重排，對角線才留得住。'
-    + '刻意不提供「按平均重疊排名次」：平均會把單一極端值攤平，'
-    + '而極端值正是要看的東西。</dd>'
+    + '平均看的是「這一檔整體上跟手上其他持股多像」，'
+    + '它會把單一極端值攤平：00922 的平均 34.3% 只排中段，'
+    + '但它跟 00923 那一組是全表最高的 87.9%。'
+    + '這張表不做分群，也不畫群的界線：要判斷「哪幾檔是同一群」需要先訂一個'
+    + '「切在哪裡算一群」的門檻，而那個門檻沒有資料來源可以推。'
+    + '要看最高的那幾對，看排行榜。</dd>'
     + '<dt>資料來源</dt><dd>成分股名單與持股庫存、持股評比共用同一份每日快取'
     + '（發行商官網優先，抓不到退回參數設定裡的手動清單）。'
     + '這一頁不另外抓任何一次，進來就是用今天已經抓好的那一份。'
@@ -280,8 +288,8 @@ function renderOvMatrix() {
   var pick = ovmPick(), keep = pick.keep;
   var h = '<div class="wt-bar"><button class="btn-query" onclick="startOvMatrix(true)"'
     + (_ovmBusy ? ' disabled' : '') + '>↻ 重新整理</button>'
-    + '<button class="btn-detail' + (_ovmOrder === 'cluster' ? ' ovm-btn-on' : '') + '"'
-    + ' onclick="ovmSetOrder(\'cluster\')" title="相似的排在一起，深色沿對角線聚成方塊">相似分群</button>'
+    + '<button class="btn-detail' + (_ovmOrder === 'avg' ? ' ovm-btn-on' : '') + '"'
+    + ' onclick="ovmSetOrder(\'avg\')" title="依最右邊那一欄的平均重疊由高到低">平均重疊</button>'
     + '<button class="btn-detail' + (_ovmOrder === 'code' ? ' ovm-btn-on' : '') + '"'
     + ' onclick="ovmSetOrder(\'code\')" title="照代號排，好找某一檔">代號順序</button>'
     + '<span class="wt-dim">' + (_ovmBusy ? '成分股名單載入中…'
