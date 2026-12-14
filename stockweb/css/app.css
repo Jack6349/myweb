@@ -3614,6 +3614,13 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .ovm-lg i { display: inline-block; width: 22px; height: 12px; border-radius: 2px;
   border: 1px solid var(--border); }
 .ovm-btn-on { background: rgba(90,169,255,.18); border-color: rgba(90,169,255,.5); color: var(--accent3); }
+/* 共同檔數：換成青色，與重疊度的藍分開。同一個色相會讓人以為兩欄的深淺
+   可以互相對照，但一個是權重百分比、一個是檔數，刻度不同。 */
+.ovm-n.ovm-n0 { background: transparent; }
+.ovm-n.ovm-n1 { background: rgba(127,200,219,.10); }
+.ovm-n.ovm-n2 { background: rgba(127,200,219,.22); }
+.ovm-n.ovm-n3 { background: rgba(127,200,219,.38); }
+.ovm-n.ovm-n4 { background: rgba(127,200,219,.58); color: var(--on-light); font-weight: 700; }
 /* 排行榜：只有四欄，撐滿整個版面寬的話，重疊度那一格的底色會變成一條橫槓，
    看起來像長條圖，而它量的是深淺不是長度。所以表格縮到內容寬。 */
 .ovm-rk { width: auto; }

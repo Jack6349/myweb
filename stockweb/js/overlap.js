@@ -113,6 +113,18 @@ function ovmBands(keep) {
   return { n: v.length, p25: q(.25), p50: q(.5), p75: q(.75), p90: q(.9),
            min: v[0], max: v[v.length - 1] };
 }
+// 共同檔數的分界，與重疊度各算各的：兩欄量的不是同一件事，
+// 共用一組分界會讓「41 檔」跟「87.9%」看起來同一個深淺等級。
+function ovmBandsN(v) {
+  if (!v || v.length < 4) return null;
+  var a = v.slice().sort(function (x, y) { return x - y; });
+  function q(p) {
+    var i = (a.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+    return a[lo] + (a[hi] - a[lo]) * (i - lo);
+  }
+  return { n: a.length, p25: q(.25), p50: q(.5), p75: q(.75), p90: q(.9),
+           min: a[0], max: a[a.length - 1] };
+}
 function ovmLevel(x, b) {
   if (x == null || !b) return 0;
   if (x >= b.p90) return 4;
@@ -178,13 +190,27 @@ function _ovmRank(keep, bands) {
   });
   if (!v.length) return '';
   v.sort(function (x, y) { return _ovmRankDesc ? y.ov - x.ov : x.ov - y.ov; });
+  var bn = ovmBandsN(v.map(function (r) { return r.n; }));
   var h = '<div class="sec-title">重疊度排行榜　<span class="wt-dim">' + keep.length + ' 檔兩兩配對共 '
     + v.length + ' 組（矩陣的右上與左下是同一組，這裡只列一次）</span></div>';
+  if (bn) {
+    h += '<div class="ovm-legend"><span class="wt-dim">共同檔數的底色換一個顏色，'
+      + '因為它跟重疊度量的不是同一件事，深淺不能互相對照。分界同樣取自這 ' + bn.n + ' 組自己的分布：</span>'
+      + '<span class="ovm-lg"><i class="ovm-n ovm-n0"></i>低於 ' + bn.p25.toFixed(0) + ' 檔</span>'
+      + '<span class="ovm-lg"><i class="ovm-n ovm-n1"></i>' + bn.p25.toFixed(0) + '–' + bn.p50.toFixed(0) + '</span>'
+      + '<span class="ovm-lg"><i class="ovm-n ovm-n2"></i>' + bn.p50.toFixed(0) + '–' + bn.p75.toFixed(0) + '</span>'
+      + '<span class="ovm-lg"><i class="ovm-n ovm-n3"></i>' + bn.p75.toFixed(0) + '–' + bn.p90.toFixed(0) + '</span>'
+      + '<span class="ovm-lg"><i class="ovm-n ovm-n4"></i>' + bn.p90.toFixed(0) + ' 檔以上</span>'
+      + '<span class="wt-dim">｜最少 ' + bn.min.toFixed(0) + '、中位 ' + bn.p50.toFixed(0)
+      + '、最多 ' + bn.max.toFixed(0) + ' 檔</span></div>';
+  }
   h += '<div class="inv-table-wrap wt-wrap"><table class="inv-table wt-table ovm-rk"><thead><tr>'
     + '<th class="num">#</th><th>配對</th>'
     + '<th class="num ovm-h" onclick="ovmFlipRank()" title="點一下換成由低到高">重疊度 '
     + (_ovmRankDesc ? '↓' : '↑') + '</th>'
-    + '<th class="num" title="兩邊名單上都有的股票檔數。重疊度看的是權重，檔數看的是「重的是不是同幾檔」">共同檔數</th>'
+    + '<th class="num" title="兩邊名單上都有的股票檔數。重疊度看的是權重，檔數看的是「重的是不是同幾檔」。'
+    + '兩欄要一起看：重疊度高而檔數少，代表兩檔壓在同樣的少數幾檔上；'
+    + '重疊度低而檔數多，代表名單撞很多但權重都很輕">共同檔數</th>'
     + '</tr></thead><tbody>';
   v.forEach(function (r, i) {
     h += '<tr><td class="num ovm-no">' + (i + 1) + '</td>'
@@ -194,7 +220,7 @@ function _ovmRank(keep, bands) {
       + '<span class="code-link" title="' + _ovmTip(r.b) + '看線圖"'
       + ' onclick="openChartPop(\'' + r.b + '\')">' + r.b + '</span></td>'
       + '<td class="num ovm-c ovm-l' + ovmLevel(r.ov, bands) + '">' + r.ov.toFixed(1) + '</td>'
-      + '<td class="num">' + r.n + '</td></tr>';
+      + '<td class="num ovm-n ovm-n' + ovmLevel(r.n, bn) + '">' + r.n + '</td></tr>';
   });
   return h + '</tbody></table></div>';
 }
