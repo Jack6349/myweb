@@ -2264,7 +2264,12 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .pv-mzero { stroke: var(--text3); stroke-width: 1; stroke-dasharray: 3 4; opacity: .7; }
 
 /* ── 發放日曆（本月＋下月，上下排）── */
-.rf-cal-wrap { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+/* 本月與下月左右並排。auto-fit 不寫斷點：容器放不下兩欄（每欄至少 420px）
+   就自己疊回上下，左選單展開或收合都不必各設一次。
+   上限 1400 是因為左選單展開後內容區約 1396，再寬也用不到，
+   而不設上限的話在更寬的螢幕上格子會拉到一格比一格空。 */
+.rf-cal-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px; max-width: 1400px; align-items: start; }
 .rf-cal-mon { border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); padding: 10px 12px 12px; }
 .rf-cal-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 .rf-cal-ym { font-size: 14px; font-weight: 600; color: var(--text); }
