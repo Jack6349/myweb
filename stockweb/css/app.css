@@ -3577,3 +3577,43 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-card-flat { padding: 10px 14px; }
 .dt-card-flat .es-dhead { border-bottom: 0; margin: 0; padding: 0; }
 .dt-late { color: #e0b020 !important; }
+
+/* ── 重疊矩陣 ──
+   橫軸縱軸都是持股清單，格子是兩檔的權重重疊度。
+   底色用單一色相的深淺，不用紅綠：這幾頁的紅綠是漲跌，
+   借過來會讓「重疊高」讀成「跌了」。 */
+.ovm-t { table-layout: fixed; }
+.ovm-t th, .ovm-t td { padding-left: 6px; padding-right: 6px; }
+/* 左緣代號欄凍結，做法與月份總覽那張表一致 */
+.ovm-t .ovm-r, .ovm-t .ovm-corner { position: sticky; left: 0; width: 72px;
+  background: var(--bg2); text-align: left; font-weight: 600; color: var(--text);
+  z-index: var(--z-table); }
+.ovm-t thead .ovm-corner { background: var(--bg3); color: var(--text3); font-weight: 400;
+  z-index: var(--z-table-tl); }
+.ovm-t tbody tr:hover .ovm-r { background: var(--bg3); }
+.ovm-t .ovm-h { cursor: pointer; width: 66px; }
+.ovm-t .ovm-h:hover { color: var(--accent2); }
+.ovm-t .ovm-on { color: var(--accent3); }
+.ovm-t .ovm-self { color: var(--text3); text-align: center; }
+.ovm-t .ovm-na { color: var(--text3); }
+/* 深淺五階。色相固定，只動不透明度，所以深淺的順序一眼讀得出來，
+   不需要對照圖例才知道哪個比較重。 */
+.ovm-c.ovm-l0 { background: transparent; }
+.ovm-c.ovm-l1 { background: rgba(90,169,255,.10); }
+.ovm-c.ovm-l2 { background: rgba(90,169,255,.22); }
+.ovm-c.ovm-l3 { background: rgba(90,169,255,.38); }
+.ovm-c.ovm-l4 { background: rgba(90,169,255,.58); color: #fff; font-weight: 700; }
+.ovm-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: 12px; color: var(--text2); margin: 0 0 10px; }
+.ovm-lg { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.ovm-lg i { display: inline-block; width: 22px; height: 12px; border-radius: 2px;
+  border: 1px solid var(--border); }
+.ovm-btn-on { background: rgba(90,169,255,.18); border-color: rgba(90,169,255,.5); color: var(--accent3); }
+/* 排行榜：只有四欄，撐滿整個版面寬的話，重疊度那一格的底色會變成一條橫槓，
+   看起來像長條圖，而它量的是深淺不是長度。所以表格縮到內容寬。 */
+.ovm-rk { width: auto; }
+.ovm-rk .ovm-no { width: 48px; color: var(--text3); }
+.ovm-rk .ovm-pair { width: 160px; font-variant-numeric: tabular-nums; }
+.ovm-rk th:nth-child(3), .ovm-rk td:nth-child(3) { width: 96px; }
+.ovm-rk th:nth-child(4), .ovm-rk td:nth-child(4) { width: 96px; }
+.ovm-rk .ovm-x { color: var(--text3); margin: 0 6px; }
