@@ -2698,7 +2698,13 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
    430px 時 00934 那一列就已經要 441px，數字會壓出圓角邊框外面。
    多出來的寬度從圖那邊拿，圖是彈性欄，少 40px 不影響它讀得出來。 */
 .ovc-side { width: 470px; flex: none; display: flex; flex-direction: column; gap: 6px; }
-.ovc-main { flex: 1; min-width: 0; }
+/* 圖黏在畫面上：清單有二十幾列，往下捲找到一檔點下去之後，圖還在旁邊，
+   不必再捲回去看。不是把清單改成自己的捲動區，那會多一個捲動容器，
+   這個專案在這件事上吃過虧（見上面表頭 sticky 的註解）。
+   top 用導覽列的下緣，與全站其他黏住的東西同一個基準。
+   align-self 要寫出來：父層是 flex，預設 stretch 會讓這一欄長到跟清單一樣高，
+   高度等於父層的話 sticky 永遠不會觸發。 */
+.ovc-main { flex: 1; min-width: 0; position: sticky; top: calc(var(--h-chrome) + 8px); align-self: flex-start; }
 
 /* 一列講完三件事：哪一檔、要掛在哪個價、現在多少錢 */
 .ovc-row { position: relative; display: block; width: 100%; text-align: left;
@@ -2882,6 +2888,8 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 @media (max-width: 1100px) {
   .ovc-wrap { flex-direction: column; }
   .ovc-side { width: 100%; }
+  /* 疊成上下兩段之後圖在清單下面，再黏住就會蓋住清單 */
+  .ovc-main { position: static; }
 }
 
 .ovc-bar { position: relative; height: 26px; margin: 0 8px; }
