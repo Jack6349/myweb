@@ -940,27 +940,31 @@ function _esFreqTag(code) {
   var wrap = function (txt, tip) { return '<span class="es-freq" title="' + tip + '">(' + txt + ')</span>'; };
   if (s === 1) return wrap('月配', '配息頻率：月配（來源 MoneyDJ）');
   if (!s || 12 % s) return t ? wrap(t, '配息頻率：' + t + '（來源 MoneyDJ）') : '';
-  // 改讀合併表。只讀配息組成檔的時候，它名單漏掉的那 18 檔會整檔沒有紀錄，
-  // 於是這裡印出「近三年沒有實際除息紀錄」——但官方結果表裡明明有，
-  // 00996A 就是 10/19 除過息卻被寫成沒紀錄。
-  var recs = (typeof drRecs === 'function') ? drRecs(String(code))
-                                            : ((_esMix && _esMix[String(code)]) || []);
-  var need = 12 / s;
-  var use = recs.slice().sort(function (a, b) { return a.ex < b.ex ? -1 : 1; }).slice(-need);
-  if (!use.length) {
+  // 月份的推法搬到除息紀錄合併表，三頁同一套。
+  // 原本這裡是自己寫的一套：拿最後一次除息的月份，無條件照頻率往後推一輪，
+  // 沒發生過的標「?」。那個推法對半年配是錯的——00922 的章程寫「3 月、10 月起算」，
+  // 實際間隔是 5,7,5,7，照 6 個月往後推會推到不存在的月份。
+  // 合併表那一套先量這一檔自己的間隔，間隔不等於頻率就不推。
+  var fo = (typeof drMonthsDeclared === 'function') ? drMonthsDeclared(String(code), s) : null;
+  if (!fo) {
     return wrap(t, '配息頻率：' + t + '。'
       + ((typeof drReady === 'function' && !drReady()) ? '除息紀錄還在載入，載完會補上月份'
-                                                       : '近三年沒有實際除息紀錄，無法列出月份'));
+                                                       : '查不到實際除息紀錄，無法列出月份'));
   }
-  var got = {};
-  use.forEach(function (x) { got[+x.ex.slice(5, 7)] = 1; });
-  var last = +use[use.length - 1].ex.slice(5, 7), all = [];
-  for (var k = 0; k < need; k++) all.push(((last - 1 + k * s) % 12) + 1);
-  all.sort(function (a, b) { return a - b; });
-  var txt = all.map(function (m) { return got[m] ? String(m) : m + '?'; }).join(',');
-  if (need === 1) txt += '月';
-  var tip = t + '。月份取自實際除息紀錄（最近 ' + use.length + ' 次，最後一次 '
-    + use[use.length - 1].ex + '）' + (txt.indexOf('?') >= 0 ? '；帶 ? 的是依頻率推估、還沒發生過' : '');
+  var dv = {};
+  fo.derived.forEach(function (x) { dv[x] = 1; });
+  var txt = fo.ms.map(function (m) {
+    return dv[m] ? '<span class="divest-fmo-d">' + m + '*</span>' : String(m);
+  }).join(',') + (fo.partial ? '…' : '');
+  if (fo.ms.length === 1 && !fo.partial) txt += '月';
+  var tip = t + '。月份取自實際除息紀錄（共 ' + fo.n + ' 次，最後一次 ' + fo.last + '）';
+  if (fo.derived.length) {
+    tip += '；標 * 的還沒實際除息過，是依'
+      + (fo.measured ? '這一檔實測的間隔' : '宣告的頻率') + '（' + s + ' 個月）往後推的'
+      + (fo.measured ? '' : '；這一檔自己的間隔還沒量到，只有一期紀錄');
+  } else if (fo.partial) {
+    tip += '；這一檔實測的除息間隔不等於宣告的頻率，不照間隔往後推：推出來會錯月份。列出的是已經發生的';
+  }
   return wrap(txt, tip);
 }
 

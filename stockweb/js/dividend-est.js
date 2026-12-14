@@ -977,58 +977,14 @@ function divEstSort(key) {
 // 而這一欄的頻率本來就是用除息間隔推出來的，月份跟著同一份資料才不會自相矛盾。
 // 月配不列：十二個月全列等於沒講。
 // 期數比應有的多（頻率剛改過、或有特別配息）時，取出現次數最多的那幾個月。
+// 章程的配息月份：推法搬到除息紀錄合併表（drMonthsDeclared），這裡只轉個名字。
+// 搬過去的理由：原本這一支只讀個股配息頁，那條線是逐檔按需求抓的，沒抓過的檔
+// 推不出月份；評比頁與持股評比各自又寫了一套推法，同一檔在三頁會看到不同月份。
+// 現在三頁同一套推法、同一份紀錄。
+// step 仍由各頁自己給：這一頁取官方規格或手動設定，評比頁取 MoneyDJ，那是另一件事。
 function _divFreqMonths(code, step) {
-  if (!step || step < 2) return null;
-  // 排序自己做：_divRecMap 給的是新到舊，不排就會算出負的間隔，
-  // 下面「間隔是否等於頻率」的判定會整個相反
-  var all = ((typeof _divRecMap !== 'undefined' && _divRecMap[code]) || [])
-    .filter(function (r) { return r.exDate; })
-    .slice().sort(function (a, b) { return a.exDate < b.exDate ? -1 : 1; });
-  if (!all.length) return null;
-  var cut = _esIso(Date.parse(_divTwDate().iso) - 730 * 86400000);
-  var recs = all.filter(function (r) { return r.exDate >= cut; });
-  if (!recs.length) recs = all;                      // 近兩年沒有紀錄就用全部，不留空白
-  var cnt = {};
-  recs.forEach(function (r) { var mm = +r.exDate.slice(5, 7); cnt[mm] = (cnt[mm] || 0) + 1; });
-  var ms = Object.keys(cnt).map(Number);
-  var want = Math.round(12 / step);
-  if (ms.length > want) {
-    ms.sort(function (a, b) { return cnt[b] - cnt[a] || a - b; });
-    ms = ms.slice(0, want);
-  }
-  ms.sort(function (a, b) { return a - b; });
-
-  // ── 還沒走完一輪的補齊 ──
-  // 章程訂的是「哪幾個月」，不是「每隔幾個月」，所以不能無條件照頻率往後推。
-  // 00922 的條文是「每年 3 月、10 月起第 45 個營業日前進行分配」，
-  // 三年七次除息的間隔是 5,7,5,7,5,7：半年配只代表一年兩次，不保證等距。
-  // 反過來，季配與月配幾乎只有一種等距排法，實測也站得住腳
-  // （00918 十四個間隔全是 3、00927 十三個全是 3、00981A 三個全是 3）。
-  // 所以判斷依據取這一檔自己量到的間隔，不看頻率的名稱：
-  //   量到的間隔全部等於頻率 → 往後推補齊，推出來的標「*」。
-  //   量到的間隔有一個不等於頻率 → 不推，列已發生的並標「…」。
-  var gaps = [];
-  for (var i = 1; i < all.length; i++) {
-    var a = all[i - 1].exDate, b = all[i].exDate;
-    gaps.push((+b.slice(0, 4) * 12 + +b.slice(5, 7)) - (+a.slice(0, 4) * 12 + +a.slice(5, 7)));
-  }
-  var even = gaps.length ? gaps.every(function (g) { return g === step; }) : null;
-  var derived = [];
-  if (ms.length < want && even !== false) {
-    var set = {};
-    ms.forEach(function (m) { set[m] = 1; });
-    var cur = ms[ms.length - 1], guard = 0;
-    while (Object.keys(set).length < want && guard++ < 12) {
-      cur = ((cur - 1 + step) % 12) + 1;
-      if (set[cur]) break;                           // 繞回已有的月份：不再往下推
-      set[cur] = 1; derived.push(cur);
-    }
-    ms = Object.keys(set).map(Number).sort(function (x, y) { return x - y; });
-  }
-  return ms.length ? { ms: ms, derived: derived, partial: ms.length < want,
-                       measured: !!even } : null;
+  return (typeof drMonthsDeclared === 'function') ? drMonthsDeclared(code, step) : null;
 }
-
 // 日期加月份（推算下次除息日用）。落到不存在的日期時退回該月最後一天。
 function _divAddMonths(iso, n) {
   var y = +iso.slice(0, 4), m = +iso.slice(5, 7), d = +iso.slice(8, 10);

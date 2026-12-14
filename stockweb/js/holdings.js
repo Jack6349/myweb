@@ -85,21 +85,10 @@ function hdHoldings() {
 // 核心那一組要的不只是「配多少」，還有「配在哪幾個月」。
 // 使用者買 00934 的理由是補月配收入，賣掉它損失的是特定月份的現金流，
 // 那個洞不是用殖利率補得回來的。整年的缺口不在這裡算，股利估算的月份總覽已經有了。
+// 這一欄問的是「實際除息過哪幾個月」，不含推估，所以取合併表的實際月那一欄。
+// 400 天：要蓋滿一輪年配，又不能把去年同月重複算成兩個月份。
 function hdPayMonths(code) {
-  // 改讀合併表：只讀配息組成檔的話，它名單漏掉的那幾檔會變成「—」，
-  // 看起來像沒配過息，但官方結果表裡有紀錄。
-  var list = (typeof drRecs === 'function') ? drRecs(String(code))
-    : ((typeof _dmMap !== 'undefined' && _dmMap && _dmMap[String(code)]) || []);
-  if (!list.length) return null;
-  var from = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
-  var set = {}, n = 0;
-  list.forEach(function (r) {
-    if (!r.ex || r.ex < from) return;
-    set[+r.ex.slice(5, 7)] = 1; n++;
-  });
-  var ms = Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
-  if (!ms.length) return null;
-  return { months: ms, n: n, monthly: ms.length >= 11 };
+  return (typeof drMonthsActual === 'function') ? drMonthsActual(String(code), 400) : null;
 }
 // 下一次已公告的每股金額，與上一次比的變化
 function hdNextChange(code) {
