@@ -600,7 +600,9 @@ html, body { overflow-x: clip; }
    原本是 14.04，--text2 是 7.37，所以這是兩者之間、偏亮的那一階，不是直接掉到次要文字。 */
 .news-title { color: #d9d0b4; text-decoration: none; line-height: 1.5; min-width: 0; }
 a.news-title:hover { color: var(--accent2); text-decoration: underline; }
-.news-prompt-ta { width: 100%; height: 50vh; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; color: var(--text); font-size: 12px; line-height: 1.6; padding: 12px; font-family: Consolas, monospace; resize: vertical; box-sizing: border-box; }
+/* 與新聞標題同一個暖米色、同一個亮度（對底色 11.80）。這一塊是半個畫面高的等寬文字，
+   整片冷白比新聞列表更刺眼。理由與取值依據見上面 .news-title 的註解。 */
+.news-prompt-ta { width: 100%; height: 50vh; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; color: #d9d0b4; font-size: 12px; line-height: 1.6; padding: 12px; font-family: Consolas, monospace; resize: vertical; box-sizing: border-box; }
 
 /* ── 彈窗 ── */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
