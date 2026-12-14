@@ -296,44 +296,33 @@ function _dtPct(v) { return v == null ? '<span class="flat">—</span>' : v.toFi
 // 門檻取自實測，不自己訂一個好聽的數字：同一台機器連抓三次券商庫存，
 // 15.15／15.16／15.18 秒，幾乎沒有離散（券商只回 0.18 秒，其餘是逐檔建倉明細）。
 // 一般值取 15 秒；等到兩倍還沒好，就不是慢，是沒回應。
-var DT_WAIT_MS = 15200, DT_STALL_MS = DT_WAIT_MS * 2;
-var _dtWaitT0 = 0, _dtWaitTimer = null;
+var DT_WAIT_MS = 15200;
 
-// 進度條的 HTML 與股利估算頁共用（divProgBar 在 dividend-est.js）：同一個東西不畫兩套
-function _dtBar(pct, warn) {
-  if (typeof divProgBar === 'function') return divProgBar(pct, warn);
-  return '<div class="dt-prog' + (warn ? ' dt-prog-warn' : '') + '">'
-    + '<i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>';
-}
+// 畫面由共用的等待區塊出（wait.js）：同一個東西不畫兩套。
+var _dtWaitH = null;
+function _dtWaitStop() { if (_dtWaitH) { _dtWaitH.done(false); _dtWaitH = null; } }
+
 // 等券商庫存：只給一句話的話，卡住跟正常等待長得一模一樣。
 // 秒數會動，代表還活著；進度條滿了還在原地，代表該重載了。
-function _dtWaitHtml() {
-  var el = Date.now() - _dtWaitT0, sec = Math.floor(el / 1000);
-  var stall = el >= DT_STALL_MS;
-  return '<div class="dt-wait">'
-    + '<div>' + (stall
-        ? '券商庫存超過 ' + Math.round(DT_STALL_MS / 1000) + ' 秒沒有回應，按頁首「重新載入整頁」。'
-        : '待券商庫存載入，如未回應，按頁首「重新載入整頁」。') + '</div>'
-    + _dtBar(el / DT_WAIT_MS * 100, stall)
-    + '<div class="dt-wait-t">已等 ' + sec + ' 秒（一般約 '
-      + Math.round(DT_WAIT_MS / 1000) + ' 秒）</div></div>';
+function _dtWaitShow(wrap) {
+  wrap.innerHTML = '<div id="dt-wait-box"></div>';
+  _dtWaitStop();
+  _dtWaitH = waitBegin('dt-wait-box', {
+    key: 'broker-positions', normalMs: DT_WAIT_MS,
+    label: '待券商庫存載入，如未回應，按頁首「重新載入整頁」'
+  });
 }
-function _dtWaitStop() { if (_dtWaitTimer) { clearInterval(_dtWaitTimer); _dtWaitTimer = null; } }
-function _dtWaitTick() {
-  var el = document.getElementById('dt-wait-box');
-  if (!el || !el.offsetParent || _dtRows.length || _dtBusy) { _dtWaitStop(); return; }
-  el.innerHTML = _dtWaitHtml();
-}
-// 讀取階段的進度：幾檔之中的第幾檔，附一條條。卡在第幾檔也看得出來。
-function _dtLoadHtml(k, n, what) {
-  return '<div class="dt-wait"><div>' + what + ' ' + k + '/' + n + '</div>'
-    + _dtBar(n ? k / n * 100 : 0, false) + '</div>';
-}
+// 讀取階段：第幾檔／共幾檔是真實進度，卡在第幾檔也看得出來。
 function _dtLoadShow(k, n, what) {
   var wrap = document.getElementById('dchg-wrap');
   if (!wrap || _dtRows.length) return;
-  wrap.innerHTML = '<div id="dt-wait-box">' + _dtLoadHtml(k, n, what) + '</div>';
+  if (!_dtWaitH || !document.getElementById('dt-wait-box')) {
+    wrap.innerHTML = '<div id="dt-wait-box"></div>';
+    _dtWaitH = waitBegin('dt-wait-box', { label: what });
+  }
+  _dtWaitH.steps(k, n, what);
 }
+
 
 function dtRender() {
   var wrap = document.getElementById('dchg-wrap');
@@ -341,13 +330,10 @@ function dtRender() {
   if (!_dtRows.length) {
     if (_dtBusy) {
       _dtWaitStop();
-      wrap.innerHTML = '<div id="dt-wait-box">' + _dtLoadHtml(0, _dtCodes().length, '讀取配息紀錄') + '</div>';
+      _dtLoadShow(0, _dtCodes().length, '讀取配息紀錄');
       return;
     }
-    if (!_dtWaitT0) _dtWaitT0 = Date.now();
-    wrap.innerHTML = '<div id="dt-wait-box">' + _dtWaitHtml() + '</div>';
-    _dtWaitStop();
-    _dtWaitTimer = setInterval(_dtWaitTick, 1000);
+    _dtWaitShow(wrap);
     return;
   }
   _dtWaitStop();
@@ -377,9 +363,11 @@ function dtRender() {
     return '<div class="dt-card">'
       + '<div class="es-detail" data-code="' + row.code + '">' + head
         + '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div>'
-          + '<div class="divest-hist" data-code="' + row.code + '"><div class="modal-loading">讀取中…</div></div></div>'
+          + '<div class="divest-hist" data-code="' + row.code + '">'
+            + waitLater({ key: 'row-divhist', normalMs: 2000, label: '讀取配息走勢' }) + '</div></div>'
         + '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div>'
-          + '<div class="es-evt" data-code="' + row.code + '"><div class="modal-loading">讀取中…</div></div></div>'
+          + '<div class="es-evt" data-code="' + row.code + '">'
+            + waitLater({ key: 'row-divrecs', normalMs: 2000, label: '讀取除息紀錄' }) + '</div></div>'
       + '</div></div>';
   }).join('');
 

@@ -485,7 +485,7 @@ async function wtOpenDiv(code) {
   document.getElementById('detail-modal').style.display = 'flex';
   var c = _contracts[code];
   title.textContent = code + ' ' + ((c && c.name) || '') + ' — 除息紀錄（近 ' + WT_YEARS + ' 年）';
-  body.innerHTML = '<div class="modal-loading">讀取配息資料…</div>';
+  waitBegin(body, { key: 'watch-div', normalMs: 5000, label: '讀取配息資料' });
 
   var recs = [];
   try { if (typeof _divGetRecs === 'function') recs = await _divGetRecs(code); } catch (e) { hush('watch', e); }

@@ -727,44 +727,18 @@ var DIV_LOAD_TOT = DIV_LOAD_T.reduce(function (a, x) { return a + x.ms; }, 0);
 var DIV_LOAD_STALL = DIV_LOAD_TOT * 2;
 var _divLoadT0 = 0, _divLoadStage = 0, _divLoadTimer = null;
 
-// 進度條的 HTML 由這裡出，配息變化那一頁的 _dtBar 也呼叫這支：同一個東西不畫兩套
-function divProgBar(pct, warn) {
-  return '<div class="dt-prog' + (warn ? ' dt-prog-warn' : '') + '">'
-    + '<i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>';
-}
+// 畫面由共用的等待區塊出（wait.js），這裡只負責階段的切換。
+// 階段的毫秒數是上面實測來的，所以不交給共用那邊自己記：它記的是整段總時間，
+// 分不出各階段，拿來重算分段比例會失真。
+var _divLoadH = null;
+function divProgBar(pct, warn) { return waitBar(pct, warn); }   // 舊名字還有人呼叫
 
-function _divLoadHtml() {
-  var el = Date.now() - _divLoadT0, sec = Math.floor(el / 1000);
-  var stall = el >= DIV_LOAD_STALL;
-  var done = 0;
-  for (var i = 0; i < _divLoadStage; i++) done += DIV_LOAD_T[i].ms;
-  var cur = DIV_LOAD_T[Math.min(_divLoadStage, DIV_LOAD_T.length - 1)];
-  var lo = done / DIV_LOAD_TOT, hi = (done + cur.ms) / DIV_LOAD_TOT;
-  var pct = Math.min(hi, Math.max(lo, el / DIV_LOAD_TOT)) * 100;
-  return '<div class="dt-wait">'
-    + '<div>' + (stall
-        ? '超過 ' + Math.round(DIV_LOAD_STALL / 1000) + ' 秒沒有回應，按頁首「重新載入整頁」。'
-        : cur.lb + '…') + '</div>'
-    + divProgBar(stall ? 100 : pct, stall)
-    + '<div class="dt-wait-t">已等 ' + sec + ' 秒（一般約 '
-      + Math.round(DIV_LOAD_TOT / 1000) + ' 秒）・第 ' + (Math.min(_divLoadStage, 2) + 1)
-      + '／' + DIV_LOAD_T.length + ' 段</div></div>';
-}
-function _divLoadPaint() {
-  var box = document.getElementById('divest-load-box');
-  if (!box) { _divLoadStop(); return; }
-  box.innerHTML = _divLoadHtml();
-}
-function _divLoadStop() {
-  if (_divLoadTimer) { clearInterval(_divLoadTimer); _divLoadTimer = null; }
-}
 function _divLoadStart(wrap) {
-  _divLoadT0 = Date.now(); _divLoadStage = 0;
-  wrap.innerHTML = '<div id="divest-load-box">' + _divLoadHtml() + '</div>';
-  _divLoadStop();
-  _divLoadTimer = setInterval(_divLoadPaint, 1000);
+  wrap.innerHTML = '<div id="divest-load-box"></div>';
+  _divLoadH = waitBegin('divest-load-box', { stages: DIV_LOAD_T });
 }
-function _divLoadNext(stage) { _divLoadStage = stage; _divLoadPaint(); }
+function _divLoadNext(stage) { if (_divLoadH) _divLoadH.stage(stage); }
+function _divLoadStop(ok) { if (_divLoadH) { _divLoadH.done(ok === true); _divLoadH = null; } }
 
 async function startDividendEst(force) {
   var errEl = document.getElementById('divest-error');
@@ -879,7 +853,7 @@ async function startDividendEst(force) {
   if (!stocks.length) { _divLoadStop(); wrap.innerHTML = '<div class="modal-loading">持有 ETF 皆無配息紀錄</div>'; return; }
   stocks.sort(function (a, b) { return String(a.code).localeCompare(String(b.code), undefined, { numeric: true }); });
 
-  _divLoadStop();
+  _divLoadStop(true);    // 跑完了，這次的耗時才算數
   _divEstResult = { stocks: stocks, year: tw.y };
   info.textContent = tw.y + ' 年・' + stocks.length + ' 檔配息 ETF';
   renderDividendEst();

@@ -230,7 +230,7 @@ async function _chartFetch5d(code) {
 async function _chartLoad5d() {
   var area = document.getElementById('chart-area');
   var code = _chartCode;
-  area.innerHTML = '<div class="modal-loading">載入 K 線中…</div>';
+  waitBegin(area, { key: 'chart-kbar', normalMs: 3000, label: '載入 K 線' });
   try {
     var today = _chartYmd(new Date());
     var cc = _chartCache[code];
@@ -290,7 +290,7 @@ async function _chartFetchIO(code, day) {
 async function _chartLoadIntra() {
   var area = document.getElementById('chart-area');
   var code = _chartCode;
-  area.innerHTML = '<div class="modal-loading">載入當日走勢中…</div>';
+  waitBegin(area, { key: 'chart-intraday', normalMs: 3000, label: '載入當日走勢' });
   try {
     var today = _chartYmd(new Date());
     var key = code + ':intra';
@@ -609,7 +609,7 @@ function _tickRender() {
 function _tickHtml() {
   var h = '<div class="sub-title">逐筆成交 <span class="tick-dim">最近 ' + TICK_N +
     ' 筆　紅＝外盤（買方主動）、綠＝內盤（賣方主動）</span></div>';
-  if (_tickHistLoading && !_ticks.length) return h + '<div class="modal-loading">載入逐筆成交…</div>';
+  if (_tickHistLoading && !_ticks.length) return h + waitLater({ key: 'chart-ticks', normalMs: 4000, label: '載入逐筆成交' });
   if (!_ticks.length) return h + '<div class="modal-loading">今日尚無成交紀錄</div>';
   h += '<table class="tick-table"><thead><tr><th>時間</th><th class="num">成交價</th>' +
     '<th class="num">單量</th><th>內外盤</th></tr></thead><tbody>';
@@ -1127,7 +1127,7 @@ async function _chartLoadDay() {
   }
   document.getElementById('ckd-ctl').innerHTML = _chartPerBarHtml();
   var plot = document.getElementById('ckd-plot');
-  plot.innerHTML = '<div class="modal-loading">載入' + per.lb + '日 K 中…</div>';
+  waitBegin(plot, { key: 'chart-dayk', normalMs: 3000, label: '載入' + per.lb + '日 K' });
   try {
     var today = _chartYmd(new Date());
     // kbars 的兩個期間共用同一筆快取（240 日曆天、約 157 個交易日），切期間不重抓

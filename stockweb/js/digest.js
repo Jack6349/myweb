@@ -70,7 +70,7 @@ async function renderDailyDigest() {
     return;
   }
   el.className = 'live-digest';
-  el.innerHTML = '<div class="modal-loading" style="padding:10px">彙整今日提醒（趨勢/籌碼/淨值/隔夜）…</div>';
+  waitBegin(el, { key: 'digest', normalMs: 8000, label: '彙整今日提醒（趨勢、籌碼、淨值、隔夜）' });
 
   try { if (typeof ensureTrend === 'function') await ensureTrend(); } catch (e) { hush('digest', e); }
   try { if (typeof ensureSignals === 'function') await ensureSignals(); } catch (e) { hush('digest', e); }

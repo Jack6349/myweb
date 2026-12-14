@@ -232,7 +232,7 @@ async function startRefill(force) {
   var info = document.getElementById('refill-info');
   if (!wrap) return;
   if (force) { try { localStorage.removeItem(RF_LS); } catch (e) {} }
-  wrap.innerHTML = '<div class="modal-loading">載入持股與配息資料…</div>';
+  waitBegin(wrap, { key: 'divest-all', normalMs: 17100, label: '載入持股與配息資料' });
 
   // 先清掉已完成的補登，再算股利估算，否則估算會先吃到過期資料
   var pruned = _rfManPrune();

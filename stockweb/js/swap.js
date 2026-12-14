@@ -323,7 +323,7 @@ async function startSwap() {
   _swapBusy = true;
   try {
     if (!_divEstResult) {
-      wrap.innerHTML = '<div class="modal-loading">載入持股與配息資料…</div>';
+      waitBegin(wrap, { key: 'divest-all', normalMs: 17100, label: '載入持股與配息資料' });
       try { await startDividendEst(); } catch (e) { hush('swap', e); }
     }
     if (!_divEstResult) {

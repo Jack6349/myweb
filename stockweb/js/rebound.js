@@ -869,7 +869,7 @@ async function startRebound(force) {
     if (typeof ovLiveStart === 'function') ovLiveStart();   // 回到這一頁要重新開始跟現價
     return;
   }
-  wrap.innerHTML = '<div class="modal-loading">抓取大盤與各檔日線…</div>';
+  waitBegin(wrap, { key: 'rebound', normalMs: 15000, label: '抓取大盤與各檔日線' });
 
   if (typeof ensureFeed === 'function' && !Object.keys((typeof _sharesMap !== 'undefined' && _sharesMap) || {}).length) {
     try { await ensureFeed(function (m) { if (info) info.textContent = m; }); } catch (e) { hush('rebound', e); }

@@ -130,7 +130,7 @@ async function _wsPrep(code) {
 // mark＝'buy' / 'sell' / null：把對應的那一半加底色，另一半原樣不動。
 // 不壓暗另一半，因為掛買與掛賣要對照著看才知道區間有多寬。
 function _wsHtml(st, mark) {
-  if (!st) return '<div class="modal-loading">計算掛單參考…</div>';
+  if (!st) return waitLater({ key: 'watch-sig', normalMs: 3000, label: '計算掛單參考' });
   if (st.err) return '<div class="ws-na">' + st.err + '</div>';
   var r = st.r;
   var mk = (mark === 'buy' || mark === 'sell') ? mark : null;

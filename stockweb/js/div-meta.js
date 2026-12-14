@@ -233,10 +233,10 @@ async function startDivMeta(force) {
   _divMetaBusy = true;
   try {
     if (!(typeof _divRecMap !== 'undefined' && _divRecMap && Object.keys(_divRecMap).length)) {
-      wrap.innerHTML = '<div class="modal-loading">讀取配息紀錄…</div>';
+      waitBegin(wrap, { key: 'dm-recs', normalMs: 8000, label: '讀取配息紀錄' });
       await startDividendEst(false);                // 配息紀錄由股利估算載入（含 TPEx 預告、手動補登）
     }
-    wrap.innerHTML = '<div class="modal-loading">讀取官方 ETF 規格…</div>';
+    waitBegin(wrap, { key: 'dm-spec', normalMs: 4000, label: '讀取官方 ETF 規格' });
     await divMetaLoad(_divMetaCodes(), force);
   } finally { _divMetaBusy = false; }
   renderDivMeta();

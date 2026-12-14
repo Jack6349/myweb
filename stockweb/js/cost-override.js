@@ -130,7 +130,8 @@ async function renderCostOverride(rescan) {
   el.innerHTML = '<div class="modal-loading">載入設定…</div>';
   await coLoad();
   if (rescan || _coScan == null) {
-    el.innerHTML = '<div class="modal-loading">掃描建倉明細中（需券商連線）…</div>';
+    waitBegin(el, { key: 'cost-scan', normalMs: 15200, label: '掃描建倉明細',
+                    note: '需券商連線' });
     _coScan = await coScanZeroLots();
   }
   var nameOf = function (c) { return (typeof _contracts !== 'undefined' && _contracts[c] && _contracts[c].name) || ''; };

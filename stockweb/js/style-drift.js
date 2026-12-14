@@ -55,7 +55,7 @@ async function startStyleDrift(force) {
   var wrap = document.getElementById('sd-wrap');
   if (!wrap) return;
   if (!_sdData || force) {
-    wrap.innerHTML = '<div class="modal-loading">讀取策略檢視資料…</div>';
+    waitBegin(wrap, { key: 'style-drift', normalMs: 10000, label: '讀取策略檢視資料' });
     try {
       var r = await fetch('data/etf-style.json', { cache: force ? 'reload' : 'no-cache' });
       if (!r.ok) throw new Error('HTTP ' + r.status);

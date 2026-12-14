@@ -79,7 +79,7 @@ async function loadBsLog() {
   var el = document.getElementById('bsg-body');
   if (!el || !from || !to) return;
   _bsgBusy = true;
-  el.innerHTML = '<div class="modal-loading">查詢中…</div>';
+  waitBegin(el, { key: 'bslog', normalMs: 6000, label: '查詢買賣紀錄' });
   try {
     var sells = [];
     if (typeof fetchProfitLoss === 'function') {

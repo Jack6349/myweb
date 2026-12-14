@@ -732,7 +732,7 @@ async function openTradeDetail(code, detailId) {
   var title = document.getElementById('detail-title');
   var c = _contracts[String(code)];
   title.textContent = code + ' ' + ((c && c.name) || '') + ' — 建倉明細';
-  body.innerHTML = '<div class="modal-loading">載入中…</div>';
+  waitBegin(body, { key: 'broker-positions', normalMs: 15200, label: '載入券商庫存' });
   modal.style.display = 'flex';
   try {
     var rows = await fetchPositionDetail(detailId);

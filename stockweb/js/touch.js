@@ -177,7 +177,8 @@ function touchHtml() {
     // 這裡的紅綠不是漲跌，是「碰得到／碰不到」，與全站慣例不同所以寫明
     + '紅＝五成以上碰得到、綠＝一成以下（與全站的紅漲綠跌無關）</span></div>';
   if (!_touchRows) {
-    return h + '<div class="modal-loading">載入逐筆成交中…（首次較久，過去的交易日算過就不再算）</div>';
+    return h + waitLater({ key: 'touch-ticks', normalMs: 8000, label: '載入逐筆成交',
+                           note: '首次較久，過去的交易日算過就不再算' });
   }
   if (!_touchRows.length) {
     return h + '<div class="detail-note">' + (_touchErr || '選取的標的沒有逐筆成交資料。') + '</div>';
@@ -248,7 +249,7 @@ async function renderTouchSel() {
   // 這時直接向券商查一次（與成份股匯入同一套做法），不要卡在「載入中」。
   var pos = (typeof _positions !== 'undefined' && _positions && _positions.length) ? _positions : [];
   if (!pos.length) {
-    el.innerHTML = '<div class="modal-loading">查詢持股中…</div>';
+    waitBegin(el, { key: 'broker-positions', normalMs: 15200, label: '查詢持股' });
     try { pos = (typeof fetchBrokerPositions === 'function') ? (await fetchBrokerPositions() || []) : []; }
     catch (e) { hush('touch', e); pos = []; }
   }

@@ -334,8 +334,9 @@ function renderOvMatrix() {
           + (pick.nolist.length ? '｜' + pick.nolist.length + ' 檔沒有名單' : '')
         : '還沒有可用的成分股名單')) + '</span></div>';
   if (keep.length < 2) {
-    wrap.innerHTML = h + '<div class="modal-loading">'
-      + (_ovmBusy ? '載入中…' : '可比對的持股不足兩檔，按「重新整理」再抓一次名單。') + '</div>';
+    wrap.innerHTML = h + (_ovmBusy
+      ? waitLater({ key: 'const-all', normalMs: 12000, label: '載入成分股名單' })
+      : '<div class="modal-loading">可比對的持股不足兩檔，按「重新整理」再抓一次名單。</div>');
     return;
   }
   var bands = ovmBands(keep), order = ovmOrderOf(keep);

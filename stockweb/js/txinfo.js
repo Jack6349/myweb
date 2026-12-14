@@ -40,7 +40,7 @@ async function txEnsureDiv(force) {
 // 日期怎麼判斷「已經在餘額裡」統一寫在 acct.js 的檔頭，這裡不重複一套。
 async function loadSettleBox() {
   var el = document.getElementById('tx-settle-body');
-  el.innerHTML = '<div class="modal-loading">查詢中…</div>';
+  waitBegin(el, { key: 'tx-settle', normalMs: 5000, label: '查詢台幣交割' });
   try {
     var rows = await fetchSettlements();
     _abSettle = rows || [];
@@ -512,7 +512,7 @@ function _txEmptyHtml() {
 
 async function loadOrderBox() {
   var el = document.getElementById('tx-order-body');
-  el.innerHTML = '<div class="modal-loading">查詢中…</div>';
+  waitBegin(el, { key: 'tx-orders', normalMs: 5000, label: '查詢今日委託與成交' });
   try {
     _txTicks = {};                                  // 每次重新整理重抓逐筆（盤中持續增加）
     var trades = await fetchOrderTrades();

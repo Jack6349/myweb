@@ -46,7 +46,7 @@ async function loadYearPnl() {
   var b = document.getElementById('yp-begin').value, e = document.getElementById('yp-end').value;
   if (!b || !e) { el.innerHTML = '<div class="modal-loading">請先選日期區間</div>'; return; }
   _ypBusy = true; _ypErr = '';
-  el.innerHTML = '<div class="modal-loading">查詢中…</div>';
+  waitBegin(el, { key: 'yearpnl', normalMs: 8000, label: '查詢年度損益' });
   try {
     if (typeof coLoad === 'function') { try { await coLoad(); } catch (e2) { hush('yearpnl', e2); } }
     _ypRows = { begin: b, end: e, rows: await fetchProfitLossSum(b, e) };

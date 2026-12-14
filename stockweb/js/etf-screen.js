@@ -127,12 +127,24 @@ async function _esDivs(todayIso) {
 }
 
 // 第一輪：全市場基本資料（每日快取）
+// ── 全市場重建的等待進度 ──
+// 這是全站最久的一段等待：三個階段都要經過 GAS 代理去抓交易所的資料。
+// 各段的毫秒數先放估計值，實際跑過一次就改用這台機器量到的中位數（見 wait.js）。
+// 不平均分成三段：三段的長度差很多，平均分會讓條子在某一格停住不動。
+var ES_LOAD_T = [
+  { lb: '讀取全市場 ETF 規模與淨值', key: 'es-base-mis', ms: 9000 },
+  { lb: '讀取收盤價（今天、半年前、一年前）', key: 'es-base-closes', ms: 14000 },
+  { lb: '讀取近 12 個月除息紀錄', key: 'es-base-divs', ms: 12000 }
+];
+var _esLoadH = null;
+function _esLoadStop(ok) { if (_esLoadH) { _esLoadH.done(ok === true); _esLoadH = null; } }
+
 async function _esLoadBase(force) {
   var today = _divTwDate().iso;
   if (!force) {
     try { var c = JSON.parse(localStorage.getItem(ES_LS) || 'null'); if (c && c.day === today && c.base) return c.base; } catch (e) {}
   }
-  _esMsg = '讀取全市場 ETF 規模與淨值…'; renderEtfScreen();
+  _esMsg = ES_LOAD_T[0].lb + '…'; _esLoadStop(false); renderEtfScreen();
   // GAS 偶發「無法開啟網址」→ 重試 3 次（間隔 2 秒）
   var mis = null, misErr = null;
   var WAITS = [2000, 4000, 8000, 8000];              // 共 5 次、最多多等約 22 秒；最後一次失敗不再等
@@ -153,12 +165,12 @@ async function _esLoadBase(force) {
     });
   });
   var t = Date.parse(today), DAY = 86400000;
-  _esMsg = '讀取收盤價（今天、半年前、一年前）…'; renderEtfScreen();
+  _esMsg = ES_LOAD_T[1].lb + '…'; if (_esLoadH) _esLoadH.stage(1); renderEtfScreen();
   var now = await _esClosesNear(today);
   await _esNavTopUp(list, now.map);
   var m6 = await _esClosesNear(_esIso(t - 182 * DAY));
   var m12 = await _esClosesNear(_esIso(t - 365 * DAY));
-  _esMsg = '讀取近 12 個月除息紀錄…'; renderEtfScreen();
+  _esMsg = ES_LOAD_T[2].lb + '…'; if (_esLoadH) _esLoadH.stage(2); renderEtfScreen();
   var dv = await _esDivs(today);
   // 除息紀錄有任一段抓失敗（常見：TPEx 經 GAS 逾時）→ 缺的代號沿用最後一次完整資料，
   // 否則上櫃 ETF（00984D 等）整批沒有配息，殖利率、含息報酬全部失真
@@ -166,6 +178,7 @@ async function _esLoadBase(force) {
     var lg = _esLastGood();
     if (lg && lg.divs) Object.keys(lg.divs).forEach(function (c) { if (!dv.map[c]) dv.map[c] = lg.divs[c]; });
   }
+  _esLoadStop(true);
   var base = { day: today, d0: now.day, d6: m6.day, d12: m12.day, list: list, c0: now.map, c6: m6.map, c12: m12.map, divs: dv.map };
   if (dv.ok && now.otcOk && m6.otcOk && m12.otcOk) {
     try { localStorage.setItem(ES_LS, JSON.stringify({ day: today, base: base })); } catch (e) {}
@@ -980,7 +993,8 @@ function renderEtfScreen() {
   }).join('') +
     '<button class="btn-query" onclick="startEtfScreen(true)">↻ 重新整理</button>' +
     (_esStale ? '<span class="es-info swap-warn">今日資料讀取失敗（代理服務忙碌），暫用 ' + _esStale.slice(5).replace('-', '/') + ' 的資料，2 分鐘後自動重試</span>' : '') +
-    '<span class="es-info">' + (_esMsg || (_esBase ? '資料日 ' + (_esBase.d0 || '—') + '（半年前 ' + (_esBase.d6 || '—') + '、一年前 ' + (_esBase.d12 || '—') + '）' +
+    // 重建期間階段訊息由下面的進度條出，這裡就不再講一次同一句
+    '<span class="es-info">' + (((!_esBase && _esBusy) ? '' : _esMsg) || (_esBase ? '資料日 ' + (_esBase.d0 || '—') + '（半年前 ' + (_esBase.d6 || '—') + '、一年前 ' + (_esBase.d12 || '—') + '）' +
       (_esLiveAt ? '｜現價更新 ' + _esLiveAt : '') + '｜點列展開配息與走勢' : '')) + '</span></div>';
   // 只列前 20 名這件事要寫出來。不寫的話，一個分類有上百檔卻只看到 20 列，
   // 找不到某一檔會被當成資料漏抓。
@@ -993,7 +1007,19 @@ function renderEtfScreen() {
       + (_rkInfo.young ? '，以及上市未滿一年、不列入排名的 <b>' + _rkInfo.young + '</b> 檔' : '')
       + '。其餘沒有列出來。</div>';
   }
-  if (!_esBase) { wrap.innerHTML = h + '<div class="modal-loading">' + (_esMsg || '讀取中…') + '</div>'; return; }
+  if (!_esBase) {
+    // 等候畫面：全市場重建要等很久，只有一行字的話，卡住與正常等待分不出來。
+    // 這一段每換一次階段就會重畫，所以把手要認得現有的那個盒子，不能每次都重開。
+    wrap.innerHTML = h + '<div id="es-load-box"></div>';
+    if (_esBusy) {
+      if (!_esLoadH) _esLoadH = waitBegin('es-load-box', { stages: ES_LOAD_T, patient: true });
+      else _esLoadH.repaint('es-load-box');
+    } else {
+      document.getElementById('es-load-box').innerHTML =
+        '<div class="modal-loading">' + (_esMsg || '讀取中…') + '</div>';
+    }
+    return;
+  }
 
   var rk = _esRank();
   // 新上市不再另列一張表：兩張表各自有內部捲軸，滑鼠停在哪裡決定捲到誰。
@@ -1502,8 +1528,10 @@ function esMountDetail(slot, keep) {
     (near ? '<div class="es-ds"><div class="sub-title">掛單參考（明天）'
       + ((typeof wsMarkBtns === 'function') ? wsMarkBtns(code) : '') + '</div>'
       + '<div class="ws-box" data-code="' + code + '"></div></div>' : '') +
-    '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div><div class="divest-hist" data-code="' + code + '"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
-    '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div><div class="es-evt"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
+    '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div><div class="divest-hist" data-code="' + code + '">'
+      + waitLater({ key: 'row-divhist', normalMs: 2000, label: '讀取配息走勢' }) + '</div></div>' +
+    '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div><div class="es-evt">'
+      + waitLater({ key: 'row-divrecs', normalMs: 2000, label: '讀取除息紀錄' }) + '</div></div>' +
   '</div>';
   _esFitDetail(slot, slot.firstChild);
   _esLoadDetail(slot.firstChild, code);

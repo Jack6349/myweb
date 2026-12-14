@@ -48,7 +48,7 @@ async function startAlerts() {
   var wrap = document.getElementById('al-wrap');
   var info = document.getElementById('al-info');
   errEl.style.display = 'none';
-  wrap.innerHTML = '<div class="modal-loading">載入持股與現價…</div>';
+  waitBegin(wrap, { key: 'broker-positions', normalMs: 15200, label: '載入持股與現價' });
 
   await checkServer();
   // 與「持股庫存／即時持股」共用同一份持股（ensureFeed → _positions）：
