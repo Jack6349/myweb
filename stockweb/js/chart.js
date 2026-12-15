@@ -487,27 +487,23 @@ async function _chartLoadBidAsk() {
     '<div id="tick-wrap" class="bid-col-r">' + _tickHtml() + '</div></div>';
   try {
     var ct = _contracts[code] || {};
-    // 同時訂閱 BidAsk（掛單）與 Tick（成交）：五檔看掛單、逐筆看成交，兩者一起才完整
-    await fetch(API + '/api/v1/stream/subscribe', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ security_type: 'STK', exchange: ct.exchange || 'TSE', code: code, quote_type: 'BidAsk' })
-    });
+    // 掛單推送改走共用層：持股庫存也要同一種推送，兩邊各開一條連線會多占一條瀏覽器連線，
+    // 而且這裡離開頁籤時的退訂會把庫存頁那一檔一起停掉。見 bidask.js 開頭。
+    baWant('chart', [code]);
     _bidSubCode = code;
+    // 逐筆（成交）還是自己訂：只有這一頁要，沒有第二個頁面跟它搶。
     await fetch(API + '/api/v1/stream/subscribe', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ security_type: 'STK', exchange: ct.exchange || 'TSE', code: code, quote_type: 'Tick' })
     });
     _tickSubCode = code;
   } catch (e) { console.warn('[bidask/tick subscribe]', e); }
-  if (_bidEs) { _bidEs.close(); _bidEs = null; }
-  _bidEs = new EventSource(API + '/api/v1/stream/data/bidask_stk');
-  _bidEs.addEventListener('bidask_stk', function (ev) {
+  baOn('chart', function (c, b) {
     try {
-      var b = JSON.parse(ev.data);
-      if (b.code !== _chartCode || b.simtrade || b.intraday_odd) return;
+      if (c !== _chartCode || !b) return;
       _bidLast = b;
       var wrap = document.getElementById('bid-wrap');
-      if (wrap) wrap.innerHTML = _bidAskHtml(b, b.code);
+      if (wrap) wrap.innerHTML = _bidAskHtml(b, c);
       // 這個 catch 原本是空的，用意是擋格式怪異的推送，結果連 _bidAskHtml 自己的錯
       // 也一起吞掉：渲染一丟例外，畫面就停在「等待五檔推送…」，看起來像還沒來而不是壞了。
       // 2026-11-06 查到的 sumB is not defined 就是這樣藏了兩週。
@@ -649,15 +645,10 @@ function _bidRetry() {
 
 function _chartStopBidAsk() {
   _chartStopTickStream();      // 逐筆與五檔同頁籤，一起退訂才不會佔著行情額度
-  if (_bidEs) { _bidEs.close(); _bidEs = null; }
-  if (_bidSubCode) {
-    var ct = _contracts[_bidSubCode] || {};
-    fetch(API + '/api/v1/stream/unsubscribe', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ security_type: 'STK', exchange: ct.exchange || 'TSE', code: _bidSubCode, quote_type: 'BidAsk' })
-    }).catch(function (e) { hush('chart', e); });
-    _bidSubCode = null;
-  }
+  // 這裡只說「線圖不要了」。庫存頁還要同一檔的話，共用層會留著不退訂。
+  if (typeof baWant === 'function') baWant('chart', []);
+  if (typeof baOn === 'function') baOn('chart', function () {});
+  _bidSubCode = null;
 }
 
 // 五檔表：左右兩欄深度對照（買盤左、賣盤右，各 5 檔，買1/賣1 在最上）

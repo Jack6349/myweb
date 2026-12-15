@@ -314,6 +314,17 @@ html, body { overflow-x: clip; }
 .inv-cchg { opacity: .5; }
 .inv-table tr:hover td { background: var(--bg2); }
 .inv-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* 買進／賣出欄：上下兩行，各自一個小標籤加一個價。
+   行高壓到 1.25，不壓的話兩行把列高從 39 推到 50 以上，十八列就多吃掉兩百多像素。
+   顏色類別與線圖五檔共用同一組語彙（高於昨收紅、低於綠、平盤黃），
+   寫成各自的規則是因為這裡的字級與字重跟那張表不同。 */
+.inv-ba { line-height: 1.25; }
+.iba-r { display: flex; justify-content: flex-end; align-items: baseline; gap: 5px; white-space: nowrap; }
+.iba-k { font-size: 10px; color: var(--text3); }
+.iba-v { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text2); }
+.iba-v.up { color: var(--up); }
+.iba-v.down { color: var(--down); }
+.iba-v.flat { color: var(--accent2); }
 .inv-code { color: var(--accent2); font-weight: 700; }
 /* 漲跌停：代碼欄底色紅(漲停)/綠(跌停)，字色自動對比 */
 .inv-code.lim-up { background: var(--up); }

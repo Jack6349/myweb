@@ -269,6 +269,26 @@ function _invTotalVal() {
   return tot;
 }
 
+// ── 買進／賣出（買一、賣一）──
+// 顏色規則與線圖的五檔完全相同：跟昨收比，高於紅、低於綠、平盤黃。
+// 不是按買賣方向上色。買賣方向已經由上下位置與標籤講完了，再用顏色講一次，
+// 就沒有顏色可以講「這個價位現在是高是低」，而那才是掃這一欄要看的東西。
+function invBidAskCell(code) {
+  var d = (typeof baGet === 'function') ? baGet(code) : null;
+  var ref = ((typeof _contracts !== 'undefined' && _contracts[code]) || {}).reference;
+  var one = function (lb, v) {
+    if (v == null) return '<span class="iba-k">' + lb + '</span><span class="iba-v">無</span>';
+    var cls = (ref == null) ? 'flat' : (v > ref + 1e-6 ? 'up' : (v < ref - 1e-6 ? 'down' : 'flat'));
+    return '<span class="iba-k">' + lb + '</span><span class="iba-v ' + cls + '">' + v.toFixed(2) + '</span>';
+  };
+  if (!d) return '<td class="num inv-ba"><div class="iba-r">—</div></td>';
+  // 收盤後不會再有掛單推送，顯示的是收盤前最後一筆，提示裡寫明白
+  var tip = d.ts ? '買一、賣一（即時掛單）' : '買一、賣一（收盤前最後一筆，盤後不再更新）';
+  return '<td class="num inv-ba" title="' + tip + '">'
+    + '<div class="iba-r">' + one('買', d.b) + '</div>'
+    + '<div class="iba-r">' + one('賣', d.a) + '</div></td>';
+}
+
 function invValRow(p) {
   var code = String(p.code);
   var c = _contracts[code], r = _rows[code];
@@ -332,6 +352,7 @@ function invValRow(p) {
     '<td class="num ' + ccls + '">'
       + (price != null ? '<span class="rb-bpx">' + price.toFixed(2) + '</span>' : '—')
       + '</td>' +
+    invBidAskCell(code) +
     // 金額那一欄沒有自己的百分比門檻，跟著同一列的漲跌幅一起標
     '<td class="num ' + ccls + chgMark(chg) + '">' + (chgAmt == null ? '—' : fmtChg(chgAmt)) + '</td>' +
     '<td class="num ' + ccls + chgMark(chg) + '">' + (chg == null ? '—' : fmtPct(chg)) + '</td>' +
@@ -704,6 +725,17 @@ function renderInvRow(code) {
   }, 120);
 }
 
+// 這一頁的買一、賣一：持股有幾檔就訂幾檔。
+// 逐筆（成交）那邊已經訂了同樣這幾檔，行情訂閱上限 200 檔，兩種加起來還差得遠。
+// 掛單推送只在這一頁用，離開就還回去（見 showView），不是整個 App 長期占著。
+function invStartBidAsk() {
+  if (typeof baWant !== 'function') return;
+  var codes = (_positions || []).map(function (p) { return String(p.code); });
+  baOn('inv', function (code) { if (typeof renderInvRow === 'function') renderInvRow(code); });
+  baWant('inv', codes);
+}
+function invStopBidAsk() { if (typeof baWant === 'function') baWant('inv', []); }
+
 async function startInventory() {
   var errEl = document.getElementById('inv-error');
   var info = document.getElementById('stream-info');
@@ -712,6 +744,7 @@ async function startInventory() {
   try {
     await ensureFeed(function (msg) { info.textContent = msg; });
   } catch (e) { errEl.style.display = 'block'; errEl.textContent = e.message; return; }
+  invStartBidAsk();
   renderInvTable();
   _updateInvSortArrows();
   renderSummary('inv-summary');

@@ -24,6 +24,8 @@ function showView(name) {
   if (_curView === 'topconst' && name !== 'topconst' && typeof stopTopConst === 'function') stopTopConst();
   // 離開即時行情 → 退訂下段成分股的 tick
   if (_curView === 'stream' && name !== 'stream' && typeof stopStreamOthers === 'function') stopStreamOthers();
+  // 離開持股庫存 → 把買賣掛單的訂閱還回去（只有那一頁在看，長期占著沒有意義）
+  if (_curView === 'inv' && name !== 'inv' && typeof invStopBidAsk === 'function') invStopBidAsk();
   // 離開關注股票 → 退訂該頁新訂閱的 tick
   if (_curView === 'watch' && name !== 'watch' && typeof stopWatch === 'function') stopWatch();
   // 離開股利估算 → 換股比歷程停止累積，退訂它為買入腳補訂的 tick
