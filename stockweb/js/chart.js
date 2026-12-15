@@ -401,17 +401,21 @@ function _chartIntraSvg(cc, code) {
   var avg = cumV ? cumA / (cumV * 1000) : null;
   var amp = ref ? (b.h - b.l) / ref * 100 : 0;
   var io = cc.io;
-  var cell = function (label, val, klass) {
-    return '<div class="iq-cell"><span class="iq-k">' + label + '</span><span class="iq-v ' + (klass || '') + '">' + val + '</span></div>';
+  // 第四個參數是整格的底色（漲停／跌停／參考三格用），不是文字顏色
+  var cell = function (label, val, klass, cellCls) {
+    return '<div class="iq-cell ' + (cellCls || '') + '"><span class="iq-k">' + label + '</span><span class="iq-v ' + (klass || '') + '">' + val + '</span></div>';
   };
   var f2 = function (v) { return v != null ? v.toFixed(2) : '—'; };
   var panel = '<div class="iq-grid">' +
     cell('成交', f2(last), ccls) + cell('漲跌', (chg > 0 ? '+' : '') + chg.toFixed(2), ccls) + cell('幅度', (pct > 0 ? '+' : '') + pct.toFixed(2) + '%', ccls) +
-    cell('總量', totVol.toLocaleString('zh-TW'), 'y') + cell('均價', f2(avg)) + cell('振幅', amp.toFixed(2) + '%', 'y') +
+    cell('總量', totVol.toLocaleString('zh-TW'), 'y') +
+    // 均價原本不上色。它跟開高低收一樣是價格，也一樣有「在昨收之上或之下」可講，
+    // 不上色等於要自己拿去跟參考價比一次。
+    cell('均價', f2(avg), avg == null ? '' : (avg >= ref ? 'up' : 'down')) + cell('振幅', amp.toFixed(2) + '%', 'y') +
     cell('內盤', io ? io.inner.toLocaleString('zh-TW') : '—', 'down') + cell('外盤', io ? io.outer.toLocaleString('zh-TW') : '—', 'up') +
-    cell('參考', f2(ref), 'y') +
+    cell('參考', f2(ref), '', 'iq-ref') +
     cell('開盤', f2(b.o), b.o >= ref ? 'up' : 'down') + cell('最高', f2(b.h), b.h >= ref ? 'up' : 'down') + cell('最低', f2(b.l), b.l >= ref ? 'up' : 'down') +
-    cell('漲停', f2(ct.limit_up), 'up') + cell('跌停', f2(ct.limit_down), 'down') +
+    cell('漲停', f2(ct.limit_up), '', 'iq-lim-up') + cell('跌停', f2(ct.limit_down), '', 'iq-lim-down') +
     cell('日期', b.day.slice(5).replace('-', '/') + (cc.day === b.day && _twMarketLive && _twMarketLive() ? ' 盤中' : ' 收盤')) +
     '</div>';
 

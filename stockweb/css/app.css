@@ -868,6 +868,23 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .iq-k { font-size: 12px; color: var(--text2); }
 .iq-v { font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .iq-v.y { color: var(--accent2); }
+/* 漲跌色要寫成 .iq-v.up／.iq-v.down 才生效。單寫 .up／.down 的那兩條在這裡贏不了
+   上一行的 .iq-v，兩者權重相同而 .iq-v 排在後面，所以這塊面板的成交、漲跌、幅度、
+   開高低一直都是白字，掛上去的漲跌顏色從來沒出現過。 */
+.iq-v.up { color: var(--up); }
+.iq-v.down { color: var(--down); }
+/* 漲停、跌停、參考三格改成整格上底色（照券商 App 的做法）。這三個是全日不會變的界線，
+   其餘格子是會跳動的即時數字；用底色而不是文字顏色，掃的時候一眼就分得出哪些是框、
+   哪些是現在的狀態，不必先讀標籤。
+   底色取自原本就在用的漲跌色與強調色，疊 24% 在卡片底色上，不另外發明顏色。
+   疊完是 #4e2c37／#1a4c3a／#484435，三者彼此分得開，也和一般格子的 #16202e 分得開。
+   數字改白色：紅底配紅字對比掉到四點多，讀不動；底色已經帶了漲跌的語意，
+   數字不必再重複一次。白字對這三個底是 12.07／9.82／9.75，都過 AA。 */
+.iq-cell.iq-lim-up { background: #4e2c37; }
+.iq-cell.iq-lim-down { background: #1a4c3a; }
+.iq-cell.iq-ref { background: #484435; }
+.iq-cell.iq-lim-up .iq-k, .iq-cell.iq-lim-down .iq-k, .iq-cell.iq-ref .iq-k { color: var(--text); }
+.iq-cell.iq-lim-up .iq-v, .iq-cell.iq-lim-down .iq-v, .iq-cell.iq-ref .iq-v { color: #fff; }
 @media (max-width: 740px) { .iq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* 買賣五檔 */
