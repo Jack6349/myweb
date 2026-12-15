@@ -2320,13 +2320,21 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .rf-cal-cell { min-height: 46px; border-radius: 6px; padding: 3px 5px; background: var(--bg3);
   display: flex; flex-direction: column; gap: 1px; }
 .rf-cal-cell.out { background: none; }
-/* 今天只標日期數字，不用外框：外框已經是「發放日為推估」的意思，
+/* 今天只標日期數字，不用外框：外框已經是「還沒入帳」的意思，
    兩者都用橘色系會被讀成「有框卻沒內容＝壞掉」 */
 .rf-cal-cell.today .rf-cal-d { color: var(--bg); background: var(--accent2);
   border-radius: 8px; padding: 0 6px; font-weight: 700; align-self: flex-start; }
-/* 實色＝已公告發放日；外框＝發放日為推估 */
+/* 三種狀態，依確定程度由高到低：
+   實色＝錢已經進來；實線框＝發放日已公告，還沒到；虛線框＝發放日是推出來的。
+   原本只有實色與實線框兩種，而且分法是「有沒有發生在今天之前」，
+   跨年那一格整片都還沒發，已公告的會跟純推估的長得一樣。
+   虛線用 outline 不用 border：border 會把格子撐大 1px，outline 不佔版面。 */
 .rf-cal-cell.act { background: color-mix(in srgb, var(--down) 22%, var(--bg3)); }
-.rf-cal-cell.est { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--accent); }
+.rf-cal-cell.ann { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--accent); }
+.rf-cal-cell.est { background: var(--bg3);
+  outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px; }
+/* 推估的金額壓暗一階：同一張日曆上，確定的數字與推出來的數字不該一樣搶眼 */
+.rf-cal-cell.est .rf-cal-amt { color: var(--text2); }
 .rf-cal-d { font-size: 11px; color: var(--text3); }
 .rf-cal-amt { font-size: 13px; font-weight: 700; color: var(--text);
   font-variant-numeric: tabular-nums; line-height: 1.2; }

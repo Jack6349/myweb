@@ -614,12 +614,23 @@ function _rfPayOfMonth(ym) {
   var est = (typeof _divEstResult !== 'undefined' && _divEstResult && _divEstResult.stocks) || null;
   var out = [];
   if (!est) return out;
+  // 今年與明年兩份都要讀。今年那一份只收「發放年＝今年」的輪次，所以每年一進十二月，
+  // 右邊那格就是明年一月，永遠空白——看起來像漏抓公告，其實是資料沒跨過年底。
+  // 2026-12-15 實例：12/16 除息的 00404A、00934、00981A、00999A 與 12/18 的 00918
+  // 發放日都已公告在 2027 年 1 月，日曆卻顯示下月 0。
+  // 明年那一份本來就算好了（月份總覽那條往後十二個月的線用的就是它），這裡只是去讀它。
+  var seen = {};
   est.forEach(function (s) {
-    (s.res.months || []).forEach(function (m) {
-      if (!m.payDate || m.payDate.slice(0, 7) !== ym) return;
-      out.push({ code: s.code, payDate: m.payDate, amount: m.perShare, total: m.total || 0,
-                 status: m.status, shares: m.shares,
-                 lentTotal: m.lentTotal || 0, lentShares: m.lentShares || 0 });
+    [s.res, s.resNext].forEach(function (r) {
+      ((r && r.months) || []).forEach(function (m) {
+        if (!m.payDate || m.payDate.slice(0, 7) !== ym) return;
+        var k = s.code + '|' + m.payDate;
+        if (seen[k]) return;          // 兩份的發放年不重疊，這道只是保險
+        seen[k] = 1;
+        out.push({ code: s.code, payDate: m.payDate, amount: m.perShare, total: m.total || 0,
+                   status: m.status, derivedPay: !!m.derivedPay, shares: m.shares,
+                   lentTotal: m.lentTotal || 0, lentShares: m.lentShares || 0 });
+      });
     });
   });
   out.sort(function (a, b) {
@@ -643,7 +654,10 @@ function _rfCalMonth(ym, rows, todayIso) {
   var byDay = {};
   rows.forEach(function (r) { (byDay[+r.payDate.slice(8, 10)] = byDay[+r.payDate.slice(8, 10)] || []).push(r); });
   var total = rows.reduce(function (a, r) { return a + (r.total || 0); }, 0);
-  var est = rows.some(function (r) { return r.status !== 'actual'; });
+  // 「含預估」指的是發放日或金額是推出來的，不是「還沒發」。
+  // 原本用「還沒發」當判斷，十二月幾乎看不出差別（過去的都公告過了），
+  // 到了跨年那一格整片都還沒發，已公告的會跟純推估的混在一起。
+  var est = rows.some(function (r) { return r.derivedPay; });
 
   var W = ['日', '一', '二', '三', '四', '五', '六'];
   var h = '<div class="rf-cal-mon">' +
@@ -660,14 +674,17 @@ function _rfCalMonth(ym, rows, todayIso) {
     var list = byDay[d] || [];
     var iso = ym + '-' + (d < 10 ? '0' : '') + d;
     var sum = list.reduce(function (a, r) { return a + (r.total || 0); }, 0);
-    var paid = iso <= todayIso;
-    var anyEst = list.some(function (r) { return r.status !== 'actual'; });
-    var cls = 'rf-cal-cell' + (list.length ? (anyEst ? ' est' : ' act') : '') + (iso === todayIso ? ' today' : '');
+    // 三種狀態，依確定程度由高到低：已入帳、已公告但還沒發、發放日是推出來的。
+    // 原本只有兩種，分法是「有沒有發生在今天之前」，與下面說明寫的「公告了沒」是兩回事。
+    var anyProj = list.some(function (r) { return r.derivedPay; });
+    var allPaid = list.every(function (r) { return r.status === 'actual'; });
+    var st = list.length ? (anyProj ? ' est' : (allPaid ? ' act' : ' ann')) : '';
+    var cls = 'rf-cal-cell' + st + (iso === todayIso ? ' today' : '');
     var tip = list.map(function (r) {
       return r.code + ' ' + (r.total || 0).toLocaleString('zh-TW') +
         (r.lentTotal ? '（直接 ' + ((r.total || 0) - r.lentTotal).toLocaleString('zh-TW') +
           ' ＋ 借券補償 ' + r.lentTotal.toLocaleString('zh-TW') + '）' : '') +
-        (r.status === 'actual' ? '' : '（預估）');
+        (r.derivedPay ? '（發放日推估）' : (r.status === 'actual' ? '' : '（已公告，未入帳）'));
     }).join('&#10;');
     h += '<div class="' + cls + '"' + (tip ? ' title="' + tip + '"' : '') + '>' +
       '<span class="rf-cal-d">' + d + '</span>' +
@@ -693,7 +710,12 @@ function rfPayCalHtml() {
       '　下月 ' + t2.toLocaleString('zh-TW') + '</span></div>' +
     '<div class="rf-cal-wrap">' + _rfCalMonth(ym1, r1, todayIso) + _rfCalMonth(ym2, r2, todayIso) + '</div>' +
     '<div class="detail-note">依<b>發放日</b>排，金額為當日可領合計（含借券補償）。' +
-      '滑鼠移到格子上看逐檔明細與補償拆分。實色＝已公告發放日，外框＝發放日為推估（除息月＋1）。' +
+      '滑鼠移到格子上看逐檔明細與補償拆分。' +
+      '<b>實色</b>＝錢已經進來；<b>實線框</b>＝發放日已公告，還沒到；' +
+      '<b>虛線框</b>＝發放日是推出來的（去年同期＋12 個月，或除息日＋前次的除息到發放天數），' +
+      '金額用最近一次的配息值，與實際會有落差。' +
+      '跨年的那一個月（例如十二月看一月）只有一部分已公告，其餘都是推估，' +
+      '合計不能當成確定會進帳的錢。' +
       '公告發放日落在非上班日時已<b>順延到下一個上班日</b>：實測 00981B 公告 10/17（週六）' +
       '實際 10/19 入帳、00988B 公告 10/10（週六）實際 10/12。' +
       '依行政院人事行政總處的辦公日曆表判斷，含國定假日、彈性放假與補班的星期六' +
