@@ -1019,7 +1019,8 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .divest-chev { color: var(--text3); text-align: center; }
 .divest-detail { padding: 2px 0 10px 8px; border-left: 2px solid var(--border-strong); margin: 0 0 8px 4px; font-size: 12px; }
 .divest-drow { display: flex; gap: 10px; padding: 2px 0; color: var(--text2); font-variant-numeric: tabular-nums; }
-.divest-dm { width: 34px; }
+/* 34 改 52：明年那幾列的發放月要帶年份（27/1月），34 放不下 */
+.divest-dm { width: 52px; }
 .divest-dex { width: 48px; }
 .divest-dpay { width: 48px; }
 .divest-dps { width: 56px; text-align: right; }
@@ -1031,6 +1032,9 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .divest-drow.dv-act .divest-dm, .divest-drow.dv-est .divest-dm { color: var(--text2); }
 .divest-drow.dv-act .divest-dtot { color: var(--down); font-weight: 700; }
 .divest-drow.dv-est .divest-dtot { color: var(--accent2); font-weight: 700; }
+/* 明年已公告的那幾列：與今年之間畫一條線，不另外上色。
+   這些列的狀態欄已經寫明是公告的，再換一種顏色會跟綠（已領）黃（預估）打架。 */
+.divest-drow.dv-next + .divest-drow:not(.dv-next) { border-top: 1px dashed var(--border); margin-top: 3px; padding-top: 4px; }
 .divest-dhead { color: var(--text3) !important; font-size: 11px; }
 
 /* ── 表頭排序：整欄可點，單一箭頭指示狀態（點擊區＝整格，避免誤點小三角）── */

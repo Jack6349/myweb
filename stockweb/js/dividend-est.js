@@ -928,6 +928,28 @@ function computeEtfNextYear(recs, res, shares, todayIso, year, code) {
   return computeEtfYear(aug, shares, todayIso, year + 1, code, forceStep);
 }
 
+// ── 明年已公告的那幾輪 ──
+// 個股明細只列「發放年＝今年」，可是公告是跨年的：除息在今年十二月、錢明年一月入帳，
+// 或兩個日期都在明年（00406A 公告 2027/01/04 除息、01/28 發放）。這些在今年那一份裡
+// 完全不存在，展開看不到，而同一列的「近期除息」欄不分年份，所以上下對不起來。
+//
+// 只收真的公告過的：除息日要在實際紀錄裡找得到。不能改看明年那一份自己的「發放日已公告」
+// 旗標——明年的估算是拿今年的輪次（含推估的）當錨點再算一次的，那些推估輪次帶著推出來的
+// 發放日進去，在明年那一份裡會被當成「有發放日」，於是整年十二輪全部看起來像已公告。
+//
+// 推估的輪次一律不收。收了展開就變成兩年份的表，而且那些數字每天都在動，
+// 與這張表其餘各列「已經確定」的性質不同。往後十二個月的總額要看那一列的「年估算」。
+function _divNextAnn(s) {
+  var mos = (s.resNext && s.resNext.months) || [];
+  if (!mos.length) return [];
+  var ann = {};
+  ((typeof _divRecMap !== 'undefined' && _divRecMap[s.code]) || []).forEach(function (r) {
+    if (r.exDate) ann[r.exDate] = true;
+  });
+  return mos.filter(function (mo) { return mo.exDate && ann[mo.exDate]; })
+    .slice().sort(function (a, b) { return (a.payDate || '') < (b.payDate || '') ? 1 : -1; });
+}
+
 // ── 個股明細的排序 ──
 // 與下方「月份總覽」同一套互動：點標題排序，再點一次換升降，選擇記在 localStorage。
 // 預設 codeAsc：原本就是代碼順，預設不改既有行為；使用者點過之後記住他的選擇。
@@ -1172,36 +1194,46 @@ function renderDividendEst() {
     '<span class="num">估算</span>' +
     '<span class="num sort-th' + sOn('yr12') + '" onclick="divEstSort(\'yr12\')" title="本月起往後 12 個月的該檔配息總額，與下方月份總覽同一份資料。點擊排序">年估算<span class="sort-ind">' + sArrow('yr12') + '</span></span>' +
     '<span></span></div>';
-  sorted.forEach(function (s) {
-    var open = !!_divEstOpen[s.code];
-    var det = '<div class="divest-drow divest-dhead">' +
-        '<span class="divest-dm">發放月</span><span class="divest-dex">除息</span>' +
-        '<span class="divest-dpay">發放</span><span class="divest-dps">每股</span>' +
-        '<span class="divest-dtot">金額</span><span class="divest-dst">狀態</span></div>' +
-      // 顯示順序由近到遠（最新發放月在上）；下方 _rep 取「下一次預估／最近一次已領」仍依賴
-      // months 本身的由遠到近順序，所以只在這裡 slice 後反轉，不動原陣列。
-      s.res.months.slice().reverse().map(function (mo) {
+  // 明細的一列。今年與「已公告但發放在明年」共用，兩邊的欄位與上色才不會各走各的。
+  var drow = function (code, mo, mLabel, next) {
       // 除息日後才買進的批次領不到 → 金額會小於「全部持股×每股」，於狀態註明實際計入張數。
       // 要寫出除息日，不能只寫「計 165 張」：2026-12-02 踩到過，除息隔天買進 15 張，
       // 庫存已經是 180 張而這一列還是 165 張，光看「計 165 張」看不出那是規則還是漏算，
       // 把除息日放進去，原因自己就講完了，不必去比對庫存與除息日。
-      var stTxt = mo.status === 'actual' ? '已領' : '預估';
+      var stTxt = next ? (mo.derivedPay ? '已公告除息，發放日推估' : '已公告')
+                       : (mo.status === 'actual' ? '已領' : '預估');
       if (mo.partial) {
         // 完全沒領到就不能寫「已領」；只領到一部分則註明除息日與實際計入張數
         if (mo.shares > 0) stTxt += '（' + md(mo.exDate) + ' 除息前持有 ' + (mo.shares / 1000) + ' 張）';
         else stTxt = '除息後才買進，未持有';
       }
       var hasLent = mo.lentShares > 0;
-      return '<div class="divest-drow ' + (mo.status === 'actual' ? 'dv-act' : 'dv-est') + '">' +
-        '<span class="divest-dm">' + mo.month + '月</span>' +
+      return '<div class="divest-drow ' + (mo.status === 'actual' ? 'dv-act' : 'dv-est') + (next ? ' dv-next' : '') + '"' +
+        (next ? ' title="發放日在明年，不計入這一列的「已領」與「估算」（那兩欄是今年），計入「年估算」（往後十二個月）"' : '') + '>' +
+        '<span class="divest-dm">' + mLabel + '</span>' +
         '<span class="divest-dex">' + md(mo.exDate) + '</span>' +
         '<span class="divest-dpay">' + md(mo.payDate) + '</span>' +
         '<span class="divest-dps">' + mo.perShare.toFixed(3) + '</span>' +
         '<span class="divest-dtot">' + money(mo.total) + '</span>' +
-        '<span class="divest-dst">' + stTxt + (hasLent ? _divLentBtn(s.code, mo) : '') + '</span>' +
+        '<span class="divest-dst">' + stTxt + (hasLent ? _divLentBtn(code, mo) : '') + '</span>' +
       '</div>' +
-      (hasLent && _divLentOpen[s.code + '|' + mo.exDate] ? '<div class="divest-lentx">' + _divLentLine(mo, money) + '</div>' : '');
-    }).join('');
+      (hasLent && _divLentOpen[code + '|' + mo.exDate] ? '<div class="divest-lentx">' + _divLentLine(mo, money) + '</div>' : '');
+  };
+  sorted.forEach(function (s) {
+    var open = !!_divEstOpen[s.code];
+    var yNext = (_divEstResult && _divEstResult.year ? _divEstResult.year : _divTwDate().y) + 1;
+    var det = '<div class="divest-drow divest-dhead">' +
+        '<span class="divest-dm">發放月</span><span class="divest-dex">除息</span>' +
+        '<span class="divest-dpay">發放</span><span class="divest-dps">每股</span>' +
+        '<span class="divest-dtot">金額</span><span class="divest-dst">狀態</span></div>' +
+      // 已公告但發放在明年的那幾輪，接在最上面（整張表由近到遠，它們最新）。
+      // 今年那一份只收「發放年＝今年」，所以 00406A 公告的 1/04 除息、1/28 發放兩個日期
+      // 都在明年，整筆不在裡面；12/18 除息、1/13 發放的 00918 同樣看不到。
+      // 同一列右邊的「近期除息」欄不分年份，看得到 1/04，於是上下對不起來。
+      _divNextAnn(s).map(function (mo) { return drow(s.code, mo, (yNext % 100) + '/' + mo.month + '月', true); }).join('') +
+      // 顯示順序由近到遠（最新發放月在上）；下方 _rep 取「下一次預估／最近一次已領」仍依賴
+      // months 本身的由遠到近順序，所以只在這裡 slice 後反轉，不動原陣列。
+      s.res.months.slice().reverse().map(function (mo) { return drow(s.code, mo, mo.month + '月', false); }).join('');
     var m = met[s.code], price = m.price, yld = m.yld, cyld = m.cyld;
     // 顏色與「本月除息個股」同一套：成本殖利率高於現價殖利率→紅（成本比現價低，手上這批划算），
     // 低→綠，畫面顯示的兩位小數一樣就算相同→白。
