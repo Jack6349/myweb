@@ -454,7 +454,8 @@ function swAllHtml() {
     '月配約兩個月、季配約半年。</dd>' +
     '<dt>資料日</dt><dd>價格與淨值的基準日 <b>'
     + ((typeof npBaseDay === 'function' && npBaseDay()) || '—')
-    + '</b>（序列最後一個交易日，不是今天；來源落後約一個交易日，所以表中沒有今天的行情）。'
+    + '</b>（價格序列的最後一個交易日。來源通常落後一個交易日，趕上時就是當天，'
+    + '所以這個日期要自己看，不能假設它是今天）。'
     + '檔案更新於 ' + ((typeof npDataDay === 'function' && npDataDay()) || '—')
     + '；配息金額與占比 ' + ((typeof _dmDay !== 'undefined' && _dmDay) || '—')
     + '。依你設定的規則自動計算，非投資建議。</dd>' +

@@ -661,7 +661,8 @@ async function _rsBondTableHtml() {
 function _rsLagNote() {
   var h = '<dt>淨值基準日</dt><dd><b>'
     + ((typeof npBaseDay === 'function' && npBaseDay()) || '—')
-    + '</b>　序列最後一個交易日，不是今天。來源落後約一個交易日，所以折溢價不含今天的行情。</dd>';
+    + '</b>　價格序列的最後一個交易日。來源通常落後一個交易日，趕上時就是當天，'
+    + '所以折溢價是不是今天的，要看這個日期。</dd>';
   var ds = (typeof npGoneList === 'function') ? npGoneList('dead') : [];
   if (ds.length) {
     h += '<dt>已終止上市櫃</dt><dd>'
