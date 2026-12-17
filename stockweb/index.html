@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=560">
+<link rel="stylesheet" href="css/app.css?v=561">
 </head>
 <body>
 
@@ -298,6 +298,7 @@
       <button id="wt-subtab-new" class="tx-subtab" onclick="wtShowTab('new')">新上市 ETF</button>
       <button id="wt-subtab-hold" class="tx-subtab" onclick="wtShowTab('hold')">持股評比</button>
       <button id="wt-subtab-ovm" class="tx-subtab" onclick="wtShowTab('ovm')">重疊矩陣</button>
+      <button id="wt-subtab-ovchg" class="tx-subtab" onclick="wtShowTab('ovchg')" title="把現價換成夜推的掛賣參考，重算一次持股的漲跌與含息">夜推漲跌</button>
     </div>
     <div id="wt-search-bar" class="tr-toolbar wt-toolbar">
       <div class="wt-search">
@@ -316,6 +317,7 @@
     <div id="wt-ovm-wrap" style="display:none"></div>
     <div id="wt-screen-wrap" style="display:none"></div>
     <div id="wt-new-wrap" style="display:none"></div>
+    <div id="wt-ovchg-wrap" style="display:none"></div>
   </div>
 
   <!-- 加減碼報告：系統性風險評分 -->
@@ -538,7 +540,7 @@
 <script src="js/asset.js?v=12"></script>
 <script src="js/style-drift.js?v=21"></script>
 <script src="js/style-drift-doc.js?v=19"></script>
-<script src="js/watch.js?v=69"></script>
+<script src="js/watch.js?v=70"></script>
 <script src="js/turnover.js?v=2"></script>
 <script src="js/factor.js?v=3"></script>
 <script src="js/holdings.js?v=16"></script>
@@ -564,11 +566,12 @@
 <script src="js/nav-premium.js?v=9"></script>
 <script src="js/swap-scan.js?v=8"></script>
 <script src="js/risk-score.js?v=41"></script>
-<script src="js/overnight.js?v=47"></script>
+<script src="js/overnight.js?v=48"></script>
 <script src="js/rebound.js?v=42"></script>
-<script src="js/bondsig.js?v=13"></script>
+<script src="js/bondsig.js?v=14"></script>
 <script src="js/ovcard.js?v=41"></script>
 <script src="js/ovbond.js?v=34"></script>
+<script src="js/ovchg.js?v=2"></script>
 <script src="js/news.js?v=97"></script>
 <script src="js/price-alert.js?v=4"></script>
 <script src="js/remind.js?v=13"></script>

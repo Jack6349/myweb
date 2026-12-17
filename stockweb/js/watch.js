@@ -351,6 +351,7 @@ function wtOnShares() {
     else if (_wtTab === 'act') { if (typeof renderWatchAct === 'function') renderWatchAct(); }
     else if (_wtTab === 'screen') { if (typeof renderEtfScreen === 'function') renderEtfScreen(); }
     else if (_wtTab === 'new') { if (typeof renderEtfNew === 'function') renderEtfNew(); }
+    else if (_wtTab === 'ovchg') { if (typeof renderOvChg === 'function') renderOvChg(); }
     else renderWatch();
   } catch (e) { hush('watch', e); }
 }
@@ -462,6 +463,8 @@ function _wtRowHtml(code, opt) {
 // SSE tick：單列即時更新
 function renderWatchRow(code) {
   code = String(code);
+  // 夜推漲跌那一頁的同一列也要跟著跳：左半邊是即時數字，右半邊的推估讀快取不重算
+  if (typeof ocqOnTick === 'function') ocqOnTick(code);
   _wtRedrawRow(document.getElementById('wt-tr-' + code), code, null);
   // 近期關注那張表也要跟著動：同一檔可能同時在兩份清單裡
   if (typeof _wnRowHtml === 'function') _wtRedrawRow(document.getElementById('wn-tr-' + code), code, _wnRowHtml);
@@ -547,12 +550,12 @@ var WT_TAB_LS = 'watch_tab_v1';
 function wtRestoreTab() {
   var t = null;
   try { t = localStorage.getItem(WT_TAB_LS); } catch (e) {}
-  if (/^(list|near|bond|act|screen|new|hold|ovm)$/.test(t || '') && t !== 'list') wtShowTab(t);
+  if (/^(list|near|bond|act|screen|new|hold|ovm|ovchg)$/.test(t || '') && t !== 'list') wtShowTab(t);
 }
 function wtShowTab(tab) {
   _wtTab = tab;
   try { localStorage.setItem(WT_TAB_LS, tab); } catch (e) {}
-  ['list', 'near', 'bond', 'act', 'screen', 'new', 'hold', 'ovm'].forEach(function (t) {
+  ['list', 'near', 'bond', 'act', 'screen', 'new', 'hold', 'ovm', 'ovchg'].forEach(function (t) {
     var b = document.getElementById('wt-subtab-' + t);
     if (b) b.classList.toggle('active', t === tab);
   });
@@ -569,6 +572,8 @@ function wtShowTab(tab) {
   if (hw) hw.style.display = (tab === 'hold') ? '' : 'none';
   var ow = document.getElementById('wt-ovm-wrap');
   if (ow) ow.style.display = (tab === 'ovm') ? '' : 'none';
+  var cw = document.getElementById('wt-ovchg-wrap');
+  if (cw) cw.style.display = (tab === 'ovchg') ? '' : 'none';
   if (tab === 'near') { if (typeof startWatchNear === 'function') startWatchNear().catch(function (e) { hush('watch', e); }); }
   else if (tab === 'new') { if (typeof startEtfNew === 'function') startEtfNew(false); }
   else if (tab === 'screen') { if (typeof startEtfScreen === 'function') { renderEtfScreen(); startEtfScreen(false); } }
@@ -579,6 +584,8 @@ function wtShowTab(tab) {
   else if (tab === 'hold') { renderHoldings(); startHoldings(false); }
   // 重疊矩陣：名單與持股評比共用同一份每日快取，所以只在手上沒有時才抓
   else if (tab === 'ovm') { if (typeof startOvMatrix === 'function') startOvMatrix(false); }
+  // 夜推漲跌：要夜盤與各檔日線，第一次進頁要等，所以同樣只在切過來時才跑
+  else if (tab === 'ovchg') { if (typeof startOvChg === 'function') startOvChg(false); }
   else renderWatch();
 }
 

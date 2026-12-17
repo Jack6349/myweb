@@ -159,9 +159,11 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); min-
 .topbar-txf:empty { display: none; }
 .topbar-txf .txf-lb { font-size: 11px; color: var(--text2); }
 .topbar-txf .txf-v { font-size: 14px; font-weight: 700; letter-spacing: normal; font-variant-numeric: tabular-nums; }
-.topbar-totals .tt { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-.topbar-totals .tt-lb { font-size: 14px; color: var(--text2); font-weight: 400; }
-.topbar-totals .tt-v { font-size: 14px; font-weight: 700; letter-spacing: normal; font-variant-numeric: tabular-nums; }
+/* 夜推漲跌的總計框共用同一組規則，不另外寫一份：那一框的要求就是「字級、顏色與頂欄相同」，
+   複製一份數值早晚會其中一邊被改到而另一邊沒跟上。 */
+.topbar-totals .tt, .ocq-tot .tt { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.topbar-totals .tt-lb, .ocq-tot .tt-lb { font-size: 14px; color: var(--text2); font-weight: 400; }
+.topbar-totals .tt-v, .ocq-tot .tt-v { font-size: 14px; font-weight: 700; letter-spacing: normal; font-variant-numeric: tabular-nums; }
 /* 右側不讓它被擠：標題那側的損益表已經有橫向捲動，
    該讓步的是那一側。不寫的話按鈕會被壓成 40px 寬、文字折成兩行突出頂欄。 */
 /* 間距：三顆按鈕自成一組（較緊），與左邊的當日數據、右邊的狀態訊息各拉開 */
@@ -3696,3 +3698,21 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .ovm-rk th:nth-child(3), .ovm-rk td:nth-child(3) { width: 96px; }
 .ovm-rk th:nth-child(4), .ovm-rk td:nth-child(4) { width: 96px; }
 .ovm-rk .ovm-x { color: var(--text3); margin: 0 6px; }
+
+/* ── 夜推漲跌 ── */
+/* 總計框：一條橫列，與頂欄那一條同樣的字級與顏色（規則共用，見上面 .tt）。
+   窄視窗時橫向捲動，不折行：折了之後標籤與數值會拆到兩行，對不起來。 */
+.ocq-tot { display: flex; align-items: baseline; gap: 18px; flex-wrap: nowrap; overflow-x: auto;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px; margin: 0 0 10px; }
+.ocq-tot::-webkit-scrollbar { height: 6px; }
+/* 費半與 HYG 後面的時刻／日期：壓到次要，它是「這個數字是哪一刻的」，不是數字本身 */
+.ocq-at { font-size: 11px; color: var(--text3); margin-left: 5px; }
+/* 代入與算出時刻的註記靠右，與前面的數字拉開 */
+.ocq-note { font-size: 11px; color: var(--text3); margin-left: auto; padding-left: 14px; white-space: nowrap; }
+/* 推估那五欄：整組壓一層暗底，與左邊的即時數字分開。
+   不另外換字色：漲跌紅綠與含息的顏色在這五欄代表同一件事，換掉就要重學一次。 */
+.ocq-table th.ocq-e, .ocq-table td.ocq-e { background: rgba(0, 0, 0, .22); }
+/* 第一欄的左邊畫一條線，讓「從這裡開始是推估」有個明確的起點。
+   這條線掛在自己的類別上，不用欄位序號：序號會在左半邊加減欄位時默默錯位。 */
+.ocq-table th.ocq-e1, .ocq-table td.ocq-e1 { border-left: 1px solid var(--border-strong); }
