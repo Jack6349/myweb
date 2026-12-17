@@ -71,6 +71,12 @@ function swFreqStep(code) {
   return (f && f.s > 0) ? f.s : null;     // s = 每次配息間隔幾個月
 }
 
+// 這一檔的價格停在幾天前。掛在代號上而不是某一欄，因為這一列的帳面、真實、規模
+// 全部由同一個價格推出來，停更影響的是整列，不是其中一欄。
+function swLag(code) {
+  return (typeof npLagTag === 'function') ? npLagTag(code) : '';
+}
+
 // 現價：一律取 etf-nav.json 的最後一筆，讓持股與候選同基準可比。
 // 不用 _rows 的即時價，否則持股是今天、候選是昨天，差一天的比較沒有意義。
 function swPrice(code) {
@@ -329,7 +335,8 @@ function swCandTable(list, base, title, empty) {
     var tr = swYieldTrend(e.code, 13);
     var f = _swFreq && _swFreq[e.code];
     h += '<tr>' +
-      '<td>' + e.code + (e.name ? '<div class="rs-b-name">' + e.name + '</div>' : '') + '</td>' +
+      '<td>' + e.code + swLag(e.code) +
+      (e.name ? '<div class="rs-b-name">' + e.name + '</div>' : '') + '</td>' +
       '<td class="num">' + e.mkt.toFixed(2) + '%</td>' +
       '<td class="num"><b>' + (e.real == null ? '—' : e.real.toFixed(2) + '%') + '</b>' +
       (e.realLast == null ? '' : '<div class="rs-b-sub' + (e.real != null && Math.abs(e.realLast - e.real) >= 1 ? ' rs-b-gapbig' : '') + '">' +
@@ -439,7 +446,19 @@ function swAllHtml() {
     '<dt>資料日</dt><dd>價格與淨值 ' + ((typeof npDataDay === 'function' && npDataDay()) || '—') +
     '（來源落後約一個交易日）；配息金額與占比 ' + ((typeof _dmDay !== 'undefined' && _dmDay) || '—') +
     '。依你設定的規則自動計算，非投資建議。</dd>' +
+    swLagNote() +
     '</dl></div>';
+}
+
+// 整份檔案是今天的，個別標的仍可能停在幾天前。檔案日期看不出這件事，所以單獨列一條。
+// 不列落後一個交易日的：那是來源的正常節奏。
+function swLagNote() {
+  var ls = (typeof npLagList === 'function') ? npLagList(2) : [];
+  if (!ls.length) return '';
+  return '<dt>價格停更</dt><dd>下列標的的價格與淨值停在整份檔案最新日之前，表中它們的殖利率與規模'
+    + '都是用那天的價格算的：'
+    + ls.map(function (x) { return x.code + ' ' + x.date + '（落後 ' + x.lag + ' 個交易日）'; }).join('、')
+    + '。落後一個交易日的不列，那是來源的正常節奏。</dd>';
 }
 
 function swRender() {

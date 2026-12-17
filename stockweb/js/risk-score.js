@@ -603,6 +603,7 @@ async function _rsBondTableHtml() {
       '<td class="num">' + (x.prem == null ? '—' : (x.prem > 0 ? '+' : '') + x.prem.toFixed(2) + '%' +
         (x.rank ? '<span class="np-h-n" title="近 ' + x.rank.n + ' 個交易日中的百分位">水位 ' +
           Math.round(x.rank.pct) + '</span>' : '') +
+        ((typeof npLagTag === 'function') ? npLagTag(x.code) : '') +
         (x.premRank ? '<div class="rs-b-sub">貼近 ' + x.premRank + '</div>' : '')) + '</td>' +
       '<td class="num">' + (typeof npCeilHtml === 'function' ? npCeilHtml(x.code) : '—') + '</td>' +
       '<td>' + (typeof npHealthHtml === 'function' ? npHealthHtml(x.code) : '—') + '</td>' +
@@ -647,11 +648,22 @@ async function _rsBondTableHtml() {
     '<dt>違約風險</dt><dd>不在此表判定。</dd>' +
     '<dt>資料來源</dt><dd>配息金額與組成占比＝公開資訊觀測站；下期已公告金額＝Yahoo 台股（比 MOPS 早，實測可早 15 天）；' +
     '淨值與折溢價＝MoneyDJ（落後約一個交易日，美國休市日淨值未重新定價者不計）；月均規模＝TPEx；成交金額＝Shioaji 日 K。' +
-    (typeof npStale === 'function' && npStale() ? '<b class="up">淨值已 ' + npStale() + ' 天未更新。</b>' : '') +
+    (typeof npStale === 'function' && npStale() ? '<span class="np-lag">整份淨值檔已 '
+      + npStale() + ' 天未更新</span>' : '') +
     '</dd>' +
+    _rsLagNote() +
     '<dt>用途</dt><dd>只比較「同樣一筆錢放哪一檔划算」，不預測漲跌。依你設定的規則自動計算，非投資建議。</dd>' +
     '</dl></div>';
   return h;
+}
+
+// 整份檔案是今天的，個別標的仍可能停在幾天前。檔案日期看不出這件事，所以單獨列一條。
+function _rsLagNote() {
+  var ls = (typeof npLagList === 'function') ? npLagList(2) : [];
+  if (!ls.length) return '';
+  return '<dt>價格停更</dt><dd>下列標的停在整份檔案最新日之前，它們的折溢價是用那天的市價與淨值算的：'
+    + ls.map(function (x) { return x.code + ' ' + x.date + '（落後 ' + x.lag + ' 個交易日）'; }).join('、')
+    + '。落後一個交易日的不列，那是來源的正常節奏。</dd>';
 }
 
 // ══════════ 表三：衛星配置（增加資產與月收入）══════════

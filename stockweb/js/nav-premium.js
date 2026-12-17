@@ -65,6 +65,42 @@ function npStale() {
   return d > NP_STALE_DAYS ? d : null;
 }
 
+// 這一檔的最後一筆落後整份檔案最新日幾個交易日。
+// npStale() 看的是整份檔案，這個看的是單一標的，兩者各自成立：檔案今天才更新過，
+// 個別標的仍可能連續數日沒有新值（來源那一檔停更，排程本身沒失敗，所以不會留失敗紀錄）。
+// 單位是檔案裡的交易日，不是日曆天：差一個交易日就是差一天的行情，跨週末不會被灌水。
+function npCodeLag(code) {
+  if (!npReady()) return null;
+  var e = _npMap[String(code)];
+  if (!e || !e.n) return null;
+  var last = null;
+  for (var k = e.n.length - 1; k >= 0; k--) {
+    if (e.n[k] > 0 && e.p[k] > 0) { last = e.i + k; break; }
+  }
+  if (last == null) return null;
+  var newest = _npDates.length - 1;
+  return { date: _npDates[last], lag: newest - last, latest: _npDates[newest] };
+}
+
+// 落後一天以上才掛標記：差一個交易日是來源的正常節奏，不是異常
+function npLagTag(code) {
+  var g = npCodeLag(code);
+  if (!g || g.lag < 2) return '';
+  return '<span class="np-lag" title="最後一筆 ' + g.date + '，整份檔案已到 ' + g.latest + '">舊 '
+    + g.lag + ' 日</span>';
+}
+
+// 一份檔案裡落後兩個交易日以上的有哪些，由大到小
+function npLagList(min) {
+  if (!npReady()) return [];
+  var out = [];
+  for (var c in _npMap) {
+    var g = npCodeLag(c);
+    if (g && g.lag >= (min || 2)) out.push({ code: c, lag: g.lag, date: g.date });
+  }
+  return out.sort(function (a, b) { return b.lag - a.lag; });
+}
+
 // 逐日序列（舊→新）：[{ date, nav, px, prem }]，prem 在淨值沿用前值時為 null
 function npSeries(code) {
   if (!npReady()) return [];
