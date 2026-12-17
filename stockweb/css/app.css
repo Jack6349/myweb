@@ -1776,6 +1776,10 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 /* 填息率只留次數比，百分比刪掉。次數比本來是被壓暗的配角，
    現在它是那一欄唯一的數字，要跟其他欄一樣亮。 */
 .es-fratio { color: var(--text); font-variant-numeric: tabular-nums; }
+/* 資料完整度旗標。這一頁的紅綠是漲跌，所以狀態只能用黃色，
+   不然「紅色」會被當成下跌而不是警示。 */
+.es-dflag { color: var(--warn, #e0a200); margin-left: 4px; font-size: 12px; cursor: help; }
+.es-dflag-txt { color: var(--warn, #e0a200); font-size: 12px; cursor: help; white-space: nowrap; }
 .es-new-title { margin-top: 18px; }
 
 /* ══════════ 下單（order.js）══════════ */

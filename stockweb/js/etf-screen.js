@@ -517,16 +517,23 @@ async function _esBarsOf(code, mkt) {
 async function _esFillOne(r) {
   var bars = await _esBarsOf(r.code, r.mkt);
   if (!bars.length) return null;
-  var n = 0, filled = 0, days = [];
+  var n = 0, filled = 0, days = [], want = 0, skip = 0;
   r.events.forEach(function (e) {
     if (!(e.base > 0)) return;
+    want++;                                   // 本來應該算得到的除息次數
     var i0 = -1;
     for (var k = 0; k < bars.length; k++) if (bars[k][0] >= e.ex) { i0 = k; break; }
-    if (i0 < 0) return;
+    if (i0 < 0) { skip++; return; }           // 這次除息落在日線範圍之外，算不到
     n++;
     for (var q = i0; q < bars.length; q++) if (bars[q][1] >= e.base - 1e-9) { filled++; days.push(q - i0 + 1); return; }
   });
-  return { n: n, filled: filled, days: days.length ? days.reduce(function (a, b) { return a + b; }, 0) / days.length : null };
+  // want 與 n 的差就是「日線不夠長而沒算到的除息次數」。
+  // 不記下來的話，填息率會用剩下的幾次算出一個看起來正常的數字。
+  // 2026-12-18 實測 00972：Yahoo 只給 11 根日線（淨值有 470 天），四次除息只有
+  // 最後一次落在範圍內，填息率就變成那一次的結果，而且畫面上看不出任何異常。
+  // 這裡只記錄，不改 V1 的計分方式：分母仍然是 n，權重仍然是 20%。
+  return { n: n, filled: filled, want: want, skip: skip, bars: bars.length, from: bars[0][0],
+           days: days.length ? days.reduce(function (a, b) { return a + b; }, 0) / days.length : null };
 }
 
 async function _esEnsureFill(list) {
@@ -566,6 +573,7 @@ function _esRank() {
     r.fill = f && f.n ? f.filled / f.n * 100 : null;
     r.fillN = f ? f.filled + '/' + f.n : null;
     r.fillDays = f ? f.days : null;
+    esFlagData(r, f);
     var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
     var mg = (typeof _divFeePct === 'function') ? _divFeePct(m.mgmt) : null, cu = (typeof _divFeePct === 'function') ? _divFeePct(m.cust) : null;
     r.fee = (mg != null && cu != null) ? mg + cu : null;
@@ -746,6 +754,7 @@ function esRankAll() {
     short.forEach(function (r) {
       var f = (typeof _esFill !== 'undefined' && _esFill[r.code]) || null;
       r.fill = f && f.n ? f.filled / f.n * 100 : null;
+      esFlagData(r, f);
       var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
       var mg = (typeof _divFeePct === 'function') ? _divFeePct(m.mgmt) : null;
       var cu = (typeof _divFeePct === 'function') ? _divFeePct(m.cust) : null;
@@ -799,6 +808,47 @@ function esDash(tip) {  // —：算不出來
   return '<span class="dm-dim"' + (tip ? ' title="' + tip + '"' : '') + '>—</span>';
 }
 // 填息的兩欄：沒除息事件是不適用，有事件卻沒結果就是日線抽不到
+// ══════ 資料完整度旗標 ══════
+//
+// 分數算得出來不代表資料是完整的。缺資料時 V1 會把那一項的權重分攤給其他項，
+// 於是同一張排名表裡有些檔用六項評分、有些用五項，畫面上完全看不出差別。
+// 這裡只負責把已知的缺漏標出來，不改任何計分方式。
+//
+// 判斷一律由資料本身決定，不寫死任何代號：寫死就只擋得住今天這一檔。
+var ES_FLAG_TXT = {
+  bars: '歷史日線不足',
+  fee: '費用資料不足'
+};
+
+function esFlagData(r, f) {
+  var w = [];
+  // 日線不夠長，有幾次除息根本沒被算進填息率
+  if (f && f.skip > 0) {
+    w.push({ k: 'bars', msg: '近 12 個月有 ' + f.want + ' 次除息，其中 ' + f.skip
+      + ' 次落在可取得的日線範圍之外（日線只有 ' + f.bars + ' 根，' + f.from
+      + ' 起），填息率只用剩下的 ' + f.n + ' 次算出來，不能當成這檔的填息表現' });
+  }
+  r.dflag = w.length ? w : null;
+  return r;
+}
+
+// 費用要等 r.fee 填好之後才判斷得了，所以另外一支，由顯示端呼叫
+function esFlagsOf(r) {
+  var w = (r.dflag || []).slice();
+  if (r.fee == null && r.score != null) {
+    w.push({ k: 'fee', msg: '查不到管理費或保管費，內扣費用這一項沒有參與評分，'
+      + '它的權重被分攤給其他項目，與同表其他檔的評分基礎不同' });
+  }
+  return w;
+}
+
+function esFlagMark(r) {
+  var w = esFlagsOf(r);
+  if (!w.length) return '';
+  var tip = w.map(function (x) { return ES_FLAG_TXT[x.k] + '：' + x.msg; }).join('\n');
+  return '<span class="es-dflag" title="' + tip.replace(/"/g, '&quot;') + '">⚠</span>';
+}
+
 function esFillNA(r) {
   if (!r.events || !r.events.length) return esDash('近 12 個月沒有除息，沒有可算的樣本');
   // 算過了、有結果物但 n＝0：日線是抽到了，是除息日沒落在可取得的範圍內
@@ -809,6 +859,7 @@ function esFillNA(r) {
 }
 function esFillDaysNA(r) {
   var f = (typeof _esFill !== 'undefined' && _esFill[r.code]) || null;
+  if (f && f.skip > 0) return esDash(ES_FLAG_TXT.bars + '，平均天數算出來不具代表性');
   // 算得出填息率但沒一次填成功：沒樣本可平均，不是抽不到
   if (f && !f.filled) return esDash('這段期間沒有一次填息，沒有天數可平均');
   return esFillNA(r);
@@ -824,6 +875,14 @@ function esSeqNA(r, needTwo) {
 // 只留次數比，百分比刪掉：5/6 跟 83% 是同一件事，而且分子分母本身就說明了樣本大小
 // （1/1 的 100% 跟 6/6 的 100% 不是同一回事，百分比看不出來）。省下來的寬度給成本年配。
 function _esFillTxt(r) {
+  // 日線不夠長的，不顯示比率。顯示 1/1 會讓人以為百分之百填息，
+  // 實際上另外三次根本沒被算到，這比沒有數字更會誤導。
+  var f = (typeof _esFill !== 'undefined' && _esFill[r.code]) || null;
+  if (f && f.skip > 0) {
+    return '<span class="es-dflag-txt" title="' + ES_FLAG_TXT.bars + '：近 12 個月有 '
+      + f.want + ' 次除息，只有 ' + f.n + ' 次落在可取得的日線範圍內（日線 '
+      + f.bars + ' 根，' + f.from + ' 起）">' + ES_FLAG_TXT.bars + '</span>';
+  }
   return '<span class="es-fratio">' + r.fillN + '</span>';
 }
 
@@ -1081,7 +1140,9 @@ function renderEtfScreen() {
         // 不標的話，一排「—」會被讀成「這檔資料抓不到」，而不是「它還沒有一年歷史」
         + (r.young ? '<span class="es-tag es-new-tag" title="上市未滿一年，無一年期報酬與填息紀錄，不列入排名">新</span>' : '');
       case 'txt': return v || '';
-      case 'f1': return v == null ? dim('—') : '<b>' + v.toFixed(1) + '</b>';
+      // 綜合分數旁掛資料完整度旗標：分數算得出來不代表每一項都有參與評分
+      case 'f1': return v == null ? dim('—')
+        : '<b>' + v.toFixed(1) + '</b>' + (c[0] === 'score' ? esFlagMark(r) : '');
       // 現價依當日漲跌上色，與關注清單、債券、主動式、新上市四個頁籤同一個寫法
       case 'f2': {
         if (v == null) return dim('—');
@@ -1261,6 +1322,7 @@ function esMetricsFor(code) {
   r.fill = f && f.n ? f.filled / f.n * 100 : null;
   r.fillN = f ? f.filled + '/' + f.n : null;
   r.fillDays = f ? f.days : null;
+  esFlagData(r, f);
   var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
   var mg = (typeof _divFeePct === 'function') ? _divFeePct(m.mgmt) : null, cu = (typeof _divFeePct === 'function') ? _divFeePct(m.cust) : null;
   r.fee = (mg != null && cu != null) ? mg + cu : null;
