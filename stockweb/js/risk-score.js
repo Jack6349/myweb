@@ -662,12 +662,19 @@ function _rsLagNote() {
   var h = '<dt>淨值基準日</dt><dd><b>'
     + ((typeof npBaseDay === 'function' && npBaseDay()) || '—')
     + '</b>　序列最後一個交易日，不是今天。來源落後約一個交易日，所以折溢價不含今天的行情。</dd>';
-  var gs = (typeof npGoneList === 'function') ? npGoneList() : [];
-  if (gs.length) {
+  var ds = (typeof npGoneList === 'function') ? npGoneList('dead') : [];
+  if (ds.length) {
     h += '<dt>已終止上市櫃</dt><dd>'
-      + gs.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
-      + ' 在 ' + ((typeof npLiveDay === 'function' && npLiveDay()) || '—')
-      + ' 的交易所收盤行情檔裡已經沒有這個代號。歷史紀錄保留，不列入現行比較。</dd>';
+      + ds.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
+      + '，已查到正式終止公告。歷史紀錄保留，不列入現行比較。</dd>';
+  }
+  var us = (typeof npGoneList === 'function') ? npGoneList('unseen') : [];
+  if (us.length) {
+    h += '<dt>名冊無此代號</dt><dd>'
+      + us.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
+      + ' 不在 ' + ((typeof npLiveDay === 'function' && npLiveDay()) || '—')
+      + ' 的交易所收盤行情檔裡。可能是終止上市櫃，也可能是分割或反分割期間暫停交易，'
+      + '要查公告才分得出來。</dd>';
   }
   var ls = (typeof npLagList === 'function') ? npLagList(2) : [];
   if (ls.length) {

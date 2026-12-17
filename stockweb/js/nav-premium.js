@@ -21,7 +21,8 @@ var NP_STALE_DAYS = 5;       // 每日更新；超過 5 天＝排程連續數日
 var NP_WIN = 250;            // 折溢價水位的比較區間（約一年交易日）
 
 var _npDates = null, _npMap = null, _npAum = null, _npUnits = null, _npNames = null,
-    _npVol = null, _npDay = null, _npLoaded = false, _npGone = null, _npLiveDay = null;
+    _npVol = null, _npDay = null, _npLoaded = false,
+    _npUnseen = null, _npDead = null, _npLiveDay = null;
 
 (function () {
   fetch('data/etf-nav.json', { cache: 'no-cache' })
@@ -45,10 +46,13 @@ var _npDates = null, _npMap = null, _npAum = null, _npUnits = null, _npNames = n
           _npUnits[c] = o;
         }
         _npDay = j.updated || null;
-        // 已終止上市櫃：最近一個交易日的交易所收盤行情檔裡已經沒有這個代號。
-        // liveday 是那份名冊的日期，抓不到名冊時為 null，此時一律不標終止。
-        _npGone = {};
-        (j.gone || []).forEach(function (c) { _npGone[String(c)] = true; });
+        // 兩件事要分開。unseen＝最近一個交易日的交易所名冊上找不到這個代號，
+        // 這是事實；它可能是終止上市櫃，也可能是分割、反分割期間暫停交易，
+        // 或來源缺漏，程式分不出來。dead＝查到正式終止公告，才敢說終止。
+        // liveday 是名冊日期，抓不到名冊時為 null，此時 unseen 一律不採信。
+        _npUnseen = {}; _npDead = {};
+        (j.unseen || []).forEach(function (c) { _npUnseen[String(c)] = true; });
+        (j.dead || []).forEach(function (c) { _npDead[String(c)] = true; });
         _npLiveDay = j.liveday || null;
         // 'YYYYMMDD' → 'YYYY-MM-DD'，與 div-mix.js 的除息日同格式才能直接比對
         _npDates = (j.dates || []).map(function (s) {
@@ -87,8 +91,15 @@ function npCodeLag(code) {
   return { date: _npDates[last], lag: newest - last, latest: _npDates[newest] };
 }
 
-// 已終止上市櫃。只有名冊抓得到時才判定，抓不到一律回 false（寧可不標也不誤標）。
-function npIsGone(code) { return !!(_npLiveDay && _npGone && _npGone[String(code)]); }
+// 查到正式終止公告的。跟名冊無關，不需要名冊抓得到才成立。
+function npIsDead(code) { return !!(_npDead && _npDead[String(code)]); }
+
+// 名冊上找不到。只有名冊抓得到時才成立，抓不到一律回 false（寧可不標也不誤標）。
+function npIsUnseen(code) { return !!(_npLiveDay && _npUnseen && _npUnseen[String(code)]); }
+
+// 買不買得到：已終止，或名冊上找不到。兩者都不該出現在換股候選裡，
+// 因為下單當下買不到；差別在於一個確定不會回來，一個可能只是暫停。
+function npIsGone(code) { return npIsDead(code) || npIsUnseen(code); }
 
 // 名冊的日期，介面要顯示「已終止」是以哪一天的名冊為準
 function npLiveDay() { return _npLiveDay; }
@@ -99,10 +110,15 @@ function npBaseDay() { return npReady() ? _npDates[_npDates.length - 1] : null; 
 // 兩種狀態是兩回事：已終止是這檔不存在了，停更是這檔還在、資料沒跟上。
 // 終止優先，因為「舊 50 日」會讓人以為再等幾天就會補上。
 function npLagTag(code) {
-  if (npIsGone(code)) {
-    var g0 = npCodeLag(code);
-    return '<span class="np-dead" title="' + (_npLiveDay || '') + ' 的交易所收盤行情檔已無此代號'
-      + (g0 ? '，最後一筆淨值 ' + g0.date : '') + '">已終止</span>';
+  var g0 = npCodeLag(code);
+  var tail = g0 ? '。最後一筆淨值 ' + g0.date + '（落後 ' + g0.lag + ' 個交易日）' : '';
+  if (npIsDead(code)) {
+    return '<span class="np-dead" title="已查到正式終止上市櫃公告' + tail + '">已終止</span>';
+  }
+  if (npIsUnseen(code)) {
+    return '<span class="np-dead" title="' + (_npLiveDay || '')
+      + ' 的交易所收盤行情檔沒有這個代號。可能是終止上市櫃，也可能是分割或反分割期間暫停交易，'
+      + '這份資料分不出是哪一種' + tail + '">名冊無此代號</span>';
   }
   var g = npCodeLag(code);
   if (!g || g.lag < 2) return '';
@@ -123,13 +139,15 @@ function npLagList(min) {
   return out.sort(function (a, b) { return b.lag - a.lag; });
 }
 
-function npGoneList() {
-  if (!npReady() || !_npLiveDay) return [];
+// kind：'dead'＝有終止公告，'unseen'＝名冊上找不到但沒有公告
+function npGoneList(kind) {
+  if (!npReady()) return [];
   var out = [];
   for (var c in _npMap) {
-    if (!npIsGone(c)) continue;
+    var isD = npIsDead(c);
+    if (kind === 'dead' ? !isD : !(npIsUnseen(c) && !isD)) continue;
     var g = npCodeLag(c);
-    out.push({ code: c, date: g ? g.date : null });
+    out.push({ code: c, date: g ? g.date : null, lag: g ? g.lag : null });
   }
   return out.sort(function (a, b) { return (a.date || '') < (b.date || '') ? 1 : -1; });
 }

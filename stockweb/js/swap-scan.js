@@ -408,9 +408,9 @@ function swBlockD() {
       return '<span class="sw-chip">' + c + '<a onclick="swDel(&quot;' + c + '&quot;)">×</a></span>';
     }).join('') + '</span>' : '') + '</div>';
   if (dead.length) {
-    h += '<div class="sw-sub"><span class="np-dead">已終止</span> ' + dead.join('、') +
-      '：' + (typeof npLiveDay === 'function' ? (npLiveDay() || '') : '') +
-      ' 的交易所收盤行情檔已無這些代號，買不到，所以不列入比較。歷史紀錄保留。</div>';
+    h += '<div class="sw-sub">' + dead.map(function (c) {
+      return c + ((typeof npLagTag === 'function') ? npLagTag(c) : '');
+    }).join('、') + ' 下單當下買不到，所以不列入比較。歷史紀錄保留。</div>';
   }
   if (bad.length) {
     h += '<div class="sw-sub"><b class="up">' + bad.join('、') + '</b> 算不出來：' +
@@ -466,12 +466,20 @@ function swAllHtml() {
 // 不列落後一個交易日的：那是來源的正常節奏。
 function swLagNote() {
   var h = '';
-  var gs = (typeof npGoneList === 'function') ? npGoneList() : [];
-  if (gs.length) {
+  var ds = (typeof npGoneList === 'function') ? npGoneList('dead') : [];
+  if (ds.length) {
     h += '<dt>已終止上市櫃</dt><dd>'
-      + gs.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
-      + ' 在 ' + ((typeof npLiveDay === 'function' && npLiveDay()) || '—')
-      + ' 的交易所收盤行情檔裡已經沒有這個代號。已從候選與比較中排除，歷史紀錄保留。</dd>';
+      + ds.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
+      + '，已查到正式終止公告。已從候選與比較中排除，歷史紀錄保留。</dd>';
+  }
+  var us = (typeof npGoneList === 'function') ? npGoneList('unseen') : [];
+  if (us.length) {
+    h += '<dt>名冊無此代號</dt><dd>'
+      + us.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
+      + ' 不在 ' + ((typeof npLiveDay === 'function' && npLiveDay()) || '—')
+      + ' 的交易所收盤行情檔裡。可能是終止上市櫃，也可能是分割或反分割期間暫停交易，'
+      + '這份資料分不出是哪一種，要查公告才知道。先從候選排除，因為下單當下買不到；'
+      + '歷史紀錄保留，若只是暫停，回到名冊後會自動恢復。</dd>';
   }
   var ls = (typeof npLagList === 'function') ? npLagList(2) : [];
   if (ls.length) {
