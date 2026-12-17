@@ -21,7 +21,7 @@ var NP_STALE_DAYS = 5;       // 每日更新；超過 5 天＝排程連續數日
 var NP_WIN = 250;            // 折溢價水位的比較區間（約一年交易日）
 
 var _npDates = null, _npMap = null, _npAum = null, _npUnits = null, _npNames = null,
-    _npVol = null, _npDay = null, _npLoaded = false;
+    _npVol = null, _npDay = null, _npLoaded = false, _npGone = null, _npLiveDay = null;
 
 (function () {
   fetch('data/etf-nav.json', { cache: 'no-cache' })
@@ -45,6 +45,11 @@ var _npDates = null, _npMap = null, _npAum = null, _npUnits = null, _npNames = n
           _npUnits[c] = o;
         }
         _npDay = j.updated || null;
+        // 已終止上市櫃：最近一個交易日的交易所收盤行情檔裡已經沒有這個代號。
+        // liveday 是那份名冊的日期，抓不到名冊時為 null，此時一律不標終止。
+        _npGone = {};
+        (j.gone || []).forEach(function (c) { _npGone[String(c)] = true; });
+        _npLiveDay = j.liveday || null;
         // 'YYYYMMDD' → 'YYYY-MM-DD'，與 div-mix.js 的除息日同格式才能直接比對
         _npDates = (j.dates || []).map(function (s) {
           return s.length === 8 ? s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6) : s;
@@ -82,23 +87,51 @@ function npCodeLag(code) {
   return { date: _npDates[last], lag: newest - last, latest: _npDates[newest] };
 }
 
-// 落後一天以上才掛標記：差一個交易日是來源的正常節奏，不是異常
+// 已終止上市櫃。只有名冊抓得到時才判定，抓不到一律回 false（寧可不標也不誤標）。
+function npIsGone(code) { return !!(_npLiveDay && _npGone && _npGone[String(code)]); }
+
+// 名冊的日期，介面要顯示「已終止」是以哪一天的名冊為準
+function npLiveDay() { return _npLiveDay; }
+
+// 歷史淨值的基準日：序列最後一個交易日。這不是今天，來源落後約一個交易日。
+function npBaseDay() { return npReady() ? _npDates[_npDates.length - 1] : null; }
+
+// 兩種狀態是兩回事：已終止是這檔不存在了，停更是這檔還在、資料沒跟上。
+// 終止優先，因為「舊 50 日」會讓人以為再等幾天就會補上。
 function npLagTag(code) {
+  if (npIsGone(code)) {
+    var g0 = npCodeLag(code);
+    return '<span class="np-dead" title="' + (_npLiveDay || '') + ' 的交易所收盤行情檔已無此代號'
+      + (g0 ? '，最後一筆淨值 ' + g0.date : '') + '">已終止</span>';
+  }
   var g = npCodeLag(code);
   if (!g || g.lag < 2) return '';
   return '<span class="np-lag" title="最後一筆 ' + g.date + '，整份檔案已到 ' + g.latest + '">舊 '
     + g.lag + ' 日</span>';
 }
 
-// 一份檔案裡落後兩個交易日以上的有哪些，由大到小
+// 一份檔案裡落後兩個交易日以上的有哪些，由大到小。已終止的另外分一組：
+// 兩者的處置不同，一個是等資料補上，一個是永遠不會補上。
 function npLagList(min) {
   if (!npReady()) return [];
   var out = [];
   for (var c in _npMap) {
+    if (npIsGone(c)) continue;
     var g = npCodeLag(c);
     if (g && g.lag >= (min || 2)) out.push({ code: c, lag: g.lag, date: g.date });
   }
   return out.sort(function (a, b) { return b.lag - a.lag; });
+}
+
+function npGoneList() {
+  if (!npReady() || !_npLiveDay) return [];
+  var out = [];
+  for (var c in _npMap) {
+    if (!npIsGone(c)) continue;
+    var g = npCodeLag(c);
+    out.push({ code: c, date: g ? g.date : null });
+  }
+  return out.sort(function (a, b) { return (a.date || '') < (b.date || '') ? 1 : -1; });
 }
 
 // 逐日序列（舊→新）：[{ date, nav, px, prem }]，prem 在淨值沿用前值時為 null

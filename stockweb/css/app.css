@@ -1187,6 +1187,12 @@ th .rs-b-sub { color: var(--text3); font-size: 10px; }
   font-size: 10px; margin-left: 4px; padding: 0 4px; border-radius: 3px;
   color: var(--accent2); border: 1px solid var(--accent2); white-space: nowrap;
 }
+/* 已終止上市櫃。灰色不是警示：這檔不是要等資料補上，是永遠不會再有，
+   跟停更要分開看，所以不給它警示色。 */
+.np-dead {
+  font-size: 10px; margin-left: 4px; padding: 0 4px; border-radius: 3px;
+  color: var(--text3); border: 1px solid var(--text3); white-space: nowrap;
+}
 .dm-dim { color: var(--text3); font-size: 11px; }
 .rs-bond-list { margin: 0; padding-left: 22px; font-size: 13px; color: var(--text); line-height: 1.9; }
 .rs-bond-list li { padding-left: 2px; }

@@ -659,11 +659,23 @@ async function _rsBondTableHtml() {
 
 // 整份檔案是今天的，個別標的仍可能停在幾天前。檔案日期看不出這件事，所以單獨列一條。
 function _rsLagNote() {
+  var h = '<dt>淨值基準日</dt><dd><b>'
+    + ((typeof npBaseDay === 'function' && npBaseDay()) || '—')
+    + '</b>　序列最後一個交易日，不是今天。來源落後約一個交易日，所以折溢價不含今天的行情。</dd>';
+  var gs = (typeof npGoneList === 'function') ? npGoneList() : [];
+  if (gs.length) {
+    h += '<dt>已終止上市櫃</dt><dd>'
+      + gs.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
+      + ' 在 ' + ((typeof npLiveDay === 'function' && npLiveDay()) || '—')
+      + ' 的交易所收盤行情檔裡已經沒有這個代號。歷史紀錄保留，不列入現行比較。</dd>';
+  }
   var ls = (typeof npLagList === 'function') ? npLagList(2) : [];
-  if (!ls.length) return '';
-  return '<dt>價格停更</dt><dd>下列標的停在整份檔案最新日之前，它們的折溢價是用那天的市價與淨值算的：'
-    + ls.map(function (x) { return x.code + ' ' + x.date + '（落後 ' + x.lag + ' 個交易日）'; }).join('、')
-    + '。落後一個交易日的不列，那是來源的正常節奏。</dd>';
+  if (ls.length) {
+    h += '<dt>價格停更</dt><dd>下列標的仍在掛牌，但停在基準日之前，它們的折溢價是用那天的市價與淨值算的：'
+      + ls.map(function (x) { return x.code + ' ' + x.date + '（落後 ' + x.lag + ' 個交易日）'; }).join('、')
+      + '。落後一個交易日的不列，那是來源的正常節奏。</dd>';
+  }
+  return h;
 }
 
 // ══════════ 表三：衛星配置（增加資產與月收入）══════════
