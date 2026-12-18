@@ -10,7 +10,8 @@
 var _satData = null, _satBusy = false, _satOpen = {};
 var _satCfg = (function () {
   var d = { mode: 'income', risk: 'mid', bars: 252, kind: '', hold: '',
-            pxmax: 30, hard: '', budget: 1, stress: 1, rein: 1 };
+            pxmax: 30, hard: '', budget: 1, stress: 1, rein: 1, ymin: '',
+            headOpen: 0, modeOpen: 0 };
   try {
     var v = JSON.parse(localStorage.getItem(SAT_CFG_LS) || 'null');
     if (v) for (var k in d) if (v[k] !== undefined) d[k] = v[k];
@@ -21,6 +22,7 @@ function _satSave() { try { localStorage.setItem(SAT_CFG_LS, JSON.stringify(_sat
 
 function satSet(k, v) {
   if (k === 'bars' || k === 'pxmax' || k === 'budget' || k === 'stress') v = Number(v);
+  if (k === 'ymin' && v !== '') v = Number(v);
   if (k === 'rein') v = Number(v);
   _satCfg[k] = v; _satSave(); renderSat();
 }
@@ -101,10 +103,38 @@ function satCompute() {
     if (_satCfg.hold === 'y' && !r.held) return false;
     if (_satCfg.hold === 'n' && r.held) return false;
     if (_satCfg.pxmax && r.t.px > _satCfg.pxmax) return false;
+    if (_satCfg.ymin !== '' && SAT_MODES[_satCfg.mode].needPayout &&
+        (r.f.yield_h === null || r.f.yield_h < _satCfg.ymin)) return false;
     return true;
   });
   return { j: j, rows: rows, shown: shown, short: short, blocked: blocked,
            cols: cols, F: F, hm: hm, totalMv: _satTotalMv(hm), n: codes.length };
+}
+
+// 近期走勢。只標示，不計分。
+//
+// 異常漲跌要跟標的自己的歷史波動比，不是跟一個固定百分比比：債券 ETF 單日跌 2%
+// 與半導體 ETF 單日跌 2%，異常程度完全不同。這裡用近 20 日報酬除以同期間的
+// 年化波動換算成的 20 日標準差，超過兩個標準差才算異常。
+function satTrend(t) {
+  var d20 = t.mom, d60 = t.d60, d120 = t.d120;
+  if (d20 === null || d20 === undefined) return { key: '', name: '—', ab: '' };
+  var sd20 = (t.vol !== null && t.vol !== undefined) ? t.vol / Math.sqrt(252) * Math.sqrt(20) : null;
+  var ab = '';
+  if (sd20 && sd20 > 0) {
+    var z = d20 / sd20;
+    if (z >= 2) ab = '異常上漲';
+    else if (z <= -2) ab = '異常下跌';
+  }
+  var p20 = d20 > 0, p60 = (d60 === null || d60 === undefined) ? null : d60 > 0;
+  var p120 = (d120 === null || d120 === undefined) ? null : d120 > 0;
+  var key, name;
+  if (p20 && p60 === true && p120 === true) { key = 'up'; name = '持續走強'; }
+  else if (!p20 && p60 === false && p120 === false) { key = 'dn'; name = '持續走弱'; }
+  else if (p20 && p60 === false) { key = 'rb'; name = '近期回升'; }
+  else if (!p20 && p60 === true) { key = 'wk'; name = '短線轉弱'; }
+  else { key = 'mx'; name = '混合'; }
+  return { key: key, name: name, ab: ab };
 }
 
 // ── 畫面 ──────────────────────────────────────────────────────────────
@@ -123,21 +153,33 @@ function _satInp(id, cur, label, ph) {
     '" oninput="satSet(\'' + id + '\',this.value)" style="width:72px"></label>';
 }
 
+// 頂部只留一行摘要，說明收合。第一次用很重要，每天開一次就不需要全部重讀。
 function _satHead(d) {
-  var j = d.j, h = '';
+  var j = d.j, h = '', pct = Math.round(j.cov_newest / j.n_cand * 100);
   var late = j.newest !== j.asof;
-  h += '<div class="sat-head">';
-  h += '<div class="sat-head-l">評比基準日 <b>' + _satEsc(j.asof) + '</b>';
-  h += '　有行情 ' + j.cov_asof + '/' + j.n_cand + ' 檔';
-  h += '　｜　最新交易日 ' + _satEsc(j.newest) + '　有行情 ' + j.cov_newest + '/' + j.n_cand + ' 檔';
-  h += '　｜　模型版本 ' + _satEsc(j.ver) + '　匯出 ' + _satEsc((j.at || '').slice(0, 16)) + '</div>';
-  if (late) {
-    h += '<div class="sat-head-note">最新交易日的候選池涵蓋率 ' +
-      Math.round(j.cov_newest / j.n_cand * 100) + '%，不足八成，所以退回前一個符合門檻的交易日。' +
-      '基準日取「夠多檔都有資料的最後一天」，不取最大值：取最大值的話，只要有一檔搶先更新，其他全部變成落後。</div>';
-  }
+  h += '<div class="sat-head"><div class="sat-head-l">';
+  h += '基準日 <b>' + _satEsc(j.asof.slice(5)) + '</b>';
+  h += '　｜　最新交易日 ' + _satEsc(j.newest.slice(5));
+  if (late) h += '　｜　<span class="sat-warn">最新行情只涵蓋 ' + pct + '%</span>';
+  h += '　｜　模型 ' + _satEsc(j.ver);
+  h += '　<span class="sat-i" onclick="satToggleHead(event)" title="展開說明">ⓘ</span>';
   h += '</div>';
+  h += '<div class="sat-head-note" id="sat-head-note" style="display:' + (_satCfg.headOpen ? '' : 'none') + '">';
+  h += '評比基準日 ' + _satEsc(j.asof) + '，候選池 ' + j.n_cand + ' 檔裡有 ' + j.cov_asof + ' 檔當天有行情。';
+  if (late) {
+    h += '最新交易日 ' + _satEsc(j.newest) + ' 只有 ' + j.cov_newest + ' 檔有行情，涵蓋率 ' + pct +
+      '%，不足八成，所以退回前一個符合門檻的交易日。' +
+      '基準日取「夠多檔都有資料的最後一天」，不取最大值：取最大值的話，只要有一檔搶先更新，其他全部變成落後。';
+  }
+  h += '　匯出時間 ' + _satEsc((j.at || '').slice(0, 16)) + '。';
+  h += '</div></div>';
   return h;
+}
+function satToggleHead(ev) {
+  if (ev) ev.stopPropagation();
+  _satCfg.headOpen = !_satCfg.headOpen; _satSave();
+  var e = document.getElementById('sat-head-note');
+  if (e) e.style.display = _satCfg.headOpen ? '' : 'none';
 }
 
 function _satFilters(d) {
@@ -158,6 +200,10 @@ function _satFilters(d) {
   h += _satSel('rein', _satCfg.rein, [[1, '配息再投入'], [0, '配息現金領出']], '含息報酬');
   h += _satInp('pxmax', _satCfg.pxmax, '單價上限');
   h += _satInp('hard', _satCfg.hard, '自訂絕對回撤', String(SAT_RISK[_satCfg.risk].hard));
+  if (SAT_MODES[_satCfg.mode].needPayout) {
+    h += _satSel('ymin', _satCfg.ymin, [['', '不限'], [3, '3%'], [5, '5%'], [6, '6%'],
+      [7, '7%'], [8, '8%'], [10, '10%']], '最低歷史殖利率');
+  }
   h += '</div>';
   h += '<div class="sat-note-s">切換模式會重新計分；切換風險接受度、類型、持有狀態、單價只過濾，分數不變。' +
        '永久排除候選會改變百分位母體，所以分數會變。</div>';
@@ -165,51 +211,101 @@ function _satFilters(d) {
 }
 
 function _satModeBox(d) {
-  var m = SAT_MODES[_satCfg.mode], k, h = '';
-  h += '<div class="sat-mode"><div class="sat-mode-why">' + _satEsc(m.why) + '</div>';
-  h += '<div class="sat-mode-w">必要項 ';
-  var a = [];
-  for (k in m.need) a.push(SAT_LABEL[k] + ' ' + m.need[k]);
-  h += a.join('、') + '　｜　選用項 ';
-  a = [];
-  for (k in m.opt) a.push(SAT_LABEL[k] + ' ' + m.opt[k]);
-  h += a.join('、') + '</div>';
-  h += '<div class="sat-mode-n">必要項缺任一項就列為資料不足，不把權重攤到其他項。' +
-       '選用項缺了才分攤，每一列的有效權重可以點開查。</div>';
-  h += '</div>';
+  var m = SAT_MODES[_satCfg.mode], k, h = '', a = [];
+  for (k in m.need) a.push(SAT_LABEL[k] + ' ' + m.need[k] + '%');
+  for (k in m.opt) a.push(SAT_LABEL[k] + ' ' + m.opt[k] + '%');
+  h += '<div class="sat-mode"><div class="sat-mode-w"><b>' + _satEsc(m.name) + '</b>　' +
+       a.join('｜') + '　<span class="sat-i" onclick="satToggleMode(event)" title="展開說明">ⓘ</span></div>';
+  h += '<div class="sat-mode-why" id="sat-mode-why" style="display:' + (_satCfg.modeOpen ? '' : 'none') + '">';
+  h += _satEsc(m.why);
+  h += '<div class="sat-mode-n">必要項（' + Object.keys(m.need).map(function (x) { return SAT_LABEL[x]; }).join('、') +
+       '）缺任一項就列為資料不足，不把權重攤到其他項。選用項（' +
+       Object.keys(m.opt).map(function (x) { return SAT_LABEL[x]; }).join('、') +
+       '）缺了才分攤，每一列的有效權重可以點開查。</div></div></div>';
   return h;
 }
+function satToggleMode(ev) {
+  if (ev) ev.stopPropagation();
+  _satCfg.modeOpen = !_satCfg.modeOpen; _satSave();
+  var e = document.getElementById('sat-mode-why');
+  if (e) e.style.display = _satCfg.modeOpen ? '' : 'none';
+}
 
-var _SAT_COLS = [
-  ['rank', '名次'], ['code', '代號'], ['name', '名稱'], ['kind', '類型'],
-  ['px', '現價'], ['score', '分數'], ['yield_h', '歷史殖利'], ['cash_h', '期間現金'],
-  ['ret', '期間含息'], ['pxret', '價格報酬'], ['mdd', '最大回撤'],
-  ['curdd', '目前回撤'], ['vol', '年化波動'], ['mom', '近20日']
-];
+// 主表欄位隨模式切換，只放該模式真正在計分的指標加上共通的近期走勢。
+// 十幾個欄位每種模式都擠進去，等於每一頁都在看不相干的數字。
+// 其餘資料（期間現金、價格報酬、得分貢獻、壓力測試、部位風險、資料品質）
+// 一律放展開明細。
+var _SAT_BASE = [['rank', '名次'], ['code', '代號'], ['name', '名稱'],
+                 ['score', '分數'], ['px', '現價']];
+var _SAT_TAIL = [['d20', '近20日'], ['d60', '近60日'], ['trend', '近期走勢']];
+var _SAT_MODECOL = {
+  income: [['yield_h', '歷史殖利'], ['divchg', '配息變化'], ['pxret', '價格報酬'], ['mdd', '最大回撤']],
+  growth: [['ret', '期間含息'], ['rs', '相對強弱'], ['vol', '年化波動'], ['mdd', '最大回撤']],
+  balance: [['ret', '期間含息'], ['yield_h', '歷史殖利'], ['mdd', '最大回撤']],
+  defend: [['mdd', '最大回撤'], ['curdd', '目前回撤'], ['vol', '年化波動'], ['yield_h', '歷史殖利']]
+};
+function _satCols() {
+  return _SAT_BASE.concat(_SAT_MODECOL[_satCfg.mode] || []).concat(_SAT_TAIL);
+}
+var _SAT_NUM = { rank: 1, px: 1, score: 1, yield_h: 1, cash_h: 1, ret: 1, pxret: 1,
+                 mdd: 1, curdd: 1, vol: 1, mom: 1, d20: 1, d60: 1, divchg: 1, rs: 1 };
 
-function _satRow(r) {
-  var t = r.t, f = r.f, o = _satOpen[r.code];
-  var mark = r.held ? '<span class="sat-hold" title="庫存裡有">●</span>'
-    : (r.state === 'watch' ? '<span class="sat-watch" title="關注中">◆</span>'
-      : '<span class="sat-pend" title="待評估">·</span>');
-  var h = '<tr class="sat-tr' + (o ? ' sat-tr-open' : '') +
+function _satRow(r, seq) {
+  var t = r.t, f = r.f, o = _satOpen[r.code], cols = _satCols();
+  var tr = satTrend(t);
+  // 紅漲綠跌，沿用這個系統原本的配色。零與無值用灰，不給顏色。
+  var sgn = function (v) {
+    if (v === null || v === undefined || v === 0) return 'sat-flat';
+    return v > 0 ? 'sat-up' : 'sat-dn';
+  };
+  var cell = function (key) {
+    switch (key) {
+      case 'rank':
+        // 括號裡是未套用畫面篩選前的合格排名。只留原始名次的話畫面會跳號
+        // （1、5、6、7、10…），每天看都要重新確認為什麼少了幾個。
+        return '<span class="sat-seq">' + seq + '</span>' +
+          (seq !== r.rank ? '<span class="sat-rk0" title="未套用畫面篩選前的合格排名">（' + r.rank + '）</span>' : '');
+      case 'code':
+        return (r.held ? '<span class="sat-tag-hold">持有</span>'
+          : r.state === 'watch' ? '<span class="sat-tag-watch">關注</span>'
+          : '<span class="sat-tag-pend"></span>') + '<b>' + _satEsc(r.code) + '</b>';
+      case 'name':
+        return _satEsc(r.rec.name) + '<span class="sat-kind-tag">' + _satEsc(r.rec.kind) + '</span>';
+      case 'score':
+        var w = Math.max(0, Math.min(100, r.sc.score));
+        return '<span class="sat-bar" style="--w:' + w.toFixed(1) + '%"></span>' +
+          '<b class="sat-score">' + _satNum(r.sc.score, 1) + '</b>';
+      case 'px': return _satNum(t.px);
+      case 'trend':
+        return '<span class="sat-tr-' + tr.key + '">' + _satEsc(tr.name) + '</span>' +
+          (tr.ab ? '<span class="sat-ab">' + _satEsc(tr.ab) + '</span>' : '');
+      case 'd20': return '<span class="' + sgn(t.mom) + '">' + _satNum(t.mom, 2, 1) + '%</span>';
+      case 'd60': return '<span class="' + sgn(t.d60) + '">' + _satNum(t.d60, 2, 1) + '%</span>';
+      case 'yield_h':
+        return f.yield_h === null
+          ? '<span class="sat-na" title="上市未滿十二個月，不標成完整殖利率">未滿年</span>'
+          : _satNum(f.yield_h) + '%';
+      case 'divchg':
+        // 年度成長可能來自極低基期，所以同時給最近一期的變化
+        return (f.divchg === null ? '—' : '<span class="' + sgn(f.divchg) + '">' + _satNum(f.divchg, 1, 1) + '%</span>') +
+          (r.rec.divchg1 !== null && r.rec.divchg1 !== undefined
+            ? '<span class="sat-sub" title="最近一期相對前一期">近期 ' + _satNum(r.rec.divchg1, 1, 1) + '%</span>' : '');
+      case 'rs': return f.rs === null ? '—' : '<span class="' + sgn(f.rs) + '">' + _satNum(f.rs, 2, 1) + '%</span>';
+      case 'ret': return '<span class="' + sgn(f.ret) + '">' + _satNum(f.ret, 2, 1) + '%</span>';
+      case 'pxret': return '<span class="' + sgn(f.pxret) + '">' + _satNum(f.pxret, 2, 1) + '%</span>';
+      case 'mdd': return _satNum(f.mdd) + '%';
+      case 'curdd': return _satNum(f.curdd) + '%';
+      case 'vol': return _satNum(f.vol) + '%';
+      default: return '—';
+    }
+  };
+  var h = '<tr class="sat-tr' + (o ? ' sat-tr-open' : '') + (r.held ? ' sat-tr-held' : '') +
     '" onclick="satToggle(\'' + r.code + '\')">';
-  h += '<td class="num">' + r.rank + '</td>';
-  h += '<td class="code">' + mark + _satEsc(r.code) + '</td>';
-  h += '<td>' + _satEsc(r.rec.name) + '</td>';
-  h += '<td class="kind">' + _satEsc(r.rec.kind) + '</td>';
-  h += '<td class="num">' + _satNum(t.px) + '</td>';
-  h += '<td class="num sat-score">' + _satNum(r.sc.score, 1) + '</td>';
-  h += '<td class="num">' + (f.yield_h === null ? '<span class="sat-na" title="上市未滿十二個月，不標成完整殖利率">未滿年</span>' : _satNum(f.yield_h) + '%') + '</td>';
-  h += '<td class="num">' + _satNum(f.cash_h) + '%</td>';
-  h += '<td class="num">' + _satNum(f.ret, 2, 1) + '%</td>';
-  h += '<td class="num">' + _satNum(f.pxret, 2, 1) + '%</td>';
-  h += '<td class="num">' + _satNum(f.mdd) + '%</td>';
-  h += '<td class="num">' + _satNum(f.curdd) + '%</td>';
-  h += '<td class="num">' + _satNum(f.vol) + '%</td>';
-  h += '<td class="num">' + _satNum(f.mom, 2, 1) + '%</td>';
+  cols.forEach(function (c) {
+    h += '<td class="' + (_SAT_NUM[c[0]] ? 'num ' : '') + 'sat-c-' + c[0] + '">' + cell(c[0]) + '</td>';
+  });
   h += '</tr>';
-  if (o) h += '<tr class="sat-detail"><td colspan="' + _SAT_COLS.length + '">' + _satDetail(r) + '</td></tr>';
+  if (o) h += '<tr class="sat-detail"><td colspan="' + cols.length + '">' + _satDetail(r) + '</td></tr>';
   return h;
 }
 
@@ -360,23 +456,17 @@ function renderSat() {
        ' 檔　風險門檻擋下 ' + d.blocked.length + ' 檔　資料不足 ' + d.short.length +
        ' 檔　畫面顯示 ' + d.shown.length + ' 檔</div>';
 
+  var cols = _satCols();
   h += '<div class="sat-tbwrap"><table class="sat-tb"><thead><tr>';
-  _SAT_COLS.forEach(function (c) {
-    h += '<th class="' + (['rank', 'px', 'score', 'yield_h', 'cash_h', 'ret', 'pxret', 'mdd', 'curdd', 'vol', 'mom'].indexOf(c[0]) >= 0 ? 'num' : '') + '">' + _satEsc(c[1]) + '</th>';
+  cols.forEach(function (c) {
+    h += '<th class="' + (_SAT_NUM[c[0]] ? 'num ' : '') + 'sat-c-' + c[0] + '">' + _satEsc(c[1]) + '</th>';
   });
   h += '</tr></thead><tbody>';
-  if (!d.shown.length) h += '<tr><td colspan="' + _SAT_COLS.length + '" class="sat-msg">目前的篩選條件沒有符合的標的</td></tr>';
-  d.shown.forEach(function (r) { h += _satRow(r); });
+  if (!d.shown.length) h += '<tr><td colspan="' + cols.length + '" class="sat-msg">目前的篩選條件沒有符合的標的</td></tr>';
+  d.shown.forEach(function (r, i) { h += _satRow(r, i + 1); });
   h += '</tbody></table></div>';
-  h += '<div class="sat-note-s">● 庫存裡有　◆ 關注中　· 待評估（符合條件自動發現）。點一列展開評分明細、計算說明、部位風險與資料品質。</div>';
-  // 名次是在全部合格標的裡定的，所以畫面篩掉幾檔之後會跳號。
-  // 這樣切換類別或持有狀態時，同一檔的名次不會變動，否則「第 1 名」會隨著
-  // 篩選條件浮動，兩次看到的第 1 名不是同一個意思。
-  if (d.shown.length < d.rows.length) {
-    h += '<div class="sat-note-s">名次有跳號，因為它是在全部 ' + d.rows.length +
-      ' 檔合格標的裡定的，畫面篩掉了 ' + (d.rows.length - d.shown.length) +
-      ' 檔。這樣切換類別或持有狀態時，同一檔的名次不會跟著變。</div>';
-  }
+  h += '<div class="sat-note-s">名次依畫面結果連續編號，括號裡是未套用畫面篩選前的合格排名（分數不變）。' +
+       '點一列展開評分明細、計算說明、部位風險與資料品質。</div>';
 
   // 擋下與資料不足：預設收合，列出原因
   if (d.blocked.length) {
@@ -393,12 +483,12 @@ function renderSat() {
     var cnt = {};
     d.short.forEach(function (r) { r.sc.miss_need.forEach(function (k) { cnt[k] = (cnt[k] || 0) + 1; }); });
     var a = [];
-    for (var k in cnt) a.push('缺' + SAT_LABEL[k] + ' ' + cnt[k] + ' 檔');
+    for (var k in cnt) a.push((SAT_REASON[k] || ('缺' + SAT_LABEL[k])) + ' ' + cnt[k] + ' 檔');
     h += '<details class="sat-det"><summary>資料不足的 ' + d.short.length + ' 檔（' + a.join('、') + '）</summary><table class="sat-tb sat-tb-s"><tbody>';
     d.short.forEach(function (r) {
       h += '<tr><td class="code">' + _satEsc(r.code) + '</td><td>' + _satEsc(r.rec.name) +
-        '</td><td class="num">' + _satNum(r.t.px) + '</td><td>缺 ' +
-        r.sc.miss_need.map(function (x) { return SAT_LABEL[x]; }).join('、') + '</td></tr>';
+        '</td><td class="num">' + _satNum(r.t.px) + '</td><td>' +
+        r.sc.miss_need.map(function (x) { return SAT_REASON[x] || ('缺 ' + SAT_LABEL[x]); }).join('、') + '</td></tr>';
     });
     h += '</tbody></table>';
     h += '<div class="sat-d-n">必要項缺值一律不給分，不把權重攤到其他項。攤掉的話，' +

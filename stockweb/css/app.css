@@ -3607,3 +3607,32 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .sat-tb-s td { padding: 3px 6px; }
 .sat-msg { padding: 14px; color: var(--text2); font-size: 13px; }
 .sat-foot { margin: 14px 0 6px; font-size: 12px; color: var(--text2); line-height: 1.6; }
+
+/* 衛星評比 V2 第二版：紅漲綠跌、持有標籤、分數色條、模式專屬欄位 */
+/* 紅綠只給漲跌，沿用全站慣例（--up／--down），不拿來標狀態 */
+.sat-up { color: var(--up); }
+.sat-dn { color: var(--down); }
+.sat-flat { color: var(--text2); }
+.sat-warn { color: var(--sub); }
+.sat-i { cursor: pointer; color: var(--text2); padding: 0 3px; }
+.sat-i:hover { color: var(--text); }
+/* 原本的小圓點在深色背景上掃過去會漏看，改成明確標籤加列底 */
+.sat-tag-hold, .sat-tag-watch, .sat-tag-pend { display: inline-block; width: 2.6em;
+  font-size: 11px; text-align: center; border-radius: 2px; margin-right: 5px; }
+.sat-tag-hold { background: color-mix(in srgb, var(--sub) 22%, transparent); color: var(--text); }
+.sat-tag-watch { border: 1px solid var(--line); color: var(--text2); }
+.sat-tr-held { background: color-mix(in srgb, var(--sub) 7%, transparent); }
+.sat-tr-held:hover { background: color-mix(in srgb, var(--sub) 13%, transparent); }
+.sat-seq { font-weight: 600; }
+.sat-rk0 { color: var(--text2); font-size: 11px; }
+.sat-kind-tag { margin-left: 6px; font-size: 11px; color: var(--text2);
+  border: 1px solid var(--line); border-radius: 2px; padding: 0 3px; }
+/* 分數的水平色條。放在數字後面當背景，不另外佔一欄 */
+.sat-c-score { position: relative; }
+.sat-bar { position: absolute; left: 0; bottom: 2px; height: 2px; width: var(--w);
+  background: var(--text2); opacity: .5; }
+.sat-sub { display: block; font-size: 11px; color: var(--text2); }
+.sat-ab { margin-left: 5px; font-size: 11px; color: var(--sub); }
+.sat-tr-up { color: var(--up); }
+.sat-tr-dn { color: var(--down); }
+.sat-tr-rb, .sat-tr-wk, .sat-tr-mx { color: var(--text2); }

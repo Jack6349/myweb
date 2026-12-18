@@ -34,6 +34,9 @@ var SAT_CFG_LS = 'sat_cfg_v1';       // 畫面設定
 // 跌最慘的選為最防禦。這種錯不會報錯，分數照樣算得出來，只是意思相反。
 var SAT_LOW = { vol: 1 };
 
+// 不是指標，只是資料不足清單裡的理由標籤
+var SAT_REASON = { __nopay: '不配息，收益增強不適用' };
+
 var SAT_LABEL = {
   yield_h: '歷史殖利率', cash_h: '期間現金收益', pxret: '期間價格報酬',
   divchg: '配息變化', ret: '期間含息', mom: '近期動能', rs: '相對強弱',
@@ -45,8 +48,12 @@ var SAT_MODES = {
     name: '收益增強',
     need: { yield_h: 40, pxret: 25 },
     opt: { divchg: 20, mdd: 15 },
-    why: '提高整體現金收入。配得多但價格一路走低，等於把本金當配息領回來，' +
-         '所以殖利率與期間價格報酬一起看。'
+    needPayout: 1,
+    why: '提高整體現金收入。殖利率只看配出來多少，不看配完之後剩下什麼，' +
+         '所以要配上期間價格報酬一起看。' +
+         '要注意的是價格報酬不能用來推論配息來源：期初 100、期末 90、配息 10 的兩檔，' +
+         '一檔配的是股利所得、一檔配的是已實現資本利得，這兩欄給的分數完全相同。' +
+         '配息到底從哪裡來，要看配息來源那幾欄。'
   },
   growth: {
     name: '資本利得',
@@ -100,8 +107,21 @@ function satPct(vals, v, low) {
 // parts 是逐項的原始值、百分位、有效權重與得分貢獻，給展開明細用。
 // 有效權重一定要能看到：選用項缺值時權重會重新分攤，不顯示的話，
 // 同一個模式裡有些標的用四項、有些用三項，畫面上看不出來。
+// 整個觀察期與近十二個月都沒有配息。
+function satNoPayout(f) {
+  return (f.yield_h !== null && f.yield_h !== undefined && f.yield_h <= 0) &&
+         (f.cash_h !== null && f.cash_h !== undefined && f.cash_h <= 0);
+}
+
 function satScore(modeKey, f, cols) {
   var m = SAT_MODES[modeKey], k, missN = [], missO = [], parts = [];
+  // 收益增強的目的是提高現金收入，不配息的標的在這個模式裡沒有意義。
+  // 00897 富邦基因免疫生技曾排到畫面第二名，而富邦投信的收益分配政策明載
+  // 「基金收益全部併入基金資產，不予分配」，它不是暫時沒配也不是資料缺漏。
+  // 其他三個模式保留，因為那些不要求現金流。
+  if (m.needPayout && satNoPayout(f)) {
+    return { score: null, miss_need: ['__nopay'], miss_opt: [], parts: [] };
+  }
   for (k in m.need) if (f[k] === null || f[k] === undefined) missN.push(k);
   if (missN.length) return { score: null, miss_need: missN, miss_opt: [], parts: [] };
   var tot = 0, grp, w;
