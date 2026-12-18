@@ -68,6 +68,28 @@ function swsCapZero(code, px) {
   };
 }
 
+// 共同期間的現金收益與壓力情境。
+//
+// 近十二個月殖利率回答「這一檔自己配得怎麼樣」，共同期間現金收益回答
+// 「同一段日子裡，兩檔各領到多少」。後者才是換股要比的東西。
+// 共同期間不年化：126 個交易日年化成一年，等於把半年的表現乘兩倍當成全年，
+// 那是推估不是事實。
+function swsCommon(code, t, start) {
+  if (typeof dmAmtMix !== 'function' || !_swsData || !t || !t.px) return null;
+  var paid = t.paid;                       // 這個期間實際配出去的金額（評比匯出檔算好的）
+  if (paid === null || paid === undefined) return null;
+  var m = dmAmtMix(code, 0, paid, _swsData.asof, start);
+  var cash = paid / t.px0 * 100;           // 以期初價為分母，跟期間報酬同一個基準
+  if (!m) return { cash: cash, lo: null, hi: null, cover: null, n: null };
+  var known = m.amt.c || 0, unk = m.miss || 0;
+  return {
+    cash: cash,
+    hi: (paid - known) / t.px0 * 100,
+    lo: (paid - known - unk) / t.px0 * 100,
+    cover: m.cover, n: m.n, nHave: m.nHave, paid: paid
+  };
+}
+
 function _swsHtml(c) {
   if (!c || !c.sellRows || c.sellRows.length !== 1) return '';
   var buys = (c.buyRows || []).filter(function (r) { return r && r.sh > 0; });
@@ -88,6 +110,7 @@ function _swsHtml(c) {
       '</div>';
   }
 
+  var rng;
   var num = function (v, dp, suf, sign) {
     if (v === null || v === undefined) return '<span class="swap-dim">—</span>';
     return (sign && v > 0 ? '+' : '') + v.toFixed(dp === undefined ? 2 : dp) + (suf || '');
@@ -125,6 +148,10 @@ function _swsHtml(c) {
       '現在距離期間內最高點還有多遠，跟最大回撤同一條序列');
   row('年化波動', t.a.vol, t.b.vol, 2, '%', false,
       '日報酬標準差年化。低的那一檔抱起來比較平穩');
+  // 近期走勢。整段期間的報酬可能是半年前賺的，近期已經反轉；
+  // 20 日與 60 日用來看這件事，不決定該不該換。
+  row('近 20 日', t.a.mom, t.b.mom, 2, '%', true, '近 20 個交易日含息報酬');
+  row('近 60 日', t.a.d60, t.b.d60, 2, '%', true, '近 60 個交易日含息報酬');
 
   // 配息來源：股利＋利息占比，分母是全年實際配息
   var za = swsCapZero(sc, t.a.px), zb = swsCapZero(bc, t.b.px);
@@ -138,7 +165,7 @@ function _swsHtml(c) {
     '<td class="num">' + diff(pa, pb, 2, 'pp', true) + '</td></tr>';
 
   // 資本利得歸零情境：涵蓋率不足 100% 的給區間
-  var rng = function (z) {
+  rng = function (z) {
     if (!z) return '<span class="swap-dim">—</span>';
     if (Math.abs(z.hi - z.lo) < 0.005) return num(z.hi, 2, '%');
     return num(z.lo, 2) + '～' + num(z.hi, 2, '%');
@@ -146,6 +173,21 @@ function _swsHtml(c) {
   h += '<tr><td title="近十二個月殖利率扣掉已實現資本利得分配之後剩多少。來源涵蓋率不足 100% 時給區間：下限假設未申報的那部分全是資本利得，上限假設全不是">資本利得歸零情境</td>' +
     '<td class="num">' + rng(za) + '</td><td class="num">' + rng(zb) + '</td>' +
     '<td class="num">' + ((za && zb) ? diff(za.lo, zb.lo, 2, 'pp', true) : '<span class="swap-dim">—</span>') + '</td></tr>';
+
+  // 共同期間的現金收益與壓力情境。上面兩列用各自的近十二個月，是各自的紀錄；
+  // 這兩列用同一段日子，才是這一步換股實際會差多少。
+  var ka = swsCommon(sc, t.a, t.a.start), kb = swsCommon(bc, t.b, t.b.start);
+  if (ka && kb) {
+    h += '<tr class="sws-sep"><td title="同一段日子裡兩檔各領到多少。以期初價為分母，不年化">' +
+      '共同期間現金收益</td>' +
+      '<td class="num">' + num(ka.cash, 2, '%') + '</td>' +
+      '<td class="num">' + num(kb.cash, 2, '%') + '</td>' +
+      '<td class="num">' + diff(ka.cash, kb.cash, 2, 'pp', true) + '</td></tr>';
+    h += '<tr><td title="共同期間的現金收益扣掉已實現資本利得分配。涵蓋率不足時給區間">' +
+      '共同期間資本利得歸零</td>' +
+      '<td class="num">' + rng(ka) + '</td><td class="num">' + rng(kb) + '</td>' +
+      '<td class="num">' + diff(ka.lo, kb.lo, 2, 'pp', true) + '</td></tr>';
+  }
 
   h += '</tbody></table></div>';
 

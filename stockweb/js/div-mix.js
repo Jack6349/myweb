@@ -150,13 +150,17 @@ function dmMix(code, months) {
 // 官方＋Yahoo 配息，那是權威值）。占比一律以它為分母，沒申報組成的部分
 // 獨立成一列「尚未申報組成」，不消失也不被攤進其他來源。
 // 不給 fullAmt 時退回用這份檔自己的金額合計，涵蓋率就無從判斷。
-function dmAmtMix(code, months, fullAmt, asof) {
+function dmAmtMix(code, months, fullAmt, asof, fromIso) {
   var list = (_dmMap && _dmMap[String(code)]) || [];
   // 區間起點要跟歷史殖利率用同一個基準日往回推，不是從今天推。
   // 評比基準日可能落後今天好幾天（最新交易日涵蓋率不足八成時會退回），
   // 兩邊用不同起點，邊界上的那一次除息就會一邊算進去、一邊沒有。
-  var from = asof ? _dmBackMonthsFrom(asof, months || DM_MONTHS)
-                  : _dmBackIso(months || DM_MONTHS);
+  // fromIso 直接指定區間起點，給「共同期間」用：兩檔比較時要用同一段日子，
+  // 各自的近十二個月是不同長度的東西。00984D 2026-02 才上市，近十二個月
+  // 只有 8 期配息；00981D 有 12 期。拿 8 期的累計跟 12 期的累計比殖利率，
+  // 新上市的那一檔天生吃虧，而那是期間不同造成的，不是標的差。
+  var from = fromIso || (asof ? _dmBackMonthsFrom(asof, months || DM_MONTHS)
+                              : _dmBackIso(months || DM_MONTHS));
   var to = asof || '9999-99-99';
   var keys = ['d', 'i', 'e', 'c', 'cc', 'o'];
   var amt = { d: 0, i: 0, e: 0, c: 0, cc: 0, o: 0 };
