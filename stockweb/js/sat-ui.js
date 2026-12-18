@@ -138,51 +138,63 @@ function satCompute() {
            cols: cols, F: F, hm: hm, totalMv: _satTotalMv(hm), n: codes.length };
 }
 
-// 近期走勢。只標示，不計分。
+// 長短期走勢判讀。只標示，不計分。
 //
-// 異常漲跌的尺度
-//   「跌 2% 算不算異常」沒有單一答案。債券 ETF 平常單日動 0.4%，跌 1.2% 是三個
-//   標準差；股票 ETF 平常動 2%，跌 3% 還在一個半標準差內。跌幅大的那一檔反而
-//   比較正常。實測 00953B 五日跌 0.52% 是 1.28 個標準差，00934 跌 0.12% 只有
-//   0.23 個，但 00953B 的跌幅比較小。
+// 為什麼要三個期間一起看
+//   00927 群益半導體收益的 252 日含息報酬是 +62.64%，年度排名很高。
+//   但那是前半段賺的：拆成兩段，前 126 日 +106.88%、後 126 日 -21.38%
+//   （直接從含息還原序列切，複利相乘回推完整期間，差 0.0000）。
+//   目前回撤 -27.92%。同期 00934 是前 +44.47%、後 -3.26%。
+//   只看年度報酬，00927 領先 22.88pp；只看近半年，00934 領先 18.12pp。
+//   這是兩種完全不同的決策意義，單一期間分不出來。
 //
-//   標準化值由伺服器端算：5 日報酬跟歷史 5 日報酬比、20 日跟 20 日比，不做換算。
-//   歷史區間不含當期，否則異常值會同時出現在分子與分母裡。
-//   前一版拿 20 日報酬除以年化波動換算出來的標準差，那個換算假設報酬獨立同分布，
-//   實際上趨勢會延續、波動會聚集，而且期間包含當下，越異常的日子分母越大。
+// 期間選 252／126／20
+//   長期看一年、中期看半年、短期看一個月。前一版用 20／60／120，
+//   那三個都偏短，一年的大漲落在觀察範圍外，00927 只會顯示「近期回升」，
+//   看不出它其實是「一年大賺、半年在跌、最近一個月反彈」。
 //
-//   歷史樣本是重疊窗（今天往前 20 天、昨天往前 20 天…），相鄰樣本有 19 天重複，
-//   所以不獨立，標準差低估、Z 偏大。要完全避免就得用不重疊窗，一年只剩 12 個
-//   樣本，不夠用。所以 2 倍標準差當成「值得看一眼」，不是統計上顯著，也不計分。
+// 期間不足的標的
+//   新上市的沒有 252 日甚至 126 日。缺哪一段就說缺哪一段，不拿短的頂替，
+//   也不當成零。00984D 2026-02 上市，只有中短期可判讀。
 //
-// 走勢方向看三個期間的正負組合，不看單一期間：一年正、半年負、三月正，
-// 跟一年正、半年正、三月負，是兩種完全不同的狀況。
-function satTrend(t) {
-  var d20 = t.mom, d60 = t.d60, d120 = t.d120;
+// 異常漲跌的尺度另外算（伺服器端的標準化值），跟這裡的方向判讀是兩回事。
+var SAT_TREND = {
+  ppp: '長中短期上漲', ppn: '短期回檔', pnp: '中期下跌、短期反彈', pnn: '中短期轉弱',
+  npp: '中短期回升', npn: '中期回升、短期回檔', nnp: '下跌中反彈', nnn: '長中短期下跌'
+};
+function satTrend(t, rec) {
+  var d20 = t.mom;
   if (d20 === null || d20 === undefined) return { key: '', name: '—', ab: '' };
-  var ab = '', zs = [];
-  if (t.z5 !== null && t.z5 !== undefined) zs.push(['5日', t.z5]);
-  if (t.z20 !== null && t.z20 !== undefined) zs.push(['20日', t.z20]);
-  // 取絕對值最大的那一個期間來標
-  var top = null;
-  zs.forEach(function (x) { if (!top || Math.abs(x[1]) > Math.abs(top[1])) top = x; });
+
+  // 異常漲跌：5 日跟歷史 5 日比、20 日跟歷史 20 日比，取絕對值大的那個標。
+  var ab = '', top = null;
+  [['5日', t.z5], ['20日', t.z20]].forEach(function (x) {
+    if (x[1] === null || x[1] === undefined) return;
+    if (!top || Math.abs(x[1]) > Math.abs(top[1])) top = x;
+  });
   if (top) {
-    var a = Math.abs(top[1]);
-    if (a >= 3) ab = top[0] + (top[1] > 0 ? '劇烈上漲' : '劇烈下跌');
-    else if (a >= 2) ab = top[0] + (top[1] > 0 ? '異常上漲' : '異常下跌');
+    var az = Math.abs(top[1]);
+    if (az >= 3) ab = top[0] + (top[1] > 0 ? '劇烈上漲' : '劇烈下跌');
+    else if (az >= 2) ab = top[0] + (top[1] > 0 ? '異常上漲' : '異常下跌');
   }
-  var p20 = d20 > 0, p60 = (d60 === null || d60 === undefined) ? null : d60 > 0;
-  var p120 = (d120 === null || d120 === undefined) ? null : d120 > 0;
-  var key, name;
-  if (p20 && p60 === true && p120 === true) { key = 'up'; name = '持續走強'; }
-  else if (!p20 && p60 === false && p120 === false) { key = 'dn'; name = '持續走弱'; }
-  else if (p20 && p60 === false) { key = 'rb'; name = '近期回升'; }
-  else if (!p20 && p60 === true) { key = 'wk'; name = '短線轉弱'; }
-  else { key = 'mx'; name = '混合'; }
-  return { key: key, name: name, ab: ab, z: top };
+
+  var tiers = (rec && rec.tier) || {};
+  var lt = tiers['252'] ? tiers['252'].ret_rein : null;   // 長期：一年
+  var mt = tiers['126'] ? tiers['126'].ret_rein : null;   // 中期：半年
+  if (lt === null && mt === null) return { key: 'na', name: '期間不足', ab: ab, z: top };
+  if (lt === null) {
+    // 沒有一年資料，只判中短期。不拿半年頂替一年。
+    return { key: (mt > 0 ? (d20 > 0 ? 'np' : 'nn') : (d20 > 0 ? 'nnp' : 'nnn')),
+             name: (mt > 0 ? (d20 > 0 ? '中短期上漲' : '中期上漲、短期回檔')
+                           : (d20 > 0 ? '下跌中反彈' : '中短期下跌')) + '（未滿一年）',
+             ab: ab, z: top, part: 1 };
+  }
+  var k = (lt > 0 ? 'p' : 'n') + (mt > 0 ? 'p' : 'n') + (d20 > 0 ? 'p' : 'n');
+  return { key: k, name: SAT_TREND[k] || '混合', ab: ab, z: top,
+           lt: lt, mt: mt, st: d20 };
 }
 
-// ── 畫面 ──────────────────────────────────────────────────────────────
+// ── 畫面 ──// ── 畫面 ──────────────────────────────────────────────────────────────
 
 function _satSel(id, cur, opts, label) {
   var h = '<label class="sat-f"><span>' + label + '</span><select onchange="satSet(\'' + id + '\',this.value)">';
@@ -297,7 +309,7 @@ var _SAT_NUM = { rank: 1, px: 1, score: 1, yield_h: 1, cash_h: 1, ret: 1, pxret:
 
 function _satRow(r, seq) {
   var t = r.t, f = r.f, o = _satOpen[r.code], cols = _satCols();
-  var tr = satTrend(t);
+  var tr = satTrend(t, r.rec);
   // 紅漲綠跌，沿用這個系統原本的配色。零與無值用灰，不給顏色。
   var sgn = function (v) {
     if (v === null || v === undefined || v === 0) return 'sat-flat';
@@ -324,8 +336,10 @@ function _satRow(r, seq) {
           '<b class="sat-score">' + _satNum(r.sc.score, 1) + '</b>';
       case 'px': return _satNum(t.px);
       case 'trend':
-        var tip = '20日 ' + _satNum(t.mom, 2, 1) + '%　60日 ' + _satNum(t.d60, 2, 1) +
-          '%　120日 ' + _satNum(t.d120, 2, 1) + '%' +
+        var tip = '長期252日 ' + (tr.lt === undefined || tr.lt === null ? '—' : _satNum(tr.lt, 2, 1) + '%') +
+          '　中期126日 ' + (tr.mt === undefined || tr.mt === null ? '—' : _satNum(tr.mt, 2, 1) + '%') +
+          '　短期20日 ' + _satNum(t.mom, 2, 1) + '%' +
+          '\n60日 ' + _satNum(t.d60, 2, 1) + '%　120日 ' + _satNum(t.d120, 2, 1) + '%' +
           (t.z20 !== null && t.z20 !== undefined
             ? '\n標準化 5日 ' + t.z5 + '　20日 ' + t.z20 +
               '（歷史同天期標準差 ' + _satNum(t.z5sd) + '% / ' + _satNum(t.z20sd) + '%，樣本 ' + t.zn + '）'
