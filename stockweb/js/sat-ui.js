@@ -181,17 +181,27 @@ function satTrend(t, rec) {
   var tiers = (rec && rec.tier) || {};
   var lt = tiers['252'] ? tiers['252'].ret_rein : null;   // 長期：一年
   var mt = tiers['126'] ? tiers['126'].ret_rein : null;   // 中期：半年
-  if (lt === null && mt === null) return { key: 'na', name: '期間不足', ab: ab, z: top };
+  if (lt === null && mt === null) {
+    return { key: 'na', name: '期間不足', ab: ab, z: top, lt: lt, mt: mt, st: d20 };
+  }
+  // lt、mt、st 一律帶回去，不管走哪一條分支。
+  // 原本「未滿一年」那一條沒帶，游標移上去看到的中期是「—」，
+  // 但判定本身用的就是 126 日的數字，等於畫面說沒有、程式卻拿它判了。
+  // 00984D 的 126 日含息是 -0.54%，算得出來卻顯示無，就是這個漏。
+  var base = { ab: ab, z: top, lt: lt, mt: mt, st: d20 };
+  var put = function (key, name, partial) {
+    base.key = key; base.name = name; if (partial) base.part = 1;
+    return base;
+  };
   if (lt === null) {
     // 沒有一年資料，只判中短期。不拿半年頂替一年。
-    return { key: (mt > 0 ? (d20 > 0 ? 'np' : 'nn') : (d20 > 0 ? 'nnp' : 'nnn')),
-             name: (mt > 0 ? (d20 > 0 ? '中短期上漲' : '中期上漲、短期回檔')
-                           : (d20 > 0 ? '下跌中反彈' : '中短期下跌')) + '（未滿一年）',
-             ab: ab, z: top, part: 1 };
+    return put(
+      (mt > 0 ? (d20 > 0 ? 'np' : 'nn') : (d20 > 0 ? 'nnp' : 'nnn')),
+      (mt > 0 ? (d20 > 0 ? '中短期上漲' : '中期上漲、短期回檔')
+              : (d20 > 0 ? '下跌中反彈' : '中短期下跌')) + '（未滿一年）', 1);
   }
   var k = (lt > 0 ? 'p' : 'n') + (mt > 0 ? 'p' : 'n') + (d20 > 0 ? 'p' : 'n');
-  return { key: k, name: SAT_TREND[k] || '混合', ab: ab, z: top,
-           lt: lt, mt: mt, st: d20 };
+  return put(k, SAT_TREND[k] || '混合');
 }
 
 // ── 畫面 ──// ── 畫面 ──────────────────────────────────────────────────────────────
