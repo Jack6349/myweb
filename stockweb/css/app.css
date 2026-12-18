@@ -3636,3 +3636,5 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .sat-tr-up { color: var(--up); }
 .sat-tr-dn { color: var(--down); }
 .sat-tr-rb, .sat-tr-wk, .sat-tr-mx { color: var(--text2); }
+/* 尚未申報組成那一列：不是數值，是「不知道」，所以不給漲跌色也不加粗 */
+.sat-d-miss td { color: var(--text2); font-style: normal; }

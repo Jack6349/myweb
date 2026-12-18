@@ -48,6 +48,12 @@ function _dmTodayIso() {
   return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 }
 // 從今天往前推 n 個月的 ISO 日期
+// 從指定日期往前推 n 個月
+function _dmBackMonthsFrom(iso, n) {
+  var d = new Date(iso + 'T00:00:00Z');
+  d.setUTCMonth(d.getUTCMonth() - n);
+  return d.toISOString().slice(0, 10);
+}
 function _dmBackIso(n) {
   var d = new Date(Date.now() + 8 * 3600000);
   d.setUTCMonth(d.getUTCMonth() - n);
@@ -140,17 +146,23 @@ function dmMix(code, months) {
 // 權利金，策略性、可重複。兩者在壓力試算裡的意義相反：賣股價差行情反轉就沒有，
 // 權利金只要還在賣買權就會持續產生。
 //
-// 沒有占比的期數不當成零，不計入分母。顯示 0 會讓人以為「這一項真的是零」，
-// 跟「不知道」是兩回事。
-function dmAmtMix(code, months) {
-  var list = _dmMap && _dmMap[String(code)];
-  if (!list || !list.length) return null;
-  var from = _dmBackIso(months || DM_MONTHS);
+// fullAmt 是這檔在同一區間實際配出去的總金額，由呼叫端給（評比頁用合併後的
+// 官方＋Yahoo 配息，那是權威值）。占比一律以它為分母，沒申報組成的部分
+// 獨立成一列「尚未申報組成」，不消失也不被攤進其他來源。
+// 不給 fullAmt 時退回用這份檔自己的金額合計，涵蓋率就無從判斷。
+function dmAmtMix(code, months, fullAmt, asof) {
+  var list = (_dmMap && _dmMap[String(code)]) || [];
+  // 區間起點要跟歷史殖利率用同一個基準日往回推，不是從今天推。
+  // 評比基準日可能落後今天好幾天（最新交易日涵蓋率不足八成時會退回），
+  // 兩邊用不同起點，邊界上的那一次除息就會一邊算進去、一邊沒有。
+  var from = asof ? _dmBackMonthsFrom(asof, months || DM_MONTHS)
+                  : _dmBackIso(months || DM_MONTHS);
+  var to = asof || '9999-99-99';
   var keys = ['d', 'i', 'e', 'c', 'cc', 'o'];
   var amt = { d: 0, i: 0, e: 0, c: 0, cc: 0, o: 0 };
   var tot = 0, have = 0, n = 0, nHave = 0, odd = [];
   list.forEach(function (r) {
-    if (!r.ex || r.ex < from || !r.amt) return;
+    if (!r.ex || r.ex <= from || r.ex > to || !r.amt) return;
     n++; tot += r.amt;
     var p = r.pct;
     if (!p) return;
@@ -161,10 +173,27 @@ function dmAmtMix(code, months) {
     nHave++; have += r.amt;
     keys.forEach(function (k) { amt[k] += r.amt * (+p[k] || 0) / 100; });
   });
-  if (!n) return null;
-  var pct = {};
-  keys.forEach(function (k) { pct[k] = have ? amt[k] / have * 100 : null; });
-  return { amt: amt, pct: pct, tot: tot, have: have, n: n, nHave: nHave, odd: odd };
+  // 整個區間都沒有組成資料，但這檔確實配了錢（009801 近12月配 1.0 元、
+  // 組成資料是 0 筆）。這時不能回 null 讓卡片整個消失，要回一筆全額未申報的，
+  // 使用者才知道「有配息、但不知道從哪來」，而不是以為沒配息。
+  if (!n && !nHave && !(fullAmt > 0)) return null;
+  // 占比的分母用 full（這檔實際配出去的總額，由呼叫端給），不是 have。
+  //
+  // 為什麼不能用 have：MOPS 的組成申報會落後，有些期數掛 pending 好幾個月。
+  // 00981D 的 2026-07-16 與 08-18 各配 0.070 元，到十二月仍未申報組成。
+  // 用 have 當分母，占比會加總到 100%，看起來完整，實際上少了 0.140 元，
+  // 殖利率貢獻就從 8.70% 變成 7.31%。候選池 63 檔裡有 10 檔這樣，
+  // 009801 配了 1.0 元但組成資料是 0，整張卡片會變空白。
+  //
+  // 把已知來源正規化成全部配息的 100% 更糟：那等於宣稱沒申報的那幾期
+  // 組成跟已申報的一樣，而那正是不知道的事。
+  var full = (fullAmt && fullAmt > 0) ? fullAmt : tot;
+  var pct = {}, known = 0;
+  keys.forEach(function (k) { pct[k] = full ? amt[k] / full * 100 : null; known += amt[k]; });
+  return { amt: amt, pct: pct, tot: tot, have: have, full: full,
+           miss: Math.max(0, full - have), missPct: full ? Math.max(0, full - have) / full * 100 : 0,
+           cover: full ? have / full * 100 : null,
+           n: n, nHave: nHave, nMiss: Math.max(0, n - nHave), odd: odd };
 }
 
 // 單期的四分類占比，給配息走勢圖下方的對照表用。

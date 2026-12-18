@@ -12,14 +12,23 @@
 var SAT_SRC = ['d', 'i', 'e', 'c', 'cc', 'o'];
 var SAT_SRCNAME = { d: '股利所得', i: '利息所得', e: '收益平準金',
                     c: '已實現資本利得', cc: '賣出選擇權權利金', o: '其他所得' };
+// 每一種來源要看的風險不同，所以不合併成一個「風險高低」。
+//
+// 收益平準金尤其不能跟已實現資本利得當成同一種風險。它的設計目的是避免新申購
+// 資金稀釋原有受益人的可分配收益，是申購時的會計分配機制，不等於基金虧損，
+// 也不等於拿新投資人的錢付舊投資人。我前一版寫「那是新申購者的本金」，
+// 那句話會讓人以為是後者。要看的是申購規模、收益累積與分配政策。
 var SAT_SRCNOTE = {
-  d: '成分股配息，可重複發生',
-  i: '債息，可重複發生',
-  e: '新申購者的本金撥一部分當配息，會稀釋淨值',
-  c: '基金賣股賺的價差，行情反轉就沒得實現',
-  cc: '掩護性買權的權利金，只要還在賣買權就會持續產生',
-  o: ''
+  d: '企業獲利與股利政策變化',
+  i: '利率、信用、違約與匯率',
+  e: '申購規模、收益累積與分配政策',
+  c: '可供分配的已實現獲利能否延續',
+  cc: '波動率、履約價與策略損益；收到的權利金不等於策略淨利',
+  o: '需進一步查明來源'
 };
+// 做獨立壓力試算的來源。股利與利息另外併成「本業」一列，因為它們的
+// 風險成因相近，而且是現金收入裡最可重複的部分。
+var SAT_STRESS = ['c', 'e', 'cc', 'o'];
 
 var _satData = null, _satBusy = false, _satOpen = {};
 var _satCfg = (function () {
@@ -438,20 +447,14 @@ function _satDetail(r) {
   h += '</div>';
 
   // 四、配息來源。資料與加權邏輯都用 div-mix.js，不另外存一份。
-  //
-  // 原本我在 sat-rank.json 裡另外匯出一份 src，那是重複造輪子而且會過期：
-  // data/etf-div-mix.json 由排程每日 19:00 更新並自行上傳，我的匯出檔卻只在
-  // 跑 sat-export 時更新。兩份資料同源不同步，對不上時無從判斷哪個對。
-  // 更嚴重的是我原本只取 d/i/e/c/o 五欄，把 cc 賣出選擇權權利金丟掉，
-  // 00406A 近期 100% 是 cc，整筆會被當成「無來源資料」消失。
-  var sc = (typeof dmAmtMix === 'function') ? dmAmtMix(r.code, 12) : null;
-  if (sc && sc.have > 0) {
-    // dmLatest 回傳的是攤平的物件（d/i/e/c/cc/o 直接在最上層），沒有 pct 子層。
+  var sc = (typeof dmAmtMix === 'function') ? dmAmtMix(r.code, 12, r.rec.y12, _satData.j.asof) : null;
+  if (sc && (sc.have > 0 || sc.full > 0)) {
     var lp = ((typeof dmLatest === 'function') ? dmLatest(r.code) : null) || {};
+    var yc = function (am) { return t.px ? _satNum(am / t.px * 100) + '%' : '—'; };
     h += '<div class="sat-d-box sat-d-wide"><div class="sat-d-t">配息來源</div>';
     h += '<table class="sat-d-tb"><tr><th>來源</th><th class="num">最近一期</th>' +
-         '<th class="num">近12月金額</th><th class="num">近12月占比</th>' +
-         '<th class="num">殖利率貢獻</th><th>性質</th></tr>';
+         '<th class="num">近12月金額</th><th class="num">占全年配息</th>' +
+         '<th class="num">殖利率貢獻</th><th>要看的風險</th></tr>';
     SAT_SRC.forEach(function (k) {
       var am = sc.amt[k] || 0, p = sc.pct[k];
       if (!am && !p && !lp[k]) return;
@@ -459,42 +462,79 @@ function _satDetail(r) {
       h += '<td class="num">' + (lp[k] === undefined ? '—' : _satNum(lp[k]) + '%') + '</td>';
       h += '<td class="num">' + _satNum(am, 4) + '</td>';
       h += '<td class="num">' + (p === null ? '—' : _satNum(p) + '%') + '</td>';
-      h += '<td class="num">' + (t.px ? _satNum(am / t.px * 100) + '%' : '—') + '</td>';
+      h += '<td class="num">' + yc(am) + '</td>';
       h += '<td class="sat-opt">' + SAT_SRCNOTE[k] + '</td></tr>';
     });
-    h += '<tr class="sat-d-sum"><td>合計</td><td class="num">—</td>' +
-         '<td class="num">' + _satNum(sc.have, 4) + '</td><td class="num">100.00%</td>' +
-         '<td class="num">' + (t.px ? _satNum(sc.have / t.px * 100) + '%' : '—') + '</td>' +
-         '<td></td></tr>';
-    h += '</table>';
-    // 壓力情境。c 與 e 一起減，cc 不減。
-    // c 賣股價差行情反轉就沒得實現；e 平準金規模縮水就撥不出來；
-    // cc 權利金只要還在賣買權就會持續產生，跟行情方向的關係不同。
-    var risky = (sc.amt.c || 0) + (sc.amt.e || 0);
-    if (risky > 0 && t.px) {
-      h += '<div class="sat-d-t" style="margin-top:8px">壓力情境：資本利得與平準金減少</div>';
-      h += '<table class="sat-d-tb"><tr><th>情境</th><th class="num">模擬年配</th>' +
-           '<th class="num">模擬殖利率</th><th class="num">投入 100 萬年收</th></tr>';
-      [0, 25, 50, 75, 100].forEach(function (c2) {
-        var am = sc.have - risky * c2 / 100, y = am / t.px * 100;
-        h += '<tr><td>' + (c2 ? '減少 ' + c2 + '%' : '維持原狀') + '</td>';
-        h += '<td class="num">' + _satNum(am, 4) + '</td>';
-        h += '<td class="num">' + _satNum(y) + '%</td>';
-        h += '<td class="num">' + Math.round(y * 10000).toLocaleString('zh-TW') + '</td></tr>';
-      });
-      h += '</table>';
+    // 沒申報組成的那部分獨立一列。它不是「其他所得」，是「不知道」。
+    if (sc.miss > 0.00005) {
+      h += '<tr class="sat-d-miss"><td>尚未申報組成</td><td class="num">—</td>' +
+           '<td class="num">' + _satNum(sc.miss, 4) + '</td>' +
+           '<td class="num">' + _satNum(sc.missPct) + '%</td>' +
+           '<td class="num">' + yc(sc.miss) + '</td>' +
+           '<td class="sat-opt">配息已發放，公開資訊觀測站的組成申報還沒補</td></tr>';
     }
-    h += '<div class="sat-d-n">占比用金額加權，不把各期百分比平均：00934 十二期' +
-         '直接平均資本利得是 79.28%，金額加權是 89.93%，差 10.65 個百分點，' +
-         '因為金額最大的那幾期剛好都是 100% 資本利得。用平均會低估風險。' +
-         '「關注股票」那一頁的組成占比用的是另一種加權（最新一期權重最高），' +
-         '它回答的是「組成的趨勢往哪走」，這裡回答的是「這一年實際領到的錢從哪來」。' +
-         '近十二個月 ' + sc.n + ' 期配息，有占比資料 ' + sc.nHave + ' 期，' +
-         '缺的不當成零、不計入分母。' +
+    h += '<tr class="sat-d-sum"><td>全年配息</td><td class="num">—</td>' +
+         '<td class="num">' + _satNum(sc.full, 4) + '</td><td class="num">100.00%</td>' +
+         '<td class="num">' + yc(sc.full) + '</td>' +
+         '<td class="sat-opt">' + (sc.cover !== null
+           ? '來源資料涵蓋 ' + _satNum(sc.cover) + '%（' + sc.nHave + '/' + sc.n + ' 期）' : '') +
+         '</td></tr>';
+    h += '</table>';
+
+    // 各來源獨立壓力試算。
+    //
+    // 不預設哪一種來源永遠不減。前一版把資本利得與平準金綁在一起減、權利金
+    // 完全不減，那會讓權利金型 ETF 在壓力情境裡先天占便宜：00406A 近12月
+    // 100% 是權利金，照那個算法它的配息完全不受影響，等於宣稱 covered call
+    // 的收入不受市場影響。實際上權利金金額隨波動率、履約價與到期時間變動，
+    // 而且賣買權會犧牲部分上漲收益，收到的權利金不等於策略淨利。
+    //
+    // 每一種來源的風險成因不同，所以分開列，由看的人自己決定哪一種值得擔心。
+    var any = SAT_STRESS.filter(function (k) { return (sc.amt[k] || 0) > 0.00005; });
+    if (any.length && t.px) {
+      h += '<div class="sat-d-t" style="margin-top:8px">壓力試算（各來源獨立，其他不變）</div>';
+      h += '<table class="sat-d-tb"><tr><th>情境</th><th class="num">模擬年配</th>' +
+           '<th class="num">模擬殖利率</th><th class="num">投入 100 萬年收</th>' +
+           '<th class="num">相對現況</th></tr>';
+      var base = sc.full, by = t.px;
+      any.forEach(function (k) {
+        [50, 100].forEach(function (cut) {
+          var am = base - (sc.amt[k] || 0) * cut / 100, y = am / by * 100;
+          h += '<tr><td>' + SAT_SRCNAME[k] + (cut === 100 ? ' 歸零' : ' 減半') + '</td>';
+          h += '<td class="num">' + _satNum(am, 4) + '</td>';
+          h += '<td class="num">' + _satNum(y) + '%</td>';
+          h += '<td class="num">' + Math.round(y * 10000).toLocaleString('zh-TW') + '</td>';
+          h += '<td class="num">' + _satNum((am / base - 1) * 100, 2, 1) + '%</td></tr>';
+        });
+      });
+      // 本業（股利＋利息）縮減，跟上面幾項是不同性質的風險
+      var core = (sc.amt.d || 0) + (sc.amt.i || 0);
+      if (core > 0.00005) {
+        var am2 = base - core * 0.2, y2 = am2 / by * 100;
+        h += '<tr><td>股利與利息縮減 20%</td><td class="num">' + _satNum(am2, 4) + '</td>';
+        h += '<td class="num">' + _satNum(y2) + '%</td>';
+        h += '<td class="num">' + Math.round(y2 * 10000).toLocaleString('zh-TW') + '</td>';
+        h += '<td class="num">' + _satNum((am2 / base - 1) * 100, 2, 1) + '%</td></tr>';
+      }
+      h += '</table>';
+      h += '<div class="sat-d-n">減幅是固定刻度（減半、歸零、本業減兩成），' +
+           '不是對這幾檔的預測，也沒有機率。它只回答一句話：' +
+           '那一塊錢沒了的話，現金收入剩多少。尚未申報組成的部分不列入試算，' +
+           '因為不知道它屬於哪一種。</div>';
+    }
+
+    h += '<div class="sat-d-n">占比用金額加權，分母是全年實際配息，不是有來源資料的那部分。' +
+         '00981D 的 2026-07-16 與 08-18 各配 0.070 元，公開資訊觀測站的組成申報到十二月' +
+         '仍未補；用有資料的部分當分母，占比會加總到 100%，看起來完整，' +
+         '殖利率貢獻卻從 8.70% 掉成 7.31%。候選池 63 檔裡有 10 檔有這個落差。' +
+         '把已知來源攤成全部配息的 100% 更糟，那等於宣稱沒申報的那幾期組成跟已申報的一樣，' +
+         '而那正是不知道的事。' +
+         '不把各期百分比平均的理由也一樣：00934 十二期直接平均資本利得是 79.28%，' +
+         '金額加權 89.93%，差 10.65 個百分點，因為金額最大的那幾期剛好都是 100% 資本利得。' +
+         '「關注股票」那一頁用的是另一種加權（最新一期權重最高），' +
+         '回答的是「組成的趨勢往哪走」，這裡回答的是「這一年實際領到的錢從哪來」。' +
          (sc.odd.length ? '有 ' + sc.odd.length + ' 期的占比合計不等於 100，已列入但請留意。' : '') +
-         '公告是預估組成，最終以收益分配通知書為準，所以只呈現不評分：' +
-         '拿一個會變的預估值去決定排名，等於用浮動的尺量東西。' +
-         '壓力情境假設本業來源不變，不是配息預測。</div>';
+         '公告是預估組成，最終以收益分配通知書為準，所以只呈現不評分。</div>';
     h += '</div>';
   }
 
