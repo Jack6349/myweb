@@ -58,6 +58,19 @@ function _esRocToIso(txt) {
 }
 
 // 某日（遇假日往前找，最多 7 天）全部 ETF 收盤：{ code: {c, n, mkt} }
+
+// 往前推 n 個日曆月。日期超過目標月份天數時收斂到該月最後一天
+// （2024-02-29 往前 12 個月是 2023-02-28，不是 2023-03-01）。
+function _esMonthsBack(iso, n) {
+  var p = String(iso).split('-');
+  var y = +p[0], m = +p[1], d = +p[2];
+  var tm = m - n, ty = y;
+  while (tm <= 0) { tm += 12; ty -= 1; }
+  var last = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+  if (d > last) d = last;
+  return ty + '-' + ('0' + tm).slice(-2) + '-' + ('0' + d).slice(-2);
+}
+
 async function _esClosesNear(iso) {
   var t = Date.parse(iso);
   var tries = async function (fn) { for (var a = 0; a < 3; a++) { try { var v = await fn(); if (v) return v; } catch (e) { hush('etf-screen', e); } } return null; };
@@ -84,7 +97,7 @@ async function _esClosesNear(iso) {
       tb2.data.forEach(function (x) { if (/^00/.test(x[0])) { var c = _esNum(x[2]); if (c) o[x[0]] = { c: c, n: String(x[1]).trim(), mkt: 'OTC' }; } });
       return o;
     }) || {};
-    return { day: _esIso(d), map: Object.assign({}, tse, otc), otcOk: Object.keys(otc).length > 0 };
+    return { day: _esIso(d), map: Object.assign({}, tse, otc), otcOk: Object.keys(otc).length > 0, at: t - k * 86400000 };
   }
   return { day: null, map: {} };
 }
@@ -168,10 +181,26 @@ async function _esLoadBase(force) {
   _esMsg = ES_LOAD_T[1].lb + '…'; if (_esLoadH) _esLoadH.stage(1); renderEtfScreen();
   var now = await _esClosesNear(today);
   await _esNavTopUp(list, now.map);
-  var m6 = await _esClosesNear(_esIso(t - 182 * DAY));
-  var m12 = await _esClosesNear(_esIso(t - 365 * DAY));
+  await _esLoadListed();
+  var _d0 = now.day || today;
+  var _nom6 = _esMonthsBack(_d0, 6), _nom12 = _esMonthsBack(_d0, 12);
+  var m6 = await _esClosesNear(_nom6);
+  var m12 = await _esClosesNear(_nom12);
+  // 名義基準日當天沒有成交的標的要能往前找，最多三個交易日。回溯的單位是
+  // 交易日不是日曆日，所以沿用 _esClosesNear 自己的找法。
+  var _back = async function (p) {
+    var out = [], at = p.at;
+    for (var b = 0; b < 3 && at; b++) {
+      var q = await _esClosesNear(_esIso(at - 86400000));
+      if (!q.day) break;
+      out.push({ day: q.day, map: q.map });
+      at = q.at;
+    }
+    return out;
+  };
+  var back12 = await _back(m12), back6 = await _back(m6);
   _esMsg = ES_LOAD_T[2].lb + '…'; if (_esLoadH) _esLoadH.stage(2); renderEtfScreen();
-  var dv = await _esDivs(today);
+  var dv = await _esDivs(now.day || today);
   // 除息紀錄有任一段抓失敗（常見：TPEx 經 GAS 逾時）→ 缺的代號沿用最後一次完整資料，
   // 否則上櫃 ETF（00984D 等）整批沒有配息，殖利率、含息報酬全部失真
   if (!dv.ok) {
@@ -179,7 +208,8 @@ async function _esLoadBase(force) {
     if (lg && lg.divs) Object.keys(lg.divs).forEach(function (c) { if (!dv.map[c]) dv.map[c] = lg.divs[c]; });
   }
   _esLoadStop(true);
-  var base = { day: today, d0: now.day, d6: m6.day, d12: m12.day, list: list, c0: now.map, c6: m6.map, c12: m12.map, divs: dv.map };
+  var base = { day: today, d0: now.day, d6: m6.day, d12: m12.day, list: list, c0: now.map, c6: m6.map, c12: m12.map, divs: dv.map,
+               nom6: _nom6, nom12: _nom12, back6: back6, back12: back12 };
   if (dv.ok && now.otcOk && m6.otcOk && m12.otcOk) {
     try { localStorage.setItem(ES_LS, JSON.stringify({ day: today, base: base })); } catch (e) {}
   }
@@ -252,14 +282,26 @@ function _esMetrics(base) {
   var rows = [];
   Object.keys(base.list).forEach(function (code) {
     var L = base.list[code], c0 = base.c0[code], c12 = base.c12[code], c6 = base.c6[code];
+    var c12day = base.d12, c12off = 0, c6day = base.d6, c6off = 0;
+    var _walk = function (bk, cur) {
+      for (var i = 0; i < (bk || []).length; i++) if (bk[i].map[code]) return { c: bk[i].map[code], day: bk[i].day, off: i + 1 };
+      return null;
+    };
+    if (!c12) { var w12 = _walk(base.back12); if (w12) { c12 = w12.c; c12day = w12.day; c12off = w12.off; } }
+    if (!c6) { var w6 = _walk(base.back6); if (w6) { c6 = w6.c; c6day = w6.day; c6off = w6.off; } }
     var name = (c0 && c0.n) || L.full;
     var g = _esGroupOf(code, name, L.full);
     if (!g) return;
     var px = (L.px > 0 ? L.px : null) || (c0 && c0.c);
     if (!px) return;
     var divs = base.divs[code] || [];
-    var d12s = divs.filter(function (r) { return r.ex > d12 && r.ex <= today; });
-    var d6s = divs.filter(function (r) { return r.ex > d6 && r.ex <= today; });
+    var _end = base.d0 || today;
+    // 殖利率：名義日曆基準日，左開右閉。回溯取價不會多算到一次配息。
+    var d12s = divs.filter(function (r) { return r.ex > (base.nom12 || d12) && r.ex <= _end; });
+    var d6s = divs.filter(function (r) { return r.ex > (base.nom6 || d6) && r.ex <= _end; });
+    // 含息報酬：這一檔實際取價的那個交易日，左開右閉。
+    var h12s = divs.filter(function (r) { return r.ex > c12day && r.ex <= _end; });
+    var h6s = divs.filter(function (r) { return r.ex > c6day && r.ex <= _end; });
     var sum = function (a) { return a.reduce(function (s, r) { return s + r.amt; }, 0); };
     var last = divs[divs.length - 1];
     var step = null;
@@ -269,8 +311,11 @@ function _esMetrics(base) {
       size: (L.size != null) ? L.size : ((L.units && L.nav) ? L.units * L.nav / 1e8 : null),
       nav: L.nav, prem0: L.prem, navFb: L.navFb || 0,
       lastAmt: last ? last.amt : null, step: step, sum6: sum(d6s), sum12: sum(d12s), n12: d12s.length,
+      sumH6: sum(h6s), sumH12: sum(h12s), nH12: h12s.length,
+      c12day: c12day, c12off: c12off, c6day: c6day, c6off: c6off,
+      nom12: base.nom12, nom6: base.nom6,
       c6: c6 ? c6.c : null, c12: c12 ? c12.c : null,
-      young: !c12, events: d12s, day: today
+      young: _esYoungV12(code, c12, base), events: d12s, day: today
     };
     _esDerive(r, px, true);
     rows.push(r);
@@ -469,8 +514,8 @@ function _esDerive(r, px, init) {
   r.y12 = r.n12 ? r.sum12 / px * 100 : 0;
   r.g6 = r.c6 ? (px / r.c6 - 1) * 100 : null;
   r.g12 = r.c12 ? (px / r.c12 - 1) * 100 : null;
-  r.tr6 = r.c6 ? ((px + r.sum6) / r.c6 - 1) * 100 : null;
-  r.tr12 = r.c12 ? ((px + r.sum12) / r.c12 - 1) * 100 : null;
+  r.tr6 = r.c6 ? ((px + (r.sumH6 != null ? r.sumH6 : r.sum6)) / r.c6 - 1) * 100 : null;
+  r.tr12 = r.c12 ? ((px + (r.sumH12 != null ? r.sumH12 : r.sum12)) / r.c12 - 1) * 100 : null;
   // 折溢價：開頁時用 MIS 給的值；即時價則以前一營業日淨值（MIS 預估淨值）換算
   r.prem = init ? r.prem0 : (r.nav ? (px / r.nav - 1) * 100 : r.prem0);
   r.live = !init;
@@ -831,14 +876,11 @@ function esDash(tip) {  // —：算不出來
 // 判斷依據是官方規格裡的掛牌日期。規格還沒載入就說不知道，不猜。
 // V1.1 只改標示，排名資格維持原樣；要改資格會動到排名母體，留到 V1.2 實驗。
 function esYoungWhy(r) {
-  var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
-  var d = String(m.listed || '').replace(/[./]/g, '-');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'unknown';
-  var base = (typeof _esBase !== 'undefined' && _esBase && _esBase.d0) || null;
-  if (!base) return 'unknown';
-  var oneYear = new Date(new Date(base + 'T00:00:00Z').getTime() - 365 * 86400000)
-    .toISOString().slice(0, 10);
-  return d > oneYear ? 'new' : 'noclose';
+  var b = (typeof _esBase !== 'undefined' && _esBase) || null;
+  var nom = b && b.nom12;
+  var d = _esListedOf(r.code);
+  if (!d || !nom) return 'unknown';
+  return d > nom ? 'new' : 'noclose';
 }
 
 function esYoungTag(r) {
@@ -1763,4 +1805,34 @@ function _esRecTable(code, recs, base, bars) {
     + '「除息當日收盤」與「填息」以近兩年日線判定，更早的紀錄超出範圍會是空的。'
     + '「距現價」是現價減除息當日收盤，它跟「填息」不同：'
     + '填息比的是除息「前」收盤且只看除息後第一次追上，距現價比的是今天。</div>';
+}
+
+// ══════ 正式掛牌日期 ══════
+//
+// 官方規格整包有原始回應，一檔六、七 KB，不適合每次開頁都載。掛牌日期本身是固定
+// 資料，由每日排程抽出來另存一份，只有幾十 KB。
+var _esListed = null;
+async function _esLoadListed() {
+  if (_esListed) return _esListed;
+  try {
+    var r = await fetch('data/etf-listed.json?v=' + Date.now());
+    var j = await r.json();
+    _esListed = (j && j.map) || {};
+  } catch (e) { hush('etf-screen', e); _esListed = {}; }
+  return _esListed;
+}
+function _esListedOf(code) {
+  var d = String((_esListed && _esListed[code]) || '').replace(/[./]/g, '-');
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+}
+
+// 不列入排名的原因拆成三件事，不再用「有沒有歷史價格」一招打死：
+//   年資：正式掛牌日是否早於或等於名義基準日。
+//   價格：回溯之後有沒有取到基準價。
+//   掛牌日查不到：不當成未滿一年，退回價格判斷，並在畫面上說明分不出原因。
+function _esYoungV12(code, c12, base) {
+  var d = _esListedOf(code);
+  if (d && base.nom12 && d > base.nom12) return true;   // 掛牌日晚於名義基準日：真的未滿一年
+  if (!c12) return true;                                 // 回溯之後仍然沒有基準價
+  return false;
 }
