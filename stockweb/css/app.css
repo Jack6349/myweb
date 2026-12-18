@@ -3527,3 +3527,83 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-card-flat { padding: 10px 14px; }
 .dt-card-flat .es-dhead { border-bottom: 0; margin: 0; padding: 0; }
 .dt-late { color: #e0b020 !important; }
+
+/* ── 衛星 ETF 評比（V2）────────────────────────────────────────────── */
+/* 表格寬度上限 min(1800, 視窗) − 56：使用者 75% 顯示，可用寬約 1650。 */
+.sat-head { margin: 8px 0 10px; font-size: 13px; color: var(--text2); }
+.sat-head-l b { color: var(--text); }
+.sat-head-note { margin-top: 4px; padding: 6px 8px; background: var(--bg2);
+  border-left: 3px solid var(--line); border-radius: 3px; line-height: 1.6; }
+.sat-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end;
+  margin: 10px 0 6px; }
+.sat-f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text2); }
+.sat-f select, .sat-f input { padding: 4px 6px; font-size: 13px; border: 1px solid var(--line);
+  border-radius: 4px; background: var(--bg); color: var(--text); }
+.sat-note-s { font-size: 12px; color: var(--text2); line-height: 1.6; margin: 4px 0 8px; }
+.sat-mode { margin: 8px 0; padding: 8px 10px; background: var(--bg2); border-radius: 4px;
+  font-size: 13px; line-height: 1.7; }
+.sat-mode-why { color: var(--text); }
+.sat-mode-w { margin-top: 4px; color: var(--text2); }
+.sat-mode-n { margin-top: 2px; font-size: 12px; color: var(--text2); }
+.sat-count { font-size: 13px; color: var(--text2); margin: 8px 0 4px; }
+.sat-tbwrap { max-width: min(1800px, 100%); overflow-x: auto; }
+.sat-tb { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sat-tb th { position: sticky; top: 0; z-index: 2; background: var(--bg);
+  border-bottom: 2px solid var(--line); padding: 6px 8px; text-align: left;
+  white-space: nowrap; font-weight: 600; }
+.sat-tb td { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+/* 代號、數字、百分比一律右對齊並等寬，才能整欄掃過去比大小 */
+.sat-tb .num { text-align: right; font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum'; }
+.sat-tb .code { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
+.sat-tb .kind { color: var(--text2); font-size: 12px; }
+.sat-score { font-weight: 600; }
+.sat-tr { cursor: pointer; }
+.sat-tr:hover { background: var(--bg2); }
+.sat-tr-open { background: var(--bg2); }
+/* 持有與關注的標記固定寬度並留佔位符，欄位才不會因為有沒有標記而左右跳動 */
+.sat-hold, .sat-watch, .sat-pend { display: inline-block; width: 1.1em; text-align: center; }
+.sat-pend { color: var(--line); }
+.sat-na { color: var(--text2); font-size: 12px; }
+.sat-detail > td { padding: 10px 12px !important; background: var(--bg2);
+  white-space: normal !important; }
+.sat-d-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 12px; }
+.sat-d-box { background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+  padding: 8px 10px; }
+.sat-d-t { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.sat-d-tb { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sat-d-tb th { text-align: left; color: var(--text2); font-weight: 600;
+  border-bottom: 1px solid var(--line); padding: 3px 4px; }
+.sat-d-tb td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+.sat-d-tb .num { text-align: right; font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum'; }
+.sat-d-sum td { font-weight: 600; border-top: 1px solid var(--line); border-bottom: none; }
+.sat-d-n { font-size: 12px; color: var(--text2); line-height: 1.6; margin-top: 6px;
+  white-space: normal; }
+.sat-d-warn { font-size: 12px; line-height: 1.6; color: var(--text2);
+  background: var(--bg2); padding: 5px 6px; white-space: normal; }
+.sat-d-row { display: flex; gap: 12px; margin-top: 8px; }
+.sat-d-act { margin-top: 10px; display: flex; gap: 8px; align-items: center;
+  flex-wrap: wrap; }
+.sat-opt { font-size: 11px; color: var(--text2); margin-left: 4px;
+  border: 1px solid var(--line); border-radius: 2px; padding: 0 3px; }
+/* 計算說明的第三欄是算式，固定寬度會被截斷（「÷ 期初 20.65 ＝ 期間現…」），
+   所以這一框佔滿一整列並允許換行。 */
+.sat-d-wide { grid-column: 1 / -1; }
+.sat-d-tb-w td { white-space: normal; }
+.sat-d-tb-w td:first-child { white-space: nowrap; width: 9em; }
+.sat-d-tb-w td:nth-child(2) { width: 9em; }
+/* 第三欄是算式，靠左接在數值後面。讓它維持右對齊的話，一整列會被拉到
+   表格最右端，中間空一大片，眼睛要橫跨整個寬度才讀得到對應關係。 */
+.sat-d-tb-w td:nth-child(3) { text-align: left; padding-left: 14px; color: var(--text2); }
+
+/* 有效權重與設定權重不同時加底線，代表選用項缺值被分攤過 */
+.sat-shift { text-decoration: underline dotted; }
+.sat-over { font-weight: 600; }
+.sat-det { margin: 10px 0; font-size: 13px; }
+.sat-det summary { cursor: pointer; color: var(--text2); padding: 4px 0; }
+.sat-tb-s { font-size: 12px; max-width: 900px; }
+.sat-tb-s td { padding: 3px 6px; }
+.sat-msg { padding: 14px; color: var(--text2); font-size: 13px; }
+.sat-foot { margin: 14px 0 6px; font-size: 12px; color: var(--text2); line-height: 1.6; }

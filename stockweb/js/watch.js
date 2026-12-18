@@ -552,7 +552,7 @@ function wtRestoreTab() {
 function wtShowTab(tab) {
   _wtTab = tab;
   try { localStorage.setItem(WT_TAB_LS, tab); } catch (e) {}
-  ['list', 'near', 'bond', 'act', 'screen', 'new', 'hold'].forEach(function (t) {
+  ['list', 'near', 'bond', 'act', 'screen', 'new', 'sat', 'hold'].forEach(function (t) {
     var b = document.getElementById('wt-subtab-' + t);
     if (b) b.classList.toggle('active', t === tab);
   });
@@ -565,6 +565,8 @@ function wtShowTab(tab) {
   document.getElementById('wt-act-wrap').style.display = (tab === 'act') ? '' : 'none';
   document.getElementById('wt-screen-wrap').style.display = (tab === 'screen') ? '' : 'none';
   document.getElementById('wt-new-wrap').style.display = (tab === 'new') ? '' : 'none';
+  var sw = document.getElementById('wt-sat-wrap');
+  if (sw) sw.style.display = (tab === 'sat') ? '' : 'none';
   var hw = document.getElementById('wt-hold-wrap');
   if (hw) hw.style.display = (tab === 'hold') ? '' : 'none';
   if (tab === 'near') { if (typeof startWatchNear === 'function') startWatchNear().catch(function (e) { hush('watch', e); }); }
@@ -574,6 +576,8 @@ function wtShowTab(tab) {
   else if (tab === 'act') { _wtActLoadCache(); renderWatchAct(); wtActRefreshPx(); _wtMetricsPrep('act'); }
   // 持股評比：迴歸要日線（走代理、有配額），所以不在進頁時自動跑，
   // 當日快取在就直接畫，沒有的話由使用者按「重新計算」。
+  // 衛星評比：資料是靜態檔（data/sat-rank.json），不走代理也不佔配額，進頁就讀。
+  else if (tab === 'sat') { if (typeof startSat === 'function') startSat(false); }
   else if (tab === 'hold') { renderHoldings(); startHoldings(false); }
   else renderWatch();
 }
