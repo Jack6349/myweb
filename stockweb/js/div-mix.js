@@ -126,6 +126,47 @@ function dmMix(code, months) {
   return out;
 }
 
+// 金額加權的組成占比與金額，給衛星評比的配息來源與壓力試算用。
+//
+// 跟 dmMix 的線性遞減加權是兩個問題，不能互相取代：
+//   dmMix　　 「組成的趨勢往哪走」。最新一期權重最高，用來看平準金比重是不是
+//   　　　　　 在升高。00984D 平準金 11.8→40→35.3→57.6，平均 36% 看不出變化。
+//   dmAmtMix　「我這一年實際領到的錢，有多少來自哪裡」。權重是該期配息金額，
+//   　　　　　 因為壓力試算要算的是金額，不是比例。00934 十二期直接平均資本利得
+//   　　　　　 是 79.28%，金額加權是 89.93%，差 10.65 個百分點，因為金額最大的
+//   　　　　　 那幾期剛好都是 100% 資本利得。用平均會低估風險。
+//
+// cc 不併進 c。00918 的 100% 是賣股價差，一次性；00406A 的 100% 是 covered call
+// 權利金，策略性、可重複。兩者在壓力試算裡的意義相反：賣股價差行情反轉就沒有，
+// 權利金只要還在賣買權就會持續產生。
+//
+// 沒有占比的期數不當成零，不計入分母。顯示 0 會讓人以為「這一項真的是零」，
+// 跟「不知道」是兩回事。
+function dmAmtMix(code, months) {
+  var list = _dmMap && _dmMap[String(code)];
+  if (!list || !list.length) return null;
+  var from = _dmBackIso(months || DM_MONTHS);
+  var keys = ['d', 'i', 'e', 'c', 'cc', 'o'];
+  var amt = { d: 0, i: 0, e: 0, c: 0, cc: 0, o: 0 };
+  var tot = 0, have = 0, n = 0, nHave = 0, odd = [];
+  list.forEach(function (r) {
+    if (!r.ex || r.ex < from || !r.amt) return;
+    n++; tot += r.amt;
+    var p = r.pct;
+    if (!p) return;
+    var sum = 0;
+    keys.forEach(function (k) { sum += (+p[k] || 0); });
+    if (sum <= 0) return;
+    if (Math.abs(sum - 100) > 0.5) odd.push([r.ex, Math.round(sum * 100) / 100]);
+    nHave++; have += r.amt;
+    keys.forEach(function (k) { amt[k] += r.amt * (+p[k] || 0) / 100; });
+  });
+  if (!n) return null;
+  var pct = {};
+  keys.forEach(function (k) { pct[k] = have ? amt[k] / have * 100 : null; });
+  return { amt: amt, pct: pct, tot: tot, have: have, n: n, nHave: nHave, odd: odd };
+}
+
 // 單期的四分類占比，給配息走勢圖下方的對照表用。
 // 四類：股利所得／收益平準金／資本利得／其他（利息＋權利金＋其他所得）。
 //
