@@ -821,6 +821,9 @@ function _swapResultHtml(c) {
     '<div class="swap-sum">' + _swapSumPairs(c) + '</div>';
 
   h += _swapQualHtml(c);
+  // 換手品質比的是交易面（殖利率差、折溢價、成交量），這一塊補持有面
+  // （報酬、回撤、波動、配息來源），資料讀衛星評比的匯出檔。
+  if (typeof _swsHtml === 'function') h += _swsHtml(c);
   // 換手品質比的是比率，歷程表補「這一刻實際換得到幾股」，兩者相鄰才讀得起來
   if (typeof _swlHtml === 'function') h += _swlHtml(c);
 

@@ -96,6 +96,10 @@ function satCompute() {
   var bars = _satCfg.bars, pool = satPoolLoad(), hm = _satHold();
   var codes = [], c;
   for (c in j.codes) {
+    // 匯出檔含所有有行情的 ETF（核心三檔在內），因為換股試算要比的兩檔
+    // 不一定都在候選池裡。排名母體只收 rank_ok 的，核心一律不排名。
+    // 這一行決定百分位的母體，改動它會改到每一檔的分數。
+    if (!j.codes[c].rank_ok) continue;
     if (!j.codes[c].tier[String(bars)]) continue;
     if (pool[c] === 'skip') continue;            // 永久排除：不進母體，分數會變
     codes.push(c);
@@ -307,7 +311,9 @@ function _satRow(r, seq) {
         return '<span class="sat-seq">' + seq + '</span>' +
           (seq !== r.rank ? '<span class="sat-rk0" title="未套用畫面篩選前的合格排名">（' + r.rank + '）</span>' : '');
       case 'code':
-        return (r.held ? '<span class="sat-tag-hold">持有</span>'
+        return '<span class="sat-send" title="加入換股試算的買入候選" ' +
+          'onclick="event.stopPropagation();swsSendToSwap(\'' + r.code + '\')">⇄</span>' +
+          (r.held ? '<span class="sat-tag-hold">持有</span>'
           : r.state === 'watch' ? '<span class="sat-tag-watch">關注</span>'
           : '<span class="sat-tag-pend"></span>') + '<b>' + _satEsc(r.code) + '</b>';
       case 'name':

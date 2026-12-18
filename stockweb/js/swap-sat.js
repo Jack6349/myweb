@@ -1,0 +1,235 @@
+// 股利總管 Web — 換股試算的績效、風險與配息來源比較
+// 接在既有「換手品質」表格之後，資料全部讀 data/sat-rank.json（衛星評比的匯出檔）
+// 與 div-mix.js，不自己算指標、不自己抓日線。
+//
+// 既有的換手品質比的是「這一步換得划不划算」：殖利率差、折溢價差、成交量。
+// 那三項是交易面。這裡補的是持有面：換過去之後的報酬、回撤、波動，
+// 以及配息是靠什麼撐起來的。
+//
+// 為什麼期間要取雙方共同的最長
+//   00984D 2026-02-04 才上市，沒有 252 日資料。直接用 252 日，它整張表會變空白，
+//   而它正是最需要比較的持股之一。拿各自掛牌以來的績效比更糟：一檔算 252 天、
+//   一檔算 220 天，期間不同的報酬數字並排，差距有多少來自標的、多少來自期間，
+//   分不出來。所以取雙方都有的最長標準期間，並且把起訖日印出來。
+
+var SWS_TIERS = [252, 126, 63];
+var _swsData = null, _swsBusy = false, _swsFail = false;
+
+function swsLoad() {
+  if (_swsData || _swsBusy || _swsFail) return Promise.resolve(_swsData);
+  _swsBusy = true;
+  return fetch('data/sat-rank.json', { cache: 'no-cache' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) {
+      _swsData = j; _swsBusy = false;
+      if (!j) _swsFail = true;
+      if (document.getElementById('swap-wrap') && typeof renderSwap === 'function') renderSwap();
+      return j;
+    })
+    .catch(function (e) {
+      _swsBusy = false; _swsFail = true;
+      if (typeof hush === 'function') hush('swap-sat', e);
+      return null;
+    });
+}
+
+// 雙方共同具備的最長標準期間
+function swsTier(a, b) {
+  if (!_swsData) return null;
+  var ra = _swsData.codes[a], rb = _swsData.codes[b];
+  if (!ra || !rb) return null;
+  for (var i = 0; i < SWS_TIERS.length; i++) {
+    var k = String(SWS_TIERS[i]);
+    if (ra.tier[k] && rb.tier[k]) return { bars: SWS_TIERS[i], a: ra.tier[k], b: rb.tier[k], ra: ra, rb: rb };
+  }
+  return null;
+}
+
+// 資本利得歸零後的殖利率。回傳 {lo, hi, cover}。
+//
+// 為什麼要給區間不給單一值
+//   00981D 近十二個月有 16.06% 的配息沒有申報組成。模擬「資本利得歸零」時，
+//   那塊未知的部分也可能是資本利得。只扣已知的會得到 8.63%，看起來幾乎沒影響；
+//   未知部分全是資本利得的話是 7.24%。把上限當成答案，等於默認未知的那塊
+//   一定不是資本利得，而那正是不知道的事。
+//   涵蓋率 100% 的標的 lo 與 hi 會相等，自然收斂成一個數字。
+function swsCapZero(code, px) {
+  if (typeof dmAmtMix !== 'function' || !_swsData) return null;
+  var rec = _swsData.codes[code];
+  if (!rec || !(rec.y12 > 0) || !px) return null;
+  var m = dmAmtMix(code, 12, rec.y12, _swsData.asof);
+  if (!m) return null;
+  var known = m.amt.c || 0;              // 已申報的已實現資本利得
+  var unk = m.miss || 0;                 // 未申報組成的金額
+  return {
+    hi: (m.full - known) / px * 100,          // 未知的都不是資本利得
+    lo: (m.full - known - unk) / px * 100,    // 未知的全是資本利得
+    cover: m.cover, core: m.amt.d + m.amt.i, full: m.full, mix: m
+  };
+}
+
+function _swsHtml(c) {
+  if (!c || !c.sellRows || c.sellRows.length !== 1) return '';
+  var buys = (c.buyRows || []).filter(function (r) { return r && r.sh > 0; });
+  if (buys.length !== 1) return '';
+  var sc = c.sellRows[0].code, bc = buys[0].code;
+
+  if (!_swsData) {
+    if (!_swsFail) { swsLoad(); return '<div class="detail-note">績效與風險比較載入中…</div>'; }
+    return '';
+  }
+  var t = swsTier(sc, bc);
+  if (!t) {
+    var miss = [sc, bc].filter(function (x) { return !_swsData.codes[x]; });
+    return '<div class="sec-title">績效、風險與配息來源</div><div class="detail-note">' +
+      (miss.length
+        ? miss.join('、') + ' 沒有行情資料，無法比較。'
+        : sc + ' 與 ' + bc + ' 沒有共同的標準觀察期間（最短 63 個交易日），無法比較。') +
+      '</div>';
+  }
+
+  var num = function (v, dp, suf, sign) {
+    if (v === null || v === undefined) return '<span class="swap-dim">—</span>';
+    return (sign && v > 0 ? '+' : '') + v.toFixed(dp === undefined ? 2 : dp) + (suf || '');
+  };
+  // 差異欄沿用既有換手品質的配色規則：對換股有利＝紅，不利＝綠
+  var diff = function (a, b, dp, suf, goodIsUp) {
+    if (a === null || a === undefined || b === null || b === undefined) return '<span class="swap-dim">—</span>';
+    var d = b - a, good = goodIsUp ? d > 0 : d < 0;
+    var cls = Math.abs(d) < 1e-9 ? 'flat' : (good ? 'up' : 'down');
+    return '<span class="' + cls + '">' + (d > 0 ? '+' : '') + d.toFixed(dp) + (suf || '') + '</span>';
+  };
+  var nm = function (x) { return (_swsData.codes[x] || {}).name || ''; };
+  var esc = function (x) { return String(x).replace(/[&<>"]/g, function (m2) {
+    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[m2]; }); };
+
+  var h = '<div class="sec-title">績效、風險與配息來源（' + t.bars + ' 個交易日）</div>' +
+    '<div class="inv-table-wrap"><table class="inv-table swap-table swap-qual"><thead><tr>' +
+    '<th>項目</th><th class="num">' + sc + ' <span class="swap-dim">' + esc(nm(sc)) + '</span>（賣）</th>' +
+    '<th class="num">' + bc + ' <span class="swap-dim">' + esc(nm(bc)) + '</span>（買）</th>' +
+    '<th class="num">差異</th></tr></thead><tbody>';
+
+  var row = function (label, va, vb, dp, suf, goodIsUp, tip) {
+    h += '<tr><td' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + label + '</td>' +
+      '<td class="num">' + num(va, dp, suf, true) + '</td>' +
+      '<td class="num">' + num(vb, dp, suf, true) + '</td>' +
+      '<td class="num">' + diff(va, vb, dp, 'pp', goodIsUp) + '</td></tr>';
+  };
+  row('期間含息報酬', t.a.ret_rein, t.b.ret_rein, 2, '%', true,
+      '配息再投入。整體投資成果，報酬與配息一起算');
+  row('期間價格報酬', t.a.pxret, t.b.pxret, 2, '%', true,
+      '只看價格，不含配息。領完息之後資產價格的變化');
+  row('最大回撤', t.a.mdd, t.b.mdd, 2, '%', true,
+      '期間內從任一高點跌下來最深的一次，用含息還原序列算');
+  row('目前回撤', t.a.curdd, t.b.curdd, 2, '%', true,
+      '現在距離期間內最高點還有多遠，跟最大回撤同一條序列');
+  row('年化波動', t.a.vol, t.b.vol, 2, '%', false,
+      '日報酬標準差年化。低的那一檔抱起來比較平穩');
+
+  // 配息來源：股利＋利息占比，分母是全年實際配息
+  var za = swsCapZero(sc, t.a.px), zb = swsCapZero(bc, t.b.px);
+  var pa = za && za.full ? za.core / za.full * 100 : null;
+  var pb = zb && zb.full ? zb.core / zb.full * 100 : null;
+  h += '<tr><td title="近十二個月的股利所得＋利息所得占全年實際配息。分母是實際配出去的總額，不是有申報組成的那部分">股利＋利息占比</td>' +
+    '<td class="num">' + num(pa, 2, '%') +
+    (za ? '<span class="swap-dim"> 涵蓋 ' + num(za.cover, 1, '%') + '</span>' : '') + '</td>' +
+    '<td class="num">' + num(pb, 2, '%') +
+    (zb ? '<span class="swap-dim"> 涵蓋 ' + num(zb.cover, 1, '%') + '</span>' : '') + '</td>' +
+    '<td class="num">' + diff(pa, pb, 2, 'pp', true) + '</td></tr>';
+
+  // 資本利得歸零情境：涵蓋率不足 100% 的給區間
+  var rng = function (z) {
+    if (!z) return '<span class="swap-dim">—</span>';
+    if (Math.abs(z.hi - z.lo) < 0.005) return num(z.hi, 2, '%');
+    return num(z.lo, 2) + '～' + num(z.hi, 2, '%');
+  };
+  h += '<tr><td title="近十二個月殖利率扣掉已實現資本利得分配之後剩多少。來源涵蓋率不足 100% 時給區間：下限假設未申報的那部分全是資本利得，上限假設全不是">資本利得歸零情境</td>' +
+    '<td class="num">' + rng(za) + '</td><td class="num">' + rng(zb) + '</td>' +
+    '<td class="num">' + ((za && zb) ? diff(za.lo, zb.lo, 2, 'pp', true) : '<span class="swap-dim">—</span>') + '</td></tr>';
+
+  h += '</tbody></table></div>';
+
+  // 日期與價格要分開標：換股試算用即時報價，這些指標用評比基準日的收盤
+  h += '<div class="detail-note">期間 ' + esc(t.a.start) + ' ～ ' + esc(t.a.end) +
+    '（' + sc + '）、' + esc(t.b.start) + ' ～ ' + esc(t.b.end) + '（' + bc + '），' +
+    '共同的最長標準期間是 ' + t.bars + ' 個交易日。' +
+    '這張表的價格是評比基準日 ' + esc(_swsData.asof) + ' 的收盤（' + sc + ' ' +
+    num(t.a.px) + '、' + bc + ' ' + num(t.b.px) + '），' +
+    '上面的資金試算用的是即時報價，兩者日期不同。' +
+    '</div>';
+  h += '<div class="detail-note"><dl>' +
+    '<dt>為什麼期間要取共同的最長</dt><dd>一檔算 252 天、一檔算 220 天，' +
+    '期間不同的報酬並排，差距有多少來自標的、多少來自期間，分不出來。</dd>' +
+    '<dt>含息報酬與價格報酬</dt><dd>兩個要一起看。現金收益高但價格一路走低，' +
+    '含息報酬可以是正的，資產價格卻在縮水。</dd>' +
+    '<dt>資本利得歸零情境</dt><dd>固定刻度，不是預測也沒有機率。它只回答一句：' +
+    '那一塊錢沒了的話，配息剩多少。涵蓋率不足 100% 的給區間，' +
+    '因為未申報的那部分也可能是資本利得。</dd>' +
+    '<dt>配息來源不評分</dt><dd>公告上的是預估組成，最終以收益分配通知書為準。</dd>' +
+    '</dl></div>';
+  return h;
+}
+
+// ── 從衛星評比帶代號過來 ──
+//
+// 評比頁排出候選之後，原本要自己記住代號、切到股利估算頁、再手動輸入。
+// 這裡接上既有的 swapAddCode 流程（_swapEnsureCode 會補抓行情與配息），
+// 不自己做一套加入邏輯。
+//
+// 只加買入候選，不動賣出。賣出哪一檔是使用者的決定，程式替他決定賣什麼
+// 是另一回事；而且評比頁排名靠前的是「可以買什麼」，不是「該賣什麼」。
+async function swsSendToSwap(code) {
+  code = String(code || '').trim().toUpperCase();
+  if (!code) return;
+  if (typeof divShowTab !== 'function' || typeof renderSwap !== 'function') return;
+  if (typeof dvGo === 'function') dvGo('swap'); else divShowTab('swap');
+  // startSwap 是 async，而且它中途會 _swapState = _swapLoad() 重讀 localStorage，
+  // 所以不能只等 _swapState 非空就加，那樣會被它後面那一步蓋掉。
+  // 要等它整個跑完（_swapBusy 轉回 false）。
+  // 第一次進這一頁要先載入持股與配息，實測可能超過十秒，所以等到三十秒。
+  var waited = 0;
+  while ((_swapBusy || !_swapState) && waited < 30000) {
+    await new Promise(function (r) { setTimeout(r, 150); });
+    waited += 150;
+  }
+  if (!_swapState) {
+    // 靜默放棄最糟：使用者點了按鈕、頁面跳過來了、什麼都沒發生，
+    // 會以為是自己點錯。載不出來多半是還沒登入或配息資料沒載成功。
+    var w = document.getElementById('swap-wrap');
+    if (w) w.innerHTML = '<div class="modal-loading">換股試算的資料還沒載好，' +
+      '無法加入 ' + code + '。先切到「股利估算」頁確認資料載入成功，再回來重試。</div>';
+    return;
+  }
+  if (_swapState.buyCodes.indexOf(code) >= 0 || _swapState.buyExist.indexOf(code) >= 0) {
+    _swapNote = code + ' 已在買入清單中';
+    renderSwap();
+    return;
+  }
+  _swapNote = code + ' 載入中…';
+  renderSwap();
+  var ok = await _swapEnsureCode(code);
+  if (!ok) { _swapNote = '查無代碼 ' + code; renderSwap(); return; }
+  _swapState.buyCodes.push(code);
+  _swapClearBuyLots();
+  _swapNote = code + '（' + (_swapName(code) || '—') + '）已加入買入候選，在上方輸入張數';
+  _swapSave();
+  renderSwap();
+}
+
+// 保留賣出、換掉買入候選。
+//
+// 固定賣 00984D，依序試 00981D、00953B、00981B、00988B，比重新輸入四次方便。
+// 只清買入那一側，賣出張數與其他設定原封不動，否則每換一次候選都要重打。
+async function swsSwapBuy(code) {
+  code = String(code || '').trim().toUpperCase();
+  if (!_swapState || !code) return;
+  // 只清掉手動加的候選，不動 buyExist（那是現有持股，使用者自己勾的）
+  _swapState.buyCodes = [];
+  _swapClearBuyLots();
+  var ok = await _swapEnsureCode(code);
+  if (!ok) { _swapNote = '查無代碼 ' + code; renderSwap(); return; }
+  _swapState.buyCodes.push(code);
+  _swapNote = '已換成 ' + code + '（' + (_swapName(code) || '—') + '），賣出設定保留';
+  _swapSave();
+  renderSwap();
+}
