@@ -517,13 +517,19 @@ async function _esBarsOf(code, mkt) {
 async function _esFillOne(r) {
   var bars = await _esBarsOf(r.code, r.mkt);
   if (!bars.length) return null;
-  var n = 0, filled = 0, days = [], want = 0, skip = 0;
+  var n = 0, filled = 0, days = [], want = 0, skip = 0, later = 0;
   r.events.forEach(function (e) {
     if (!(e.base > 0)) return;
     want++;                                   // 本來應該算得到的除息次數
     var i0 = -1;
     for (var k = 0; k < bars.length; k++) if (bars[k][0] >= e.ex) { i0 = k; break; }
-    if (i0 < 0) { skip++; return; }           // 這次除息落在日線範圍之外，算不到
+    if (i0 < 0) {
+      // 找不到有兩種：除息日比第一根日線還早（日線不夠長，缺的是歷史），
+      // 或除息日比最後一根還晚（已公告還沒除息，或今天剛除息，日線還沒出來）。
+      // 後者是正常的，每一檔都會輪到，標成資料不足就會天天誤報。
+      if (e.ex < bars[0][0]) skip++; else later++;
+      return;
+    }
     n++;
     for (var q = i0; q < bars.length; q++) if (bars[q][1] >= e.base - 1e-9) { filled++; days.push(q - i0 + 1); return; }
   });
@@ -532,7 +538,8 @@ async function _esFillOne(r) {
   // 2026-12-18 實測 00972：Yahoo 只給 11 根日線（淨值有 470 天），四次除息只有
   // 最後一次落在範圍內，填息率就變成那一次的結果，而且畫面上看不出任何異常。
   // 這裡只記錄，不改 V1 的計分方式：分母仍然是 n，權重仍然是 20%。
-  return { n: n, filled: filled, want: want, skip: skip, bars: bars.length, from: bars[0][0],
+  return { n: n, filled: filled, want: want, skip: skip, later: later,
+           bars: bars.length, from: bars[0][0], to: bars[bars.length - 1][0],
            days: days.length ? days.reduce(function (a, b) { return a + b; }, 0) / days.length : null };
 }
 
@@ -677,7 +684,10 @@ async function startEtfScreen(force) {
 async function _esLoadExtra() {
   var rk = _esRank();
   if (!rk) return;
-  var codes = rk.short.map(function (r) { return r.code; });
+  // 前 30 名要費用；不列入排名的那幾列要掛牌日期，才分得出是新上市還是
+  // 基準日沒有成交。兩者都在官方規格裡，一起抓。
+  var codes = rk.short.map(function (r) { return r.code; })
+    .concat((rk.fresh || []).map(function (r) { return r.code; }));
   if (typeof divMetaLoad === 'function') { divMetaLoad(codes).then(renderEtfScreen).catch(function (e) { hush('etf-screen', e); }); }
   _esLoadFreq().then(renderEtfScreen).catch(function (e) { hush('etf-screen', e); });
   // 填息要算「表上列出來的那些」，不是「前 30 名」。
@@ -808,6 +818,42 @@ function esDash(tip) {  // —：算不出來
   return '<span class="dm-dim"' + (tip ? ' title="' + tip + '"' : '') + '>—</span>';
 }
 // 填息的兩欄：沒除息事件是不適用，有事件卻沒結果就是日線抽不到
+// ══════ 不列入排名的原因，分兩種 ══════
+//
+// 程式判斷「不列入排名」的條件只有一個：一年前基準日沒有收盤價。但這件事有兩種
+// 完全不同的成因，而畫面上一律標成「上市未滿一年」。
+//
+// 2026-12-18 實測：00734B、00775B、00867B 都是 2019 年前後上市的債券 ETF，
+// 一年前那一天收盤欄是「----」，就是當天沒有成交。它們被標成新上市，基準日
+// 往後移一天就又回到排名裡。成交清淡不等於剛上市，兩者該不該參考完全相反：
+// 剛上市是真的沒有歷史，成交清淡是歷史有、只差那一天。
+//
+// 判斷依據是官方規格裡的掛牌日期。規格還沒載入就說不知道，不猜。
+// V1.1 只改標示，排名資格維持原樣；要改資格會動到排名母體，留到 V1.2 實驗。
+function esYoungWhy(r) {
+  var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
+  var d = String(m.listed || '').replace(/[./]/g, '-');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'unknown';
+  var base = (typeof _esBase !== 'undefined' && _esBase && _esBase.d0) || null;
+  if (!base) return 'unknown';
+  var oneYear = new Date(new Date(base + 'T00:00:00Z').getTime() - 365 * 86400000)
+    .toISOString().slice(0, 10);
+  return d > oneYear ? 'new' : 'noclose';
+}
+
+function esYoungTag(r) {
+  var why = esYoungWhy(r);
+  if (why === 'noclose') {
+    return '<span class="es-tag es-dflag" title="一年前的基準日沒有成交，所以沒有一年期基準價，'
+      + '不列入排名。這檔上市已經超過一年，不是新上市：基準日往後移一天就會回到排名裡">無基準價</span>';
+  }
+  if (why === 'unknown') {
+    return '<span class="es-tag es-new-tag" title="沒有一年期基準價，不列入排名。'
+      + '官方規格還沒載入，分不出是上市未滿一年還是基準日沒有成交">無基準價</span>';
+  }
+  return '<span class="es-tag es-new-tag" title="上市未滿一年，無一年期報酬與填息紀錄，不列入排名">新</span>';
+}
+
 // ══════ 資料完整度旗標 ══════
 //
 // 分數算得出來不代表資料是完整的。缺資料時 V1 會把那一項的權重分攤給其他項，
@@ -1138,7 +1184,7 @@ function renderEtfScreen() {
         + '<span class="code-link" title="' + (r.name || '').replace(/"/g, '&quot;') + '（點代號看線圖，點列展開配息明細）" onclick="openChartPop(\'' + v + '\')">' + v + '</span>' + _esFreqTag(v) +
         (watched[v] ? '<span class="es-tag es-watch" title="已在關注清單">關</span>' : '')
         // 不標的話，一排「—」會被讀成「這檔資料抓不到」，而不是「它還沒有一年歷史」
-        + (r.young ? '<span class="es-tag es-new-tag" title="上市未滿一年，無一年期報酬與填息紀錄，不列入排名">新</span>' : '');
+        + (r.young ? esYoungTag(r) : '');
       case 'txt': return v || '';
       // 綜合分數旁掛資料完整度旗標：分數算得出來不代表每一項都有參與評分
       case 'f1': return v == null ? dim('—')
