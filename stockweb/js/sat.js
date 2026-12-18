@@ -35,7 +35,12 @@ var SAT_CFG_LS = 'sat_cfg_v1';       // 畫面設定
 var SAT_LOW = { vol: 1 };
 
 // 不是指標，只是資料不足清單裡的理由標籤
-var SAT_REASON = { __nopay: '不配息，收益增強不適用' };
+var SAT_REASON = {
+  __pay_none: '投信公告不分配收益',
+  __pay_zero12: '近十二個月零配息（過去配過）',
+  __pay_first: '上市未滿一年，尚未首次配息',
+  __pay_partial: '上市未滿一年，年度配息還不完整'
+};
 
 var SAT_LABEL = {
   yield_h: '歷史殖利率', cash_h: '期間現金收益', pxret: '期間價格報酬',
@@ -107,10 +112,23 @@ function satPct(vals, v, low) {
 // parts 是逐項的原始值、百分位、有效權重與得分貢獻，給展開明細用。
 // 有效權重一定要能看到：選用項缺值時權重會重新分攤，不顯示的話，
 // 同一個模式裡有些標的用四項、有些用三項，畫面上看不出來。
-// 整個觀察期與近十二個月都沒有配息。
-function satNoPayout(f) {
-  return (f.yield_h !== null && f.yield_h !== undefined && f.yield_h <= 0) &&
-         (f.cash_h !== null && f.cash_h !== undefined && f.cash_h <= 0);
+// 配息資格看近十二個日曆月，不看績效觀察期。
+//
+// 兩個期間必須分開。一檔半年配的 ETF，6 月與 12 月除息，10 月底評比時
+// 近 63 日配息為零，但它有正常的年度現金收益；用觀察期判定會把它誤刪。
+// 所以這裡只看 pay_state，那是伺服器端按日曆月算的，與 bars 無關。
+//
+// 四種不給分的狀態要分開，它們的意思完全不同：
+//   none　　投信公告不分配收益。00897 富邦基因免疫生技屬於這一類，
+//   　　　　富邦投信的收益分配政策明載基金收益全部併入基金資產。
+//   zero12　有配息機制、過去配過，但近十二個月零配息。0053 元大科技市值
+//   　　　　是年配，連三年 11 月除息，2026 年 11 月已過卻查無紀錄，
+//   　　　　無法分辨是停配還是資料缺漏，所以要跟 none 分開標。
+//   first　 上市未滿十二個月、尚未首次配息。
+//   partial 上市未滿十二個月、已有配息，年度數字還不完整。
+var SAT_NOPAY = { none: 1, zero12: 1, first: 1, partial: 1 };
+function satNoPayout(rec) {
+  return !!SAT_NOPAY[rec.pay_state];
 }
 
 function satScore(modeKey, f, cols) {
@@ -119,8 +137,8 @@ function satScore(modeKey, f, cols) {
   // 00897 富邦基因免疫生技曾排到畫面第二名，而富邦投信的收益分配政策明載
   // 「基金收益全部併入基金資產，不予分配」，它不是暫時沒配也不是資料缺漏。
   // 其他三個模式保留，因為那些不要求現金流。
-  if (m.needPayout && satNoPayout(f)) {
-    return { score: null, miss_need: ['__nopay'], miss_opt: [], parts: [] };
+  if (m.needPayout && f.__rec && satNoPayout(f.__rec)) {
+    return { score: null, miss_need: ['__pay_' + f.__rec.pay_state], miss_opt: [], parts: [] };
   }
   for (k in m.need) if (f[k] === null || f[k] === undefined) missN.push(k);
   if (missN.length) return { score: null, miss_need: missN, miss_opt: [], parts: [] };
@@ -185,7 +203,10 @@ function satFields(rec, bars, reinvest) {
     cash_h: t.cash_h, pxret: t.pxret,
     divchg: rec.divchg,
     ret: reinvest === false ? t.ret_cash : t.ret_rein,
-    mom: t.mom, rs: t.rs, mdd: t.mdd, vol: t.vol, curdd: t.curdd
+    mom: t.mom, rs: t.rs, mdd: t.mdd, vol: t.vol, curdd: t.curdd,
+    // 配息資格要看整檔的日曆月狀態，不看這個觀察期，所以把 rec 帶進來。
+    // 欄位清單是用 for..in 跑的，所以這個鍵用雙底線開頭，由 satScore 跳過。
+    __rec: rec
   };
 }
 

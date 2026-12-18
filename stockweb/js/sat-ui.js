@@ -7,6 +7,10 @@
 // 資料來源：data/sat-rank.json（伺服器端每日匯出），持股市值取自庫存頁。
 // 不做什麼：不給傾向，不建議買賣，不做配息月份互補。
 
+var SAT_SRC = ['d', 'i', 'e', 'c', 'o'];
+var SAT_SRCNAME = { d: '股利所得', i: '利息所得', e: '收益平準金',
+                    c: '已實現資本利得', o: '其他所得' };
+
 var _satData = null, _satBusy = false, _satOpen = {};
 var _satCfg = (function () {
   var d = { mode: 'income', risk: 'mid', bars: 252, kind: '', hold: '',
@@ -113,18 +117,36 @@ function satCompute() {
 
 // 近期走勢。只標示，不計分。
 //
-// 異常漲跌要跟標的自己的歷史波動比，不是跟一個固定百分比比：債券 ETF 單日跌 2%
-// 與半導體 ETF 單日跌 2%，異常程度完全不同。這裡用近 20 日報酬除以同期間的
-// 年化波動換算成的 20 日標準差，超過兩個標準差才算異常。
+// 異常漲跌的尺度
+//   「跌 2% 算不算異常」沒有單一答案。債券 ETF 平常單日動 0.4%，跌 1.2% 是三個
+//   標準差；股票 ETF 平常動 2%，跌 3% 還在一個半標準差內。跌幅大的那一檔反而
+//   比較正常。實測 00953B 五日跌 0.52% 是 1.28 個標準差，00934 跌 0.12% 只有
+//   0.23 個，但 00953B 的跌幅比較小。
+//
+//   標準化值由伺服器端算：5 日報酬跟歷史 5 日報酬比、20 日跟 20 日比，不做換算。
+//   歷史區間不含當期，否則異常值會同時出現在分子與分母裡。
+//   前一版拿 20 日報酬除以年化波動換算出來的標準差，那個換算假設報酬獨立同分布，
+//   實際上趨勢會延續、波動會聚集，而且期間包含當下，越異常的日子分母越大。
+//
+//   歷史樣本是重疊窗（今天往前 20 天、昨天往前 20 天…），相鄰樣本有 19 天重複，
+//   所以不獨立，標準差低估、Z 偏大。要完全避免就得用不重疊窗，一年只剩 12 個
+//   樣本，不夠用。所以 2 倍標準差當成「值得看一眼」，不是統計上顯著，也不計分。
+//
+// 走勢方向看三個期間的正負組合，不看單一期間：一年正、半年負、三月正，
+// 跟一年正、半年正、三月負，是兩種完全不同的狀況。
 function satTrend(t) {
   var d20 = t.mom, d60 = t.d60, d120 = t.d120;
   if (d20 === null || d20 === undefined) return { key: '', name: '—', ab: '' };
-  var sd20 = (t.vol !== null && t.vol !== undefined) ? t.vol / Math.sqrt(252) * Math.sqrt(20) : null;
-  var ab = '';
-  if (sd20 && sd20 > 0) {
-    var z = d20 / sd20;
-    if (z >= 2) ab = '異常上漲';
-    else if (z <= -2) ab = '異常下跌';
+  var ab = '', zs = [];
+  if (t.z5 !== null && t.z5 !== undefined) zs.push(['5日', t.z5]);
+  if (t.z20 !== null && t.z20 !== undefined) zs.push(['20日', t.z20]);
+  // 取絕對值最大的那一個期間來標
+  var top = null;
+  zs.forEach(function (x) { if (!top || Math.abs(x[1]) > Math.abs(top[1])) top = x; });
+  if (top) {
+    var a = Math.abs(top[1]);
+    if (a >= 3) ab = top[0] + (top[1] > 0 ? '劇烈上漲' : '劇烈下跌');
+    else if (a >= 2) ab = top[0] + (top[1] > 0 ? '異常上漲' : '異常下跌');
   }
   var p20 = d20 > 0, p60 = (d60 === null || d60 === undefined) ? null : d60 > 0;
   var p120 = (d120 === null || d120 === undefined) ? null : d120 > 0;
@@ -134,7 +156,7 @@ function satTrend(t) {
   else if (p20 && p60 === false) { key = 'rb'; name = '近期回升'; }
   else if (!p20 && p60 === true) { key = 'wk'; name = '短線轉弱'; }
   else { key = 'mx'; name = '混合'; }
-  return { key: key, name: name, ab: ab };
+  return { key: key, name: name, ab: ab, z: top };
 }
 
 // ── 畫面 ──────────────────────────────────────────────────────────────
@@ -277,8 +299,15 @@ function _satRow(r, seq) {
           '<b class="sat-score">' + _satNum(r.sc.score, 1) + '</b>';
       case 'px': return _satNum(t.px);
       case 'trend':
-        return '<span class="sat-tr-' + tr.key + '">' + _satEsc(tr.name) + '</span>' +
-          (tr.ab ? '<span class="sat-ab">' + _satEsc(tr.ab) + '</span>' : '');
+        var tip = '20日 ' + _satNum(t.mom, 2, 1) + '%　60日 ' + _satNum(t.d60, 2, 1) +
+          '%　120日 ' + _satNum(t.d120, 2, 1) + '%' +
+          (t.z20 !== null && t.z20 !== undefined
+            ? '\n標準化 5日 ' + t.z5 + '　20日 ' + t.z20 +
+              '（歷史同天期標準差 ' + _satNum(t.z5sd) + '% / ' + _satNum(t.z20sd) + '%，樣本 ' + t.zn + '）'
+            : '');
+        return '<span class="sat-tr-' + tr.key + '" title="' + _satEsc(tip) + '">' +
+          _satEsc(tr.name) + '</span>' +
+          (tr.ab ? '<span class="sat-ab" title="超過兩個歷史同天期標準差">' + _satEsc(tr.ab) + '</span>' : '');
       case 'd20': return '<span class="' + sgn(t.mom) + '">' + _satNum(t.mom, 2, 1) + '%</span>';
       case 'd60': return '<span class="' + sgn(t.d60) + '">' + _satNum(t.d60, 2, 1) + '%</span>';
       case 'yield_h':
@@ -288,8 +317,13 @@ function _satRow(r, seq) {
       case 'divchg':
         // 年度成長可能來自極低基期，所以同時給最近一期的變化
         return (f.divchg === null ? '—' : '<span class="' + sgn(f.divchg) + '">' + _satNum(f.divchg, 1, 1) + '%</span>') +
+          // 最近一期與近期方向要分開。00934 最近一期 -20%，但近三月合計
+          // 仍比前三月高 50.54%，單次減配不等於趨勢反轉。
           (r.rec.divchg1 !== null && r.rec.divchg1 !== undefined
-            ? '<span class="sat-sub" title="最近一期相對前一期">近期 ' + _satNum(r.rec.divchg1, 1, 1) + '%</span>' : '');
+            ? '<span class="sat-sub" title="最近一期相對前一期（單次減配不等於趨勢反轉）">一期 ' +
+              _satNum(r.rec.divchg1, 1, 1) + '%' +
+              (r.rec.divchg3 !== null && r.rec.divchg3 !== undefined
+                ? '　近3月 ' + _satNum(r.rec.divchg3, 1, 1) + '%' : '') + '</span>' : '');
       case 'rs': return f.rs === null ? '—' : '<span class="' + sgn(f.rs) + '">' + _satNum(f.rs, 2, 1) + '%</span>';
       case 'ret': return '<span class="' + sgn(f.ret) + '">' + _satNum(f.ret, 2, 1) + '%</span>';
       case 'pxret': return '<span class="' + sgn(f.pxret) + '">' + _satNum(f.pxret, 2, 1) + '%</span>';
@@ -393,7 +427,55 @@ function _satDetail(r) {
        _satSel('stress', _satCfg.stress, [[1, '1 倍'], [1.25, '1.25 倍'], [1.5, '1.5 倍'], [2, '2 倍']], '回撤壓力倍數') + '</div>';
   h += '</div>';
 
-  // 四、資料品質
+  // 四、配息來源。公告預估值，只呈現不評分。
+  var sc = r.rec.src;
+  if (sc && sc.tot12 > 0) {
+    h += '<div class="sat-d-box sat-d-wide"><div class="sat-d-t">配息來源</div>';
+    h += '<table class="sat-d-tb"><tr><th>來源</th><th class="num">最近一期占比</th>' +
+         '<th class="num">最近四次占比</th><th class="num">近12月金額</th>' +
+         '<th class="num">近12月占比</th><th class="num">殖利率貢獻</th></tr>';
+    var lp = (sc.last && sc.last.pct) || {};
+    SAT_SRC.forEach(function (k) {
+      var a = sc.amt12[k] || 0, p = sc.pct12[k];
+      if (!a && !p && !lp[k]) return;
+      h += '<tr><td>' + SAT_SRCNAME[k] + (k === 'c' ? '<span class="sat-opt">行情反轉就沒得實現</span>' : '') + '</td>';
+      h += '<td class="num">' + (lp[k] === undefined ? '—' : _satNum(lp[k]) + '%') + '</td>';
+      h += '<td class="num">' + (sc.pct4[k] === null ? '—' : _satNum(sc.pct4[k]) + '%') + '</td>';
+      h += '<td class="num">' + _satNum(a, 4) + '</td>';
+      h += '<td class="num">' + (p === null ? '—' : _satNum(p) + '%') + '</td>';
+      h += '<td class="num">' + (t.px ? _satNum(a / t.px * 100) + '%' : '—') + '</td></tr>';
+    });
+    h += '<tr class="sat-d-sum"><td>合計</td><td class="num">—</td><td class="num">—</td>' +
+         '<td class="num">' + _satNum(sc.tot12, 4) + '</td><td class="num">100.00%</td>' +
+         '<td class="num">' + (t.px ? _satNum(sc.tot12 / t.px * 100) + '%' : '—') + '</td></tr>';
+    h += '</table>';
+    // 壓力情境：資本利得分配減少，其他來源假設不變
+    var cap = sc.amt12.c || 0;
+    if (cap > 0 && t.px) {
+      h += '<div class="sat-d-t" style="margin-top:8px">資本利得分配壓力情境</div>';
+      h += '<table class="sat-d-tb"><tr><th>情境</th><th class="num">模擬年配</th>' +
+           '<th class="num">模擬殖利率</th><th class="num">投入 100 萬年收</th></tr>';
+      [0, 25, 50, 75, 100].forEach(function (c2) {
+        var a = sc.tot12 - cap * c2 / 100, y = a / t.px * 100;
+        h += '<tr><td>' + (c2 ? '資本利得減少 ' + c2 + '%' : '維持原狀') + '</td>';
+        h += '<td class="num">' + _satNum(a, 4) + '</td>';
+        h += '<td class="num">' + _satNum(y) + '%</td>';
+        h += '<td class="num">' + Math.round(y * 10000).toLocaleString('zh-TW') + '</td></tr>';
+      });
+      h += '</table>';
+    }
+    h += '<div class="sat-d-n">占比一律金額加權，不把各期百分比平均：第一季配 2 元、' +
+         '第二季配 0.5 元，兩季的占比不能各佔一半。00934 直接平均是 79.28%，' +
+         '金額加權是 89.93%，差 10.65 個百分點。' +
+         '近十二個月 ' + sc.n12 + ' 筆配息，有來源資料 ' + sc.n12_have + ' 筆，' +
+         '缺的不當成零，不計入占比分母。' +
+         '這些是投信在除息公告上的預估組成，最終以收益分配通知書為準，所以只呈現不評分：' +
+         '拿一個會變的預估值去決定排名，等於用浮動的尺量東西。' +
+         '壓力情境假設其他來源不變，不是配息預測。</div>';
+    h += '</div>';
+  }
+
+  // 五、資料品質
   h += '<div class="sat-d-box"><div class="sat-d-t">資料品質</div>';
   h += '<table class="sat-d-tb">';
   h += '<tr><td>行情起訖</td><td class="num">' + _satEsc(r.rec.first) + ' ~ ' + _satEsc(r.rec.last) + '</td></tr>';
