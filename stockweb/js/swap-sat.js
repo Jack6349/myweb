@@ -80,13 +80,21 @@ function swsCommon(code, t, start) {
   if (paid === null || paid === undefined) return null;
   var m = dmAmtMix(code, 0, paid, _swsData.asof, start);
   var cash = paid / t.px0 * 100;           // 以期初價為分母，跟期間報酬同一個基準
-  if (!m) return { cash: cash, lo: null, hi: null, cover: null, n: null };
+  if (!m) return { cash: cash, lo: null, hi: null, cover: null, lab: '' };
   var known = m.amt.c || 0, unk = m.miss || 0;
+  var pc = function (x) { return (x || 0) / t.px0 * 100; };
+  // 期數要用這段期間實際除息的次數（t.n_ex，評比匯出檔算好的），不是
+  // dmAmtMix 看到的筆數。沒申報組成的那幾期在那份檔裡沒有金額，
+  // 整筆看不到，期數會少算：00981D 共同 126 日實際配 6 次、有組成的只有 4 次，
+  // 顯示 4/4 會讓人以為全部都有。
+  var nAll = (t.n_ex === null || t.n_ex === undefined) ? m.n : t.n_ex;
   return {
     cash: cash,
     hi: (paid - known) / t.px0 * 100,
     lo: (paid - known - unk) / t.px0 * 100,
-    cover: m.cover, n: m.n, nHave: m.nHave, paid: paid
+    core: pc((m.amt.d || 0) + (m.amt.i || 0)),
+    eq: pc(m.amt.e),
+    cover: m.cover, lab: '（' + m.nHave + '/' + nAll + ' 期）', paid: paid
   };
 }
 
@@ -184,9 +192,31 @@ function _swsHtml(c) {
       '<td class="num">' + num(kb.cash, 2, '%') + '</td>' +
       '<td class="num">' + diff(ka.cash, kb.cash, 2, 'pp', true) + '</td></tr>';
     h += '<tr><td title="共同期間的現金收益扣掉已實現資本利得分配。涵蓋率不足時給區間">' +
-      '共同期間資本利得歸零</td>' +
+      '　扣除已實現資本利得</td>' +
       '<td class="num">' + rng(ka) + '</td><td class="num">' + rng(kb) + '</td>' +
       '<td class="num">' + diff(ka.lo, kb.lo, 2, 'pp', true) + '</td></tr>';
+    // 現金收益拆開來看。
+    //
+    // 實測 00984D 共同 126 日現金收益 5.05%、00953B 4.06%，00984D 多 0.99pp。
+    // 拆開之後方向相反：股利＋利息 00984D 3.50%、00953B 3.91%，00984D 反而少
+    // 0.41pp；差距全部來自平準金 1.55% 對 0.15%。
+    // 平準金是申購時的會計分配機制，不是基金賺來的收益，所以「誰配得多」
+    // 跟「誰賺得多」在這裡是兩個相反的答案。只看總額會看反。
+    h += '<tr><td title="股利所得＋利息所得占期初價的比率。基金真正賺來的那部分">' +
+      '　其中：股利＋利息</td>' +
+      '<td class="num">' + num(ka.core, 2, '%') + '</td>' +
+      '<td class="num">' + num(kb.core, 2, '%') + '</td>' +
+      '<td class="num">' + diff(ka.core, kb.core, 2, 'pp', true) + '</td></tr>';
+    h += '<tr><td title="收益平準金占期初價的比率。避免新申購資金稀釋原有受益人可分配收益的會計機制，不是基金賺來的">' +
+      '　其中：收益平準金</td>' +
+      '<td class="num">' + num(ka.eq, 2, '%') + '</td>' +
+      '<td class="num">' + num(kb.eq, 2, '%') + '</td>' +
+      '<td class="num"><span class="swap-dim">—</span></td></tr>';
+    h += '<tr><td title="有申報來源組成的配息金額占期間實際配息的比率">' +
+      '　來源涵蓋率</td>' +
+      '<td class="num">' + num(ka.cover, 1, '%') + '<span class="swap-dim"> ' + ka.lab + '</span></td>' +
+      '<td class="num">' + num(kb.cover, 1, '%') + '<span class="swap-dim"> ' + kb.lab + '</span></td>' +
+      '<td class="num"><span class="swap-dim">—</span></td></tr>';
   }
 
   h += '</tbody></table></div>';
