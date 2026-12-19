@@ -21,8 +21,9 @@
 
 var LENT_LS = 'lent_log_v1';
 var LENT_KEEP_DAYS = 800;   // 自動紀錄保留天數：今年與去年的除息都查得到
-// 開始自動紀錄之前已確認的那一筆；只有在使用者從未儲存過任何設定時當初始值帶入
-var LENT_SEED = { log: {}, manual: { '00989B': { '2026-09-15': 125000 } } };
+// 2026-12-19：原本這裡寫死了使用者的實際設定，而整個 repo 與 GitHub Pages 都是公開的，
+// 等於把個人資料掛在網路上。設定已移到 Firestore stock_prefs/{uid}，這裡不再保留任何一筆。
+// 兩邊都沒有資料時就是「從未設定過」，照預設規則處理，不塞任何代號。
 
 var _lentData = null, _lentLoaded = false, _lentStore = 'local', _lentErr = '';
 
@@ -51,7 +52,7 @@ async function lentLoad(force) {
       }
     } catch (e) { _lentErr = (e && (e.code || e.message)) || String(e); }
   } else { _lentErr = '未登入 Google'; }
-  if (_lentData == null) _lentData = JSON.parse(JSON.stringify(LENT_SEED));
+  if (_lentData == null) _lentData = _lentNorm(null);
   _lentLoaded = true;
   return _lentData;
 }
@@ -96,7 +97,7 @@ async function lentLogRecord() {
 function lentAt(code, exDate, todayIso) {
   if (!exDate) return null;
   code = String(code);
-  var d = _lentData || (function () { var l = _lentLocal(); return l ? _lentNorm(l) : LENT_SEED; })();
+  var d = _lentData || _lentNorm(_lentLocal());
   var m = d.manual[code];
   if (m && typeof m[exDate] === 'number') return { shares: m[exDate], src: 'manual', date: exDate };
   // 還沒除息：目前庫存比任何紀錄都新

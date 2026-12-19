@@ -27,23 +27,66 @@ var HD_ROLES = [
   { k: 'swap',  label: '汰弱互換', q: '組內誰該被換掉' },
   { k: 'core',  label: '核心',     q: '配息條件有沒有悄悄變壞' }
 ];
-// 初始角色：使用者 2026-12-11 自己給的分類。只在本機還沒有設定時寫入一次，
-// 之後都以他改過的為準，程式不再覆蓋。
-var HD_SEED = {
-  '00918': 'core', '00922': 'core', '00923': 'core', '00934': 'core',
-  '00927': 'add', '00984D': 'cash',
-  '00981A': 'check', '00999A': 'check',
-  '00402A': 'swap', '00404A': 'swap', '00405A': 'swap', '00406A': 'swap',
-  '00407A': 'swap', '00988A': 'swap'
-};
-var _hdRole = null;
-function _hdRoleMap() {
-  if (_hdRole) return _hdRole;
-  try { _hdRole = JSON.parse(localStorage.getItem(HD_LS) || 'null'); } catch (e) {}
-  if (!_hdRole) { _hdRole = {}; for (var k in HD_SEED) _hdRole[k] = HD_SEED[k]; _hdSaveRole(); }
+// 2026-12-19：原本這裡寫死了使用者的實際設定，而整個 repo 與 GitHub Pages 都是公開的，
+// 等於把個人資料掛在網路上。設定已移到 Firestore stock_prefs/{uid}，這裡不再保留任何一筆。
+// 兩邊都沒有資料時就是「從未設定過」，照預設規則處理，不塞任何代號。
+// 儲存：Firestore stock_prefs/{uid} 的 hdRole 欄位（merge 寫入，不動同文件其他偏好）；
+// 未登入或寫入失敗時退回 localStorage，登入後下次載入自動搬上雲端。
+// 寫法與 cost-override.js 相同，不另創一套。
+//
+// 2026-12-19 之前這份只存在瀏覽器本機，沒有雲端。後果是清除瀏覽器資料或換一台電腦，
+// 整份角色會整個消失，而當時用來重建的那份寫死的預設值已經過期，會把兩檔算成核心。
+// 另一個改變：預設值不再於載入時寫進儲存區。以前會寫，等於把程式塞的值
+// 變成使用者的「真實設定」，之後再也分不出哪些是他設的、哪些是程式塞的。
+var _hdRole = null, _hdRoleLoaded = false, _hdRoleStore = 'local', _hdRoleErr = '';
+
+function _hdRoleLocal() { try { return JSON.parse(localStorage.getItem(HD_LS) || 'null'); } catch (e) { return null; } }
+function _hdRoleRef() { return window.FB.doc(window.FB.db, 'stock_prefs', window.OWNER_UID); }
+function _hdRoleCloud() { return !!(window.FB && window.OWNER_UID); }
+
+async function hdRoleLoad(force) {
+  if (_hdRoleLoaded && !force) return _hdRole;
+  var local = _hdRoleLocal();
+  _hdRole = local || null; _hdRoleStore = 'local';
+  if (_hdRoleCloud()) {
+    try {
+      var snap = await Promise.race([
+        window.FB.getDoc(_hdRoleRef()),
+        new Promise(function (_, rej) { setTimeout(function () { rej(new Error('Firestore 逾時')); }, 8000); })
+      ]);
+      var remote = (snap.exists() && snap.data().hdRole) || null;
+      if (remote) {
+        _hdRole = remote; _hdRoleStore = 'firestore'; _hdRoleErr = '';
+        if (local) { try { localStorage.removeItem(HD_LS); } catch (e) {} }
+      } else if (local) {
+        // 本機有、雲端沒有：把本機這份搬上雲端。這是使用者實際改過的版本，
+        // 不是預設值，因為預設值從此不寫進儲存區。
+        await window.FB.setDoc(_hdRoleRef(), { hdRole: local, hdRoleUpdatedAt: new Date().toISOString() }, { merge: true });
+        _hdRoleStore = 'firestore'; _hdRoleErr = '';
+        try { localStorage.removeItem(HD_LS); } catch (e) {}
+      }
+    } catch (e) { _hdRoleErr = (e && (e.code || e.message)) || String(e); }
+  } else { _hdRoleErr = '未登入 Google'; }
+  _hdRoleLoaded = true;
   return _hdRole;
 }
-function _hdSaveRole() { try { localStorage.setItem(HD_LS, JSON.stringify(_hdRole)); } catch (e) {} }
+window.addEventListener('owner-ready', function () { _hdRoleLoaded = false; });
+
+// 同步查詢用：尚未載入時先用本機值；兩者都沒有就是空的，交給 hdRole() 的預設規則。
+function _hdRoleMap() { return _hdRole || _hdRoleLocal() || {}; }
+
+async function _hdSaveRole() {
+  if (_hdRoleCloud()) {
+    try {
+      await window.FB.setDoc(_hdRoleRef(), { hdRole: _hdRole, hdRoleUpdatedAt: new Date().toISOString() }, { merge: true });
+      _hdRoleStore = 'firestore'; _hdRoleErr = '';
+      try { localStorage.removeItem(HD_LS); } catch (e) {}
+      return;
+    } catch (e) { _hdRoleErr = (e && (e.code || e.message)) || String(e); }
+  } else { _hdRoleErr = '未登入 Google'; }
+  try { localStorage.setItem(HD_LS, JSON.stringify(_hdRole)); } catch (e) {}
+  _hdRoleStore = 'local';
+}
 // 沒指定過的：債券歸現金替代、主動式歸汰弱互換、其餘歸核心。
 // 這只是起點，不是判斷，使用者改了就以他的為準。
 function hdRole(code) {
@@ -53,7 +96,13 @@ function hdRole(code) {
   if (/^00\d+A$/.test(String(code))) return 'swap';
   return 'core';
 }
-function hdSetRole(code, r) { _hdRoleMap()[String(code)] = r; _hdSaveRole(); renderHoldings(); }
+// 使用者真的改了才寫入。先把目前這份具體化成 _hdRole，否則改到的可能是共用的空物件。
+function hdSetRole(code, r) {
+  if (!_hdRole) _hdRole = JSON.parse(JSON.stringify(_hdRoleMap()));
+  _hdRole[String(code)] = r;
+  _hdSaveRole();
+  renderHoldings();
+}
 
 // ── 市場組 ──
 // 海外與台股分開，不是看名稱是看迴歸：第二因子是費半或納斯達克，而且 beta 夠大。
@@ -791,6 +840,7 @@ function renderHoldings() {
 }
 
 async function startHoldings(force) {
+  try { await hdRoleLoad(); } catch (e) { hush('holdings', e); }
   var codes = hdHoldings();
   if (!codes.length) { renderHoldings(); return; }
   if (_hdBusy) return;

@@ -11,8 +11,9 @@
 //       未登入或寫入失敗時退回 localStorage，登入後下次載入自動搬上雲端。
 
 var CO_LS = 'cost_override_v1';
-// 移到本頁之前寫死在 stream.js 的那筆；只有在使用者從未儲存過任何設定時當初始值帶入
-var CO_SEED = { '00407A': { '2026-06-23': 10.00 } };
+// 2026-12-19：原本這裡寫死了使用者的實際設定，而整個 repo 與 GitHub Pages 都是公開的，
+// 等於把個人資料掛在網路上。設定已移到 Firestore stock_prefs/{uid}，這裡不再保留任何一筆。
+// 兩邊都沒有資料時就是「從未設定過」，照預設規則處理，不塞任何代號。
 
 var _coMap = null, _coLoaded = false, _coStore = 'local', _coErr = '';
 
@@ -41,7 +42,7 @@ async function coLoad(force) {
       }
     } catch (e) { _coErr = (e && (e.code || e.message)) || String(e); }
   } else { _coErr = '未登入 Google'; }
-  if (_coMap == null) _coMap = JSON.parse(JSON.stringify(CO_SEED));   // 從未設定過 → 帶入原本寫死的那筆
+  if (_coMap == null) _coMap = {};   // 從未設定過 → 空的，不套用任何補正
   _coLoaded = true;
   return _coMap;
 }
@@ -50,7 +51,7 @@ window.addEventListener('owner-ready', function () { _coLoaded = false; });
 // 供 stream.js／inventory.js 查詢：回每股認購價（元），沒有設定回 null。
 // 同步函式（補正流程不能等 await）；尚未載入時先用本機值或初始值，載入後自然一致。
 function coGet(code, date) {
-  var m = _coMap || _coLocal() || CO_SEED;
+  var m = _coMap || _coLocal() || {};
   var e = m[String(code)];
   var v = e && e[date];
   return (typeof v === 'number' && v >= 0) ? v : null;
@@ -59,7 +60,7 @@ function coGet(code, date) {
 // 某代號設定過的所有認購價（去重）。年度損益用：
 // 彙總沒有日期，只有「該檔只設過一個單價」時才能確定地還原成本。
 function coPricesOf(code) {
-  var m = _coMap || _coLocal() || CO_SEED;
+  var m = _coMap || _coLocal() || {};
   var e = m[String(code)];
   if (!e) return [];
   var out = [];
