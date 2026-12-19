@@ -98,6 +98,12 @@ var SET_SECTIONS = [
     { key: 'cache-list', title: '本機快取', bodyId: 'params-cache-body',
       desc: '各項快取的大小與更新時間，可個別清除。清除只影響下次載入速度，不會刪掉你的設定',
       render: function () { _setRenderCache(); } }
+  ] },
+  { id: 'sys', title: '系統', rows: [
+    { key: 'version', title: '網站版本資訊', bodyId: 'params-version-body',
+      desc: '線上跑的是哪一版程式、各項資料抓到哪一天。資料變舊不會報錯，所以要看得見',
+      render: function () { if (typeof renderVersion === 'function') renderVersion(); },
+      status: function () { return (typeof verStatus === 'function') ? verStatus() : null; } }
   ] }
 ];
 
@@ -113,7 +119,11 @@ var _setSec = (function () {
 var _setOpen = {}, _setRendered = {};
 var _setQuery = '';
 
-function startParams() { setRender(); }
+function startParams() {
+  // 先畫再補狀態：版本資訊要抓檔案，不能讓整頁等它。
+  setRender();
+  if (typeof verLoad === 'function') verLoad().then(function () { setRender(); });
+}
 
 function setGo(id) {
   _setSec = id; _setQuery = '';
