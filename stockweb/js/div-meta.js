@@ -16,7 +16,10 @@ var DIV_FREQ_OVERRIDE = {
 var DIV_FREQ_NAME = { 1: '月配', 2: '雙月配', 3: '季配', 6: '半年配', 12: '年配' };   // 雙月配：00907、00930（年 6 次）
 
 // ── 官方規格快取 ──
-var DIV_META_LS = 'divest_etfmeta_v1';
+// v2：上櫃費用抓取修正之前存下來的「查無資料」是程式沒去問造成的，不是真的沒有。
+// 沿用舊快取的話，那 45 檔要等 7 天的負快取到期才會重抓，而且每次到期又會因為
+// 同一個原因再存一次。改版本號讓整份重建一次。
+var DIV_META_LS = 'divest_etfmeta_v2';
 var DIV_META_TTL = 30 * 86400000, DIV_META_MISS_TTL = 7 * 86400000;   // 查無資料的也快取 7 天，避免每次進頁都重打
 var _divMeta = (function () { try { return JSON.parse(localStorage.getItem(DIV_META_LS) || '{}') || {}; } catch (e) { return {}; } })();
 function _divMetaSave() { try { localStorage.setItem(DIV_META_LS, JSON.stringify(_divMeta)); } catch (e) {} }
@@ -183,6 +186,16 @@ function _divMetaField(j, name) {
 async function _divMetaFetchOne(code) {
   // TWSE 直連、TPEx 走代理，由 _divViaFetch 依網址自己決定（見該函式的註解）
   var via = function (u) { return _divViaFetch(u, 40000).then(function (r) { return r.json(); }); };
+  // 上市櫃身分只用來決定先問誰，不用來決定問不問。
+  //
+  // 原本的寫法是「合約表沒說它是上櫃，就只問 TWSE，TWSE 說沒有此資料就收工」。
+  // 合約表來自個人持股，評比名冊裡的上櫃 ETF 多半不在裡面，於是整批上櫃 ETF
+  // 的費用永遠查無資料。2026-12-18 實測：瀏覽器快取裡 47 檔標示查無資料的，
+  // 逐一去問，45 檔在 TPEx 查得到、0 檔在 TWSE。那不是沒有資料，是沒去問。
+  //
+  // 後果不只是欄位空白。缺資料時評分會把那一項的權重分攤給其他項，所以債券型
+  // 前 30 名裡有 24 檔只用五項評分、6 檔用六項，同一張排名表兩套基準。實測
+  // 補齊費用之後，債券型前 30 名有 18 檔名次改變，最大位移 5 名。
   var otc = (_contracts[code] && _contracts[code].exchange) === 'OTC';
   if (!otc) {
     var j = await via('https://www.twse.com.tw/rwd/zh/ETF/productContent?id=' + encodeURIComponent(code) + '&response=json');
@@ -190,8 +203,8 @@ async function _divMetaFetchOne(code) {
       return { src: 'TWSE', dist: _divMetaField(j, '收益分配'), mgmt: _divMetaField(j, '管理費'),
         cust: _divMetaField(j, '保管費'), listed: _divMetaField(j, '上市日期') };
     }
-    if (j && /沒有此資料/.test(j.stat || '')) return { src: null };
-    throw new Error('TWSE 回應異常');
+    // TWSE 說沒有這一檔 → 它可能根本就是上櫃的，往下接著問 TPEx，不要收工
+    if (!(j && /沒有此資料/.test(j.stat || ''))) throw new Error('TWSE 回應異常');
   }
   // TPEx 查詢須帶商品類別；依代號尾碼先猜，猜不到再逐類試
   var types = /[BD]$/.test(code) ? ['bond'] : (/A$/.test(code) ? ['active'] : []);
@@ -233,10 +246,10 @@ async function startDivMeta(force) {
   _divMetaBusy = true;
   try {
     if (!(typeof _divRecMap !== 'undefined' && _divRecMap && Object.keys(_divRecMap).length)) {
-      wrap.innerHTML = '<div class="modal-loading">讀取配息紀錄…</div>';
+      waitBegin(wrap, { key: 'dm-recs', normalMs: 8000, label: '讀取配息紀錄' });
       await startDividendEst(false);                // 配息紀錄由股利估算載入（含 TPEx 預告、手動補登）
     }
-    wrap.innerHTML = '<div class="modal-loading">讀取官方 ETF 規格…</div>';
+    waitBegin(wrap, { key: 'dm-spec', normalMs: 4000, label: '讀取官方 ETF 規格' });
     await divMetaLoad(_divMetaCodes(), force);
   } finally { _divMetaBusy = false; }
   renderDivMeta();

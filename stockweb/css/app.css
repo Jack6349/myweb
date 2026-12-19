@@ -159,9 +159,11 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); min-
 .topbar-txf:empty { display: none; }
 .topbar-txf .txf-lb { font-size: 11px; color: var(--text2); }
 .topbar-txf .txf-v { font-size: 14px; font-weight: 700; letter-spacing: normal; font-variant-numeric: tabular-nums; }
-.topbar-totals .tt { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-.topbar-totals .tt-lb { font-size: 14px; color: var(--text2); font-weight: 400; }
-.topbar-totals .tt-v { font-size: 14px; font-weight: 700; letter-spacing: normal; font-variant-numeric: tabular-nums; }
+/* 夜推漲跌的總計框共用同一組規則，不另外寫一份：那一框的要求就是「字級、顏色與頂欄相同」，
+   複製一份數值早晚會其中一邊被改到而另一邊沒跟上。 */
+.topbar-totals .tt, .ocq-tot .tt { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.topbar-totals .tt-lb, .ocq-tot .tt-lb { font-size: 14px; color: var(--text2); font-weight: 400; }
+.topbar-totals .tt-v, .ocq-tot .tt-v { font-size: 14px; font-weight: 700; letter-spacing: normal; font-variant-numeric: tabular-nums; }
 /* 右側不讓它被擠：標題那側的損益表已經有橫向捲動，
    該讓步的是那一側。不寫的話按鈕會被壓成 40px 寬、文字折成兩行突出頂欄。 */
 /* 間距：三顆按鈕自成一組（較緊），與左邊的當日數據、右邊的狀態訊息各拉開 */
@@ -273,6 +275,27 @@ html, body { overflow-x: clip; }
 /* ── 持股庫存表格 ── */
 /* 自身垂直+水平捲動容器；標題列 sticky top:0 相對本容器，不與頂欄打架 */
 .inv-table-wrap { overflow: auto; max-height: calc(100vh - 150px); }
+/* 持股庫存本表：解掉高度上限（與關注股票、評比、新上市、資產統計同一個解法）。
+   原因不是列數太多，是兩條捲軸互相餵養：表格寬度與容器可用寬相等（實測 1579 對 1579），
+   直捲軸一出現就吃掉 15px → 橫捲軸出現 → 再吃掉 15px 高 → 可視高 735 小於內容 740 →
+   直捲軸留著。只差 5px 就卡成兩條捲軸都在。高度上限拿掉後整頁自己捲，迴圈不成立。
+   overflow 一併改 visible，否則容器雖不再垂直捲動，sticky 仍以它為準而完全不黏。 */
+#inv-view > .inv-table-wrap { max-height: none; overflow: visible; }
+/* 視窗放不下表格時才讓它自己橫捲（見 invFitWrap）。html/body 是 overflow-x: clip，
+   不改成 auto 的話右邊欄位會直接被切掉看不到。 */
+#inv-view > .inv-table-wrap.inv-scroll { overflow-x: auto; }
+/* 表頭改黏在「導覽列下緣＋合計列高度」：合計列本身也是 sticky top: --h-chrome，
+   只寫 --h-chrome 兩者會疊在一起。合計列高度會變（一行或兩行），由 invFitWrap 量完寫進
+   --inv-th-top。只挑外層那張表自己的表頭，用後代選取器會連展開的建倉明細表頭一起選到，
+   那張的 sticky 會被推到資料中間。 */
+#inv-view > .inv-table-wrap > .inv-table > thead > tr > th { top: var(--inv-th-top, var(--h-chrome)); }
+/* 加上 inv-scroll 後容器本身又成了捲動容器，sticky 基準從頁面換回容器，
+   偏移值會把表頭往下推進資料裡。這種情況容器沒有高度上限、不垂直捲動，歸零就對了。 */
+#inv-view > .inv-table-wrap.inv-scroll > .inv-table > thead > tr > th { top: 0; }
+/* 22 欄 × 左右各 1px 省下 44px。不省的話表格最小寬 1598，而 1650 視窗扣掉左右留白 56
+   與頁面捲軸 15 只剩 1579，差 19px 就得多一條橫向捲軸。與關注股票那三張同一個做法。 */
+#inv-view > .inv-table-wrap > .inv-table > thead > tr > th,
+#inv-view > .inv-table-wrap > .inv-table > tbody > tr > td { padding-left: 7px; padding-right: 7px; }
 /* 表格共同骨架。原本 8 個表格各自宣告同一組 width + border-collapse。
    字級、tabular-nums、table-layout 等差異留在各自規則裡，沒有合併 —— 它們是真的不同。 */
 .inv-table, .tx-settle-table, .tx-otable, .bid-table, .rs-table,
@@ -293,6 +316,17 @@ html, body { overflow-x: clip; }
 .inv-cchg { opacity: .5; }
 .inv-table tr:hover td { background: var(--bg2); }
 .inv-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* 買進／賣出欄：上下兩行，各自一個小標籤加一個價。
+   行高壓到 1.25，不壓的話兩行把列高從 39 推到 50 以上，十八列就多吃掉兩百多像素。
+   顏色類別與線圖五檔共用同一組語彙（高於昨收紅、低於綠、平盤黃），
+   寫成各自的規則是因為這裡的字級與字重跟那張表不同。 */
+.inv-ba { line-height: 1.25; }
+.iba-r { display: flex; justify-content: flex-end; align-items: baseline; gap: 5px; white-space: nowrap; }
+.iba-k { font-size: 10px; color: var(--text3); }
+.iba-v { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text2); }
+.iba-v.up { color: var(--up); }
+.iba-v.down { color: var(--down); }
+.iba-v.flat { color: var(--accent2); }
 .inv-code { color: var(--accent2); font-weight: 700; }
 /* 漲跌停：代碼欄底色紅(漲停)/綠(跌停)，字色自動對比 */
 .inv-code.lim-up { background: var(--up); }
@@ -364,6 +398,10 @@ html, body { overflow-x: clip; }
 /* 成本殖利率（持股那幾列的預估年配）。跟代號前面的「持」同一個金色，
    兩者是同一件事的兩面。不在數字後面加字：那會把整欄的右對齊打掉。 */
 .es-yoc { color: var(--accent2); cursor: help; }
+/* 規模來源不是交易所總表而是每日淨值檔的那幾列。不換字色：規模這一欄的顏色
+   已經沒有語意可借用，再換一種會被當成大小分級。改用虛線底線標「這格有話要說」，
+   與數字本身的右對齊不衝突。 */
+.es-navfb { cursor: help; border-bottom: 1px dotted var(--text3); }
 /* 表格寬度的真正上限是 main-area 的 max-width 1800 減左右 padding 28，等於 1744px。
    視窗再寬、瀏覽器再縮小都不會超過這個數字，所以判斷「塞不塞得下」要拿 1744 比，
    不是拿量到的視窗寬。目前最寬的是配息資料那張 1691px。 */
@@ -568,9 +606,16 @@ html, body { overflow-x: clip; }
 .news-row { display: flex; align-items: baseline; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .news-time { color: var(--text3); font-size: 12px; white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .news-src { color: var(--accent2); font-size: 11.5px; white-space: nowrap; flex-shrink: 0; background: rgba(240,204,122,.08); border: 1px solid rgba(240,204,122,.25); padding: 1px 8px; border-radius: 6px; }
-.news-title { color: var(--text); text-decoration: none; line-height: 1.5; min-width: 0; }
+/* 標題不用全站的 --text（#e8eef5，偏冷的白）：一整頁都是標題，整片高亮度的冷白看久了刺眼。
+   改成暖米色並調暗一階。暗多少不憑感覺，取自這一頁自己已經有的東西：
+   來源標籤用的強調色對底色是 10.64，這個暖米色是 10.65，兩者亮度相同。
+   也就是標題降到跟旁邊那顆標籤一樣亮，而那顆標籤沒有刺眼的問題。
+   原本是 14.04，--text2 是 7.37，所以這是兩者之間、偏亮的那一階，不是直接掉到次要文字。 */
+.news-title { color: #d9d0b4; text-decoration: none; line-height: 1.5; min-width: 0; }
 a.news-title:hover { color: var(--accent2); text-decoration: underline; }
-.news-prompt-ta { width: 100%; height: 50vh; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; color: var(--text); font-size: 12px; line-height: 1.6; padding: 12px; font-family: Consolas, monospace; resize: vertical; box-sizing: border-box; }
+/* 與新聞標題同一個暖米色、同一個亮度（對底色 11.80）。這一塊是半個畫面高的等寬文字，
+   整片冷白比新聞列表更刺眼。理由與取值依據見上面 .news-title 的註解。 */
+.news-prompt-ta { width: 100%; height: 50vh; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; color: #d9d0b4; font-size: 12px; line-height: 1.6; padding: 12px; font-family: Consolas, monospace; resize: vertical; box-sizing: border-box; }
 
 /* ── 彈窗 ── */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
@@ -836,6 +881,23 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .iq-k { font-size: 12px; color: var(--text2); }
 .iq-v { font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .iq-v.y { color: var(--accent2); }
+/* 漲跌色要寫成 .iq-v.up／.iq-v.down 才生效。單寫 .up／.down 的那兩條在這裡贏不了
+   上一行的 .iq-v，兩者權重相同而 .iq-v 排在後面，所以這塊面板的成交、漲跌、幅度、
+   開高低一直都是白字，掛上去的漲跌顏色從來沒出現過。 */
+.iq-v.up { color: var(--up); }
+.iq-v.down { color: var(--down); }
+/* 漲停、跌停、參考三格改成整格上底色（照券商 App 的做法）。這三個是全日不會變的界線，
+   其餘格子是會跳動的即時數字；用底色而不是文字顏色，掃的時候一眼就分得出哪些是框、
+   哪些是現在的狀態，不必先讀標籤。
+   底色取自原本就在用的漲跌色與強調色，疊 24% 在卡片底色上，不另外發明顏色。
+   疊完是 #4e2c37／#1a4c3a／#484435，三者彼此分得開，也和一般格子的 #16202e 分得開。
+   數字改白色：紅底配紅字對比掉到四點多，讀不動；底色已經帶了漲跌的語意，
+   數字不必再重複一次。白字對這三個底是 12.07／9.82／9.75，都過 AA。 */
+.iq-cell.iq-lim-up { background: #4e2c37; }
+.iq-cell.iq-lim-down { background: #1a4c3a; }
+.iq-cell.iq-ref { background: #484435; }
+.iq-cell.iq-lim-up .iq-k, .iq-cell.iq-lim-down .iq-k, .iq-cell.iq-ref .iq-k { color: var(--text); }
+.iq-cell.iq-lim-up .iq-v, .iq-cell.iq-lim-down .iq-v, .iq-cell.iq-ref .iq-v { color: #fff; }
 @media (max-width: 740px) { .iq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* 買賣五檔 */
@@ -916,10 +978,28 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
    所以同一欄在不同列的位置永遠不一樣。改成固定欄寬的 grid，欄位名只留在表頭。
    窄螢幕用橫向捲動而不是換行：對齊就是這次要的東西，換行等於只有桌機做到。 */
 .divest-stocks { overflow-x: auto; }
-.divest-hrow, .divest-stock { min-width: 930px; }
+.divest-hrow, .divest-stock { min-width: 1314px; }
 .divest-hrow, .divest-shead {
   display: grid; align-items: center; gap: 0 10px;
-  grid-template-columns: 72px minmax(120px, 1fr) 72px 64px 100px 92px 152px 88px 88px 20px; }
+  /* 配息頻率留到 150px：補齊後最長的是雙月配六個月份再加星號 */
+  grid-template-columns: 72px minmax(110px, 1fr) 62px 78px 150px 60px 98px 108px 152px 86px 86px 86px 20px; }
+/* 配息月份：接在頻率後面，字小一階，是補充不是主詞 */
+.divest-fmo { margin-left: 3px; font-size: 11px; color: var(--text3); }
+/* 推算出來的月份：用記號而不是亮度區分。近期除息那一欄的暗色是「尚未公告」，
+   同一列並排兩種暗色會把兩個意義混在一起 */
+.divest-fmo-d { color: var(--text2); }
+.divest-trend { font-size: 12px; }
+.divest-dir { font-size: 12px; font-variant-numeric: tabular-nums; }
+.divest-dirp { margin-left: 2px; font-weight: 700; }
+.divest-dirp-dn { color: #e0b020; }
+.divest-dirp-up { color: var(--accent2); }
+.divest-dirp-flat { color: var(--text); }
+/* 近期除息：本月的用正常亮度，下次已公告與推算的調暗一階 */
+.divest-exdim { opacity: .62; }
+.divest-exv { color: var(--accent2); font-weight: 700; }
+/* 底線＝每股金額已公告，不會再變 */
+.divest-exv-fix { text-decoration: underline; text-underline-offset: 2px; }
+.divest-yr12 { font-size: 12px; color: var(--accent); font-weight: 700; }
 .divest-freq { font-size: 12px; color: var(--text2); }
 .divest-hrow { padding: 6px 2px; font-size: 11px; color: var(--text3);
   border-bottom: 1px solid var(--border-strong); }
@@ -941,7 +1021,8 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .divest-chev { color: var(--text3); text-align: center; }
 .divest-detail { padding: 2px 0 10px 8px; border-left: 2px solid var(--border-strong); margin: 0 0 8px 4px; font-size: 12px; }
 .divest-drow { display: flex; gap: 10px; padding: 2px 0; color: var(--text2); font-variant-numeric: tabular-nums; }
-.divest-dm { width: 34px; }
+/* 34 改 52：明年那幾列的發放月要帶年份（27/1月），34 放不下 */
+.divest-dm { width: 52px; }
 .divest-dex { width: 48px; }
 .divest-dpay { width: 48px; }
 .divest-dps { width: 56px; text-align: right; }
@@ -953,6 +1034,9 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 .divest-drow.dv-act .divest-dm, .divest-drow.dv-est .divest-dm { color: var(--text2); }
 .divest-drow.dv-act .divest-dtot { color: var(--down); font-weight: 700; }
 .divest-drow.dv-est .divest-dtot { color: var(--accent2); font-weight: 700; }
+/* 明年已公告的那幾列：與今年之間畫一條線，不另外上色。
+   這些列的狀態欄已經寫明是公告的，再換一種顏色會跟綠（已領）黃（預估）打架。 */
+.divest-drow.dv-next + .divest-drow:not(.dv-next) { border-top: 1px dashed var(--border); margin-top: 3px; padding-top: 4px; }
 .divest-dhead { color: var(--text3) !important; font-size: 11px; }
 
 /* ── 表頭排序：整欄可點，單一箭頭指示狀態（點擊區＝整格，避免誤點小三角）── */
@@ -1097,6 +1181,18 @@ th .rs-b-sub { color: var(--text3); font-size: 10px; }
 .np-h-ok, .np-h-safe { border: 1px solid var(--dn); color: var(--dn); }
 .np-h-na { color: var(--text3); }
 .np-h-n { font-size: 10px; color: var(--text3); margin-left: 4px; }
+/* 單一標的的價格停更標記。不用紅綠：這兩個顏色在本站一律是漲跌，拿來標狀態會誤讀。
+   黃色是既有的警示色（--accent2），與總經警示同一套語彙。 */
+.np-lag {
+  font-size: 10px; margin-left: 4px; padding: 0 4px; border-radius: 3px;
+  color: var(--accent2); border: 1px solid var(--accent2); white-space: nowrap;
+}
+/* 已終止上市櫃。灰色不是警示：這檔不是要等資料補上，是永遠不會再有，
+   跟停更要分開看，所以不給它警示色。 */
+.np-dead {
+  font-size: 10px; margin-left: 4px; padding: 0 4px; border-radius: 3px;
+  color: var(--text3); border: 1px solid var(--text3); white-space: nowrap;
+}
 .dm-dim { color: var(--text3); font-size: 11px; }
 .rs-bond-list { margin: 0; padding-left: 22px; font-size: 13px; color: var(--text); line-height: 1.9; }
 .rs-bond-list li { padding-left: 2px; }
@@ -1680,6 +1776,10 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 /* 填息率只留次數比，百分比刪掉。次數比本來是被壓暗的配角，
    現在它是那一欄唯一的數字，要跟其他欄一樣亮。 */
 .es-fratio { color: var(--text); font-variant-numeric: tabular-nums; }
+/* 資料完整度旗標。這一頁的紅綠是漲跌，所以狀態只能用黃色，
+   不然「紅色」會被當成下跌而不是警示。 */
+.es-dflag { color: var(--warn, #e0a200); margin-left: 4px; font-size: 12px; cursor: help; }
+.es-dflag-txt { color: var(--warn, #e0a200); font-size: 12px; cursor: help; white-space: nowrap; }
 .es-new-title { margin-top: 18px; }
 
 /* ══════════ 下單（order.js）══════════ */
@@ -2225,7 +2325,12 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .pv-mzero { stroke: var(--text3); stroke-width: 1; stroke-dasharray: 3 4; opacity: .7; }
 
 /* ── 發放日曆（本月＋下月，上下排）── */
-.rf-cal-wrap { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+/* 本月與下月左右並排。auto-fit 不寫斷點：容器放不下兩欄（每欄至少 420px）
+   就自己疊回上下，左選單展開或收合都不必各設一次。
+   上限 1400 是因為左選單展開後內容區約 1396，再寬也用不到，
+   而不設上限的話在更寬的螢幕上格子會拉到一格比一格空。 */
+.rf-cal-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px; max-width: 1400px; align-items: start; }
 .rf-cal-mon { border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); padding: 10px 12px 12px; }
 .rf-cal-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 .rf-cal-ym { font-size: 14px; font-weight: 600; color: var(--text); }
@@ -2237,13 +2342,21 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .rf-cal-cell { min-height: 46px; border-radius: 6px; padding: 3px 5px; background: var(--bg3);
   display: flex; flex-direction: column; gap: 1px; }
 .rf-cal-cell.out { background: none; }
-/* 今天只標日期數字，不用外框：外框已經是「發放日為推估」的意思，
+/* 今天只標日期數字，不用外框：外框已經是「還沒入帳」的意思，
    兩者都用橘色系會被讀成「有框卻沒內容＝壞掉」 */
 .rf-cal-cell.today .rf-cal-d { color: var(--bg); background: var(--accent2);
   border-radius: 8px; padding: 0 6px; font-weight: 700; align-self: flex-start; }
-/* 實色＝已公告發放日；外框＝發放日為推估 */
+/* 三種狀態，依確定程度由高到低：
+   實色＝錢已經進來；實線框＝發放日已公告，還沒到；虛線框＝發放日是推出來的。
+   原本只有實色與實線框兩種，而且分法是「有沒有發生在今天之前」，
+   跨年那一格整片都還沒發，已公告的會跟純推估的長得一樣。
+   虛線用 outline 不用 border：border 會把格子撐大 1px，outline 不佔版面。 */
 .rf-cal-cell.act { background: color-mix(in srgb, var(--down) 22%, var(--bg3)); }
-.rf-cal-cell.est { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--accent); }
+.rf-cal-cell.ann { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--accent); }
+.rf-cal-cell.est { background: var(--bg3);
+  outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px; }
+/* 推估的金額壓暗一階：同一張日曆上，確定的數字與推出來的數字不該一樣搶眼 */
+.rf-cal-cell.est .rf-cal-amt { color: var(--text2); }
 .rf-cal-d { font-size: 11px; color: var(--text3); }
 .rf-cal-amt { font-size: 13px; font-weight: 700; color: var(--text);
   font-variant-numeric: tabular-nums; line-height: 1.2; }
@@ -2650,7 +2763,13 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
    430px 時 00934 那一列就已經要 441px，數字會壓出圓角邊框外面。
    多出來的寬度從圖那邊拿，圖是彈性欄，少 40px 不影響它讀得出來。 */
 .ovc-side { width: 470px; flex: none; display: flex; flex-direction: column; gap: 6px; }
-.ovc-main { flex: 1; min-width: 0; }
+/* 圖黏在畫面上：清單有二十幾列，往下捲找到一檔點下去之後，圖還在旁邊，
+   不必再捲回去看。不是把清單改成自己的捲動區，那會多一個捲動容器，
+   這個專案在這件事上吃過虧（見上面表頭 sticky 的註解）。
+   top 用導覽列的下緣，與全站其他黏住的東西同一個基準。
+   align-self 要寫出來：父層是 flex，預設 stretch 會讓這一欄長到跟清單一樣高，
+   高度等於父層的話 sticky 永遠不會觸發。 */
+.ovc-main { flex: 1; min-width: 0; position: sticky; top: calc(var(--h-chrome) + 8px); align-self: flex-start; }
 
 /* 一列講完三件事：哪一檔、要掛在哪個價、現在多少錢 */
 .ovc-row { position: relative; display: block; width: 100%; text-align: left;
@@ -2834,6 +2953,8 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 @media (max-width: 1100px) {
   .ovc-wrap { flex-direction: column; }
   .ovc-side { width: 100%; }
+  /* 疊成上下兩段之後圖在清單下面，再黏住就會蓋住清單 */
+  .ovc-main { position: static; }
 }
 
 .ovc-bar { position: relative; height: 26px; margin: 0 8px; }
@@ -3454,6 +3575,14 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .hd-t td, .hd-t th { padding-left: 3px; padding-right: 3px; }
 /* 基準是文字欄，長短不一，固定寬度才不會把右邊整排數字推歪 */
 .hd-bench { white-space: nowrap; font-size: 12px; min-width: 96px; }
+/* 與買進時落差：上面是差額、下面一行小字是基準與涵蓋範圍。
+   兩行塞一格是因為這張表在 1650 視窗本來就要橫捲，拆成兩欄會更長。
+   不用紅綠：這一頁的紅綠是漲跌，配息變差借過來會讀成「跌了」。 */
+.hd-bg { line-height: 1.25; }
+.hd-bg-dn { color: #e0b020; font-weight: 700; }
+.hd-bg-up { color: var(--accent2); font-weight: 700; }
+.hd-bg-fl { color: var(--text); }
+.hd-bg-s { font-size: 10.5px; color: var(--text3); white-space: nowrap; }
 .hd-role { background: var(--bg3); color: var(--text); border: 1px solid var(--border);
   border-radius: 4px; font-size: 12px; padding: 1px 2px; cursor: pointer;
   color-scheme: dark; }
@@ -3505,6 +3634,9 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-dir-flat, .dt-dir-na { color: var(--text3); }
 .dt-few { font-size: 11px; color: var(--text3); margin-left: 4px; }
 .dt-cutp { font-size: 11px; margin-left: 2px; font-variant-numeric: tabular-nums; }
+/* 配息頻率與月份：卡片標頭的輔助資訊，用與「幾期」同一階的字級，不跟著放大到 18px，
+   否則一行放不下三個年配 */
+.dt-freq { font-size: 15px; color: var(--text2); margin-left: 8px; }
 
 /* 配息變化：卡片標題列除名稱外一律放大加亮，與代號同級 */
 .dt-card .es-dhead { font-size: 18px; color: var(--text); }
@@ -3518,16 +3650,88 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .dt-dir-dn2 { color: #e0b020; }
 .dt-dir-up2 { color: var(--text2); }
 
-/* 配息變化：等待與讀取的進度 */
-.dt-wait { padding: 18px 4px; color: var(--text2); font-size: 14px; text-align: center; }
-.dt-prog { height: 6px; border-radius: 3px; background: var(--line); margin: 10px auto; max-width: 320px; overflow: hidden; }
-.dt-prog i { display: block; height: 100%; background: var(--accent2); transition: width .3s; }
-.dt-prog-warn i { background: #e0b020; }
-.dt-wait-t { font-variant-numeric: tabular-nums; }
+/* 等待與讀取的進度（全站共用）。原本只有配息變化那一頁有，類別名沿用它的前綴，
+   推到全站之後名字就不對了，所以改成 wait-，舊名字留著當別名避免漏改。
+   條子滿格變黃不變紅：這幾頁的紅綠是漲跌，借來標狀態會讀成跌了。 */
+.wait-box, .dt-wait { padding: 18px 4px; color: var(--text2); font-size: 14px; text-align: center; }
+.wait-prog, .dt-prog { height: 6px; border-radius: 3px; background: var(--line); margin: 10px auto; max-width: 320px; overflow: hidden; }
+.wait-prog i, .dt-prog i { display: block; height: 100%; background: var(--accent2); transition: width .3s; }
+.wait-prog-warn i, .dt-prog-warn i { background: #e0b020; }
+.wait-t, .dt-wait-t { font-variant-numeric: tabular-nums; }
+.wait-note { margin-top: 4px; color: var(--text3); font-size: 13px; }
 .dt-card-flat { padding: 10px 14px; }
 .dt-card-flat .es-dhead { border-bottom: 0; margin: 0; padding: 0; }
 .dt-late { color: #e0b020 !important; }
 
+/* ── 重疊矩陣 ──
+   橫軸縱軸都是持股清單，格子是兩檔的權重重疊度。
+   底色用單一色相的深淺，不用紅綠：這幾頁的紅綠是漲跌，
+   借過來會讓「重疊高」讀成「跌了」。 */
+.ovm-t { table-layout: fixed; }
+.ovm-t th, .ovm-t td { padding-left: 6px; padding-right: 6px; }
+/* 左緣代號欄凍結，做法與月份總覽那張表一致 */
+.ovm-t .ovm-r, .ovm-t .ovm-corner { position: sticky; left: 0; width: 72px;
+  background: var(--bg2); text-align: left; font-weight: 600; color: var(--text);
+  z-index: var(--z-table); }
+.ovm-t thead .ovm-corner { background: var(--bg3); color: var(--text3); font-weight: 400;
+  z-index: var(--z-table-tl); }
+.ovm-t tbody tr:hover .ovm-r { background: var(--bg3); }
+.ovm-t .ovm-h { cursor: pointer; width: 66px; }
+.ovm-t .ovm-h:hover { color: var(--accent2); }
+.ovm-t .ovm-on { color: var(--accent3); }
+.ovm-t .ovm-self { color: var(--text3); text-align: center; }
+/* 平均欄：排序依據要看得見，與格子區隔開 */
+.ovm-t .ovm-avg { width: 62px; border-left: 1px solid var(--border-strong);
+  color: var(--accent2); font-weight: 600; }
+.ovm-t .ovm-na { color: var(--text3); }
+/* 右上半不畫。留白本身就是刻度，不加框線也不加底色 */
+.ovm-t .ovm-blank { background: transparent; border-color: transparent; }
+/* 深淺五階。色相固定，只動不透明度，所以深淺的順序一眼讀得出來，
+   不需要對照圖例才知道哪個比較重。 */
+.ovm-c.ovm-l0 { background: transparent; }
+.ovm-c.ovm-l1 { background: rgba(90,169,255,.10); }
+.ovm-c.ovm-l2 { background: rgba(90,169,255,.22); }
+.ovm-c.ovm-l3 { background: rgba(90,169,255,.38); }
+.ovm-c.ovm-l4 { background: rgba(90,169,255,.58); color: #fff; font-weight: 700; }
+.ovm-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: 12px; color: var(--text2); margin: 0 0 10px; }
+.ovm-lg { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.ovm-lg i { display: inline-block; width: 22px; height: 12px; border-radius: 2px;
+  border: 1px solid var(--border); }
+.ovm-btn-on { background: rgba(90,169,255,.18); border-color: rgba(90,169,255,.5); color: var(--accent3); }
+/* 共同檔數：換成青色，與重疊度的藍分開。同一個色相會讓人以為兩欄的深淺
+   可以互相對照，但一個是權重百分比、一個是檔數，刻度不同。 */
+.ovm-n.ovm-n0 { background: transparent; }
+.ovm-n.ovm-n1 { background: rgba(127,200,219,.10); }
+.ovm-n.ovm-n2 { background: rgba(127,200,219,.22); }
+.ovm-n.ovm-n3 { background: rgba(127,200,219,.38); }
+.ovm-n.ovm-n4 { background: rgba(127,200,219,.58); color: var(--on-light); font-weight: 700; }
+/* 排行榜：只有四欄，撐滿整個版面寬的話，重疊度那一格的底色會變成一條橫槓，
+   看起來像長條圖，而它量的是深淺不是長度。所以表格縮到內容寬。 */
+.ovm-rk { width: auto; }
+.ovm-rk .ovm-no { width: 48px; color: var(--text3); }
+.ovm-rk .ovm-pair { width: 160px; font-variant-numeric: tabular-nums; }
+.ovm-rk th:nth-child(3), .ovm-rk td:nth-child(3) { width: 96px; }
+.ovm-rk th:nth-child(4), .ovm-rk td:nth-child(4) { width: 96px; }
+.ovm-rk .ovm-x { color: var(--text3); margin: 0 6px; }
+
+/* ── 夜推漲跌 ── */
+/* 總計框：一條橫列，與頂欄那一條同樣的字級與顏色（規則共用，見上面 .tt）。
+   窄視窗時橫向捲動，不折行：折了之後標籤與數值會拆到兩行，對不起來。 */
+.ocq-tot { display: flex; align-items: baseline; gap: 18px; flex-wrap: nowrap; overflow-x: auto;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px; margin: 0 0 10px; }
+.ocq-tot::-webkit-scrollbar { height: 6px; }
+/* 費半與 HYG 後面的時刻／日期：壓到次要，它是「這個數字是哪一刻的」，不是數字本身 */
+.ocq-at { font-size: 11px; color: var(--text3); margin-left: 5px; }
+/* 代入與算出時刻的註記靠右，與前面的數字拉開 */
+.ocq-note { font-size: 11px; color: var(--text3); margin-left: auto; padding-left: 14px; white-space: nowrap; }
+/* 推估那五欄：整組壓一層暗底，與左邊的即時數字分開。
+   不另外換字色：漲跌紅綠與含息的顏色在這五欄代表同一件事，換掉就要重學一次。 */
+.ocq-table th.ocq-e, .ocq-table td.ocq-e { background: rgba(0, 0, 0, .22); }
+/* 第一欄的左邊畫一條線，讓「從這裡開始是推估」有個明確的起點。
+   這條線掛在自己的類別上，不用欄位序號：序號會在左半邊加減欄位時默默錯位。 */
+.ocq-table th.ocq-e1, .ocq-table td.ocq-e1 { border-left: 1px solid var(--border-strong); }
 /* ── 衛星 ETF 評比（V2）────────────────────────────────────────────── */
 /* 表格寬度上限 min(1800, 視窗) − 56：使用者 75% 顯示，可用寬約 1650。 */
 .sat-head { margin: 8px 0 10px; font-size: 13px; color: var(--text2); }

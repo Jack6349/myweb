@@ -1082,6 +1082,9 @@ async function _ovLoadSoxLive() {
   // 標台灣時間，與卡上夜盤的時刻同一個時區才比得起來
   _ovSoxLive = {
     r: (lastC / ref - 1) * 100,
+    // 指數點數本身也留著。原本只留漲跌幅，夜推漲跌那一頁要在總計列印出「費半 7,215.34 ▼1.82%」，
+    // 只有百分比的話還得再抓一次同一份資料。
+    px: lastC, ref: ref,
     at: new Date((lastT + 8 * 3600) * 1000).toISOString().slice(11, 16),
     open: live
   };

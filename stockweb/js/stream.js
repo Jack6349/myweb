@@ -24,6 +24,8 @@ function showView(name) {
   if (_curView === 'topconst' && name !== 'topconst' && typeof stopTopConst === 'function') stopTopConst();
   // 離開即時行情 → 退訂下段成分股的 tick
   if (_curView === 'stream' && name !== 'stream' && typeof stopStreamOthers === 'function') stopStreamOthers();
+  // 離開持股庫存 → 把買賣掛單的訂閱還回去（只有那一頁在看，長期占著沒有意義）
+  if (_curView === 'inv' && name !== 'inv' && typeof invStopBidAsk === 'function') invStopBidAsk();
   // 離開關注股票 → 退訂該頁新訂閱的 tick
   if (_curView === 'watch' && name !== 'watch' && typeof stopWatch === 'function') stopWatch();
   // 離開股利估算 → 換股比歷程停止累積，退訂它為買入腳補訂的 tick
@@ -447,6 +449,9 @@ async function refreshPositions() {
       startDividendEst(false).catch(function (e) { hush('stream', e); });
     }
     if (typeof loadInvSettle === 'function') loadInvSettle();   // 成交後待交割金額跟著變
+    // 交易資訊的台幣交割同理，而且要等到這一拍才抓得到正確數字（券商記帳有延遲）。
+    // 只有人在那一頁時才抓，不在就省下一次限流名額，進頁時本來就會重抓。
+    if (_curView === 'txinfo' && typeof loadSettleBox === 'function') loadSettleBox();
     console.log('[positions] 委託事件重抓完成：' + _positions.length + ' 檔');
   } catch (e) {
     // 重抓失敗（如券商暫時查無資料）→ 還原原快取，等下次事件再試

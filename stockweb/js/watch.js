@@ -351,6 +351,7 @@ function wtOnShares() {
     else if (_wtTab === 'act') { if (typeof renderWatchAct === 'function') renderWatchAct(); }
     else if (_wtTab === 'screen') { if (typeof renderEtfScreen === 'function') renderEtfScreen(); }
     else if (_wtTab === 'new') { if (typeof renderEtfNew === 'function') renderEtfNew(); }
+    else if (_wtTab === 'ovchg') { if (typeof renderOvChg === 'function') renderOvChg(); }
     else renderWatch();
   } catch (e) { hush('watch', e); }
 }
@@ -462,6 +463,8 @@ function _wtRowHtml(code, opt) {
 // SSE tick：單列即時更新
 function renderWatchRow(code) {
   code = String(code);
+  // 夜推漲跌那一頁的同一列也要跟著跳：左半邊是即時數字，右半邊的推估讀快取不重算
+  if (typeof ocqOnTick === 'function') ocqOnTick(code);
   _wtRedrawRow(document.getElementById('wt-tr-' + code), code, null);
   // 近期關注那張表也要跟著動：同一檔可能同時在兩份清單裡
   if (typeof _wnRowHtml === 'function') _wtRedrawRow(document.getElementById('wn-tr-' + code), code, _wnRowHtml);
@@ -485,7 +488,7 @@ async function wtOpenDiv(code) {
   document.getElementById('detail-modal').style.display = 'flex';
   var c = _contracts[code];
   title.textContent = code + ' ' + ((c && c.name) || '') + ' — 除息紀錄（近 ' + WT_YEARS + ' 年）';
-  body.innerHTML = '<div class="modal-loading">讀取配息資料…</div>';
+  waitBegin(body, { key: 'watch-div', normalMs: 5000, label: '讀取配息資料' });
 
   var recs = [];
   try { if (typeof _divGetRecs === 'function') recs = await _divGetRecs(code); } catch (e) { hush('watch', e); }
@@ -547,12 +550,12 @@ var WT_TAB_LS = 'watch_tab_v1';
 function wtRestoreTab() {
   var t = null;
   try { t = localStorage.getItem(WT_TAB_LS); } catch (e) {}
-  if (/^(list|near|bond|act|screen|new|hold)$/.test(t || '') && t !== 'list') wtShowTab(t);
+  if (/^(list|near|bond|act|screen|new|hold|ovm|ovchg)$/.test(t || '') && t !== 'list') wtShowTab(t);
 }
 function wtShowTab(tab) {
   _wtTab = tab;
   try { localStorage.setItem(WT_TAB_LS, tab); } catch (e) {}
-  ['list', 'near', 'bond', 'act', 'screen', 'new', 'sat', 'hold'].forEach(function (t) {
+  ['list', 'near', 'bond', 'act', 'screen', 'new', 'sat', 'hold', 'ovm', 'ovchg'].forEach(function (t) {
     var b = document.getElementById('wt-subtab-' + t);
     if (b) b.classList.toggle('active', t === tab);
   });
@@ -569,6 +572,10 @@ function wtShowTab(tab) {
   if (sw) sw.style.display = (tab === 'sat') ? '' : 'none';
   var hw = document.getElementById('wt-hold-wrap');
   if (hw) hw.style.display = (tab === 'hold') ? '' : 'none';
+  var ow = document.getElementById('wt-ovm-wrap');
+  if (ow) ow.style.display = (tab === 'ovm') ? '' : 'none';
+  var cw = document.getElementById('wt-ovchg-wrap');
+  if (cw) cw.style.display = (tab === 'ovchg') ? '' : 'none';
   if (tab === 'near') { if (typeof startWatchNear === 'function') startWatchNear().catch(function (e) { hush('watch', e); }); }
   else if (tab === 'new') { if (typeof startEtfNew === 'function') startEtfNew(false); }
   else if (tab === 'screen') { if (typeof startEtfScreen === 'function') { renderEtfScreen(); startEtfScreen(false); } }
@@ -579,6 +586,10 @@ function wtShowTab(tab) {
   // 衛星評比：資料是靜態檔（data/sat-rank.json），不走代理也不佔配額，進頁就讀。
   else if (tab === 'sat') { if (typeof startSat === 'function') startSat(false); }
   else if (tab === 'hold') { renderHoldings(); startHoldings(false); }
+  // 重疊矩陣：名單與持股評比共用同一份每日快取，所以只在手上沒有時才抓
+  else if (tab === 'ovm') { if (typeof startOvMatrix === 'function') startOvMatrix(false); }
+  // 夜推漲跌：要夜盤與各檔日線，第一次進頁要等，所以同樣只在切過來時才跑
+  else if (tab === 'ovchg') { if (typeof startOvChg === 'function') startOvChg(false); }
   else renderWatch();
 }
 

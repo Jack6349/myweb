@@ -11,7 +11,14 @@
 //   第一輪（全部）：一年含息 25、近 12 月殖利率 25、一年價格成長 15、規模 10
 //   第二輪（前 30）：再加上 填息率 20、內扣費用 5 → 取前 20 名顯示
 // 排除：槓桿／反向（L、R 尾碼或名稱含正向、反向、倍）、期貨／商品等其他型（U 尾碼）、上市未滿一年（缺一年前收盤）。
-var ES_LS = 'etf_screen_v1';          // { day, base }：第一輪基本資料（每日一次）
+// 這份快取每天只重建一次，判斷依據只有日期。所以「怎麼建」的規則改了的時候，
+// 當天已經建好的那份不會重建，程式換了新的照樣讀舊的——2026-12-14 補交易所總表
+// 漏掉的 ETF 那次就是這樣：我這邊強制重建看到數字，使用者那邊整排還是空的。
+// 規則一改就把這個名字往上加一版，舊的直接作廢。
+var ES_LS = 'etf_screen_v2';          // { day, base }：第一輪基本資料（每日一次）
+// 換版之後舊名字那份就沒人讀了，但它是整份全市場資料、上百 KB，
+// 留著會一直占空間直到瀏覽器自己清。開頁時刪掉。
+try { localStorage.removeItem('etf_screen_v1'); } catch (e) {}
 var ES_FILL_LS = 'etf_screen_fill_v1'; // { day, map: { code: {n, filled, days} } }：填息結果（每日一次）
 var ES_SORT_LS = 'etf_screen_sort_v1';
 var ES_TOP1 = 30, ES_TOP = 20;
@@ -51,6 +58,19 @@ function _esRocToIso(txt) {
 }
 
 // 某日（遇假日往前找，最多 7 天）全部 ETF 收盤：{ code: {c, n, mkt} }
+
+// 往前推 n 個日曆月。日期超過目標月份天數時收斂到該月最後一天
+// （2024-02-29 往前 12 個月是 2023-02-28，不是 2023-03-01）。
+function _esMonthsBack(iso, n) {
+  var p = String(iso).split('-');
+  var y = +p[0], m = +p[1], d = +p[2];
+  var tm = m - n, ty = y;
+  while (tm <= 0) { tm += 12; ty -= 1; }
+  var last = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+  if (d > last) d = last;
+  return ty + '-' + ('0' + tm).slice(-2) + '-' + ('0' + d).slice(-2);
+}
+
 async function _esClosesNear(iso) {
   var t = Date.parse(iso);
   var tries = async function (fn) { for (var a = 0; a < 3; a++) { try { var v = await fn(); if (v) return v; } catch (e) { hush('etf-screen', e); } } return null; };
@@ -77,7 +97,7 @@ async function _esClosesNear(iso) {
       tb2.data.forEach(function (x) { if (/^00/.test(x[0])) { var c = _esNum(x[2]); if (c) o[x[0]] = { c: c, n: String(x[1]).trim(), mkt: 'OTC' }; } });
       return o;
     }) || {};
-    return { day: _esIso(d), map: Object.assign({}, tse, otc), otcOk: Object.keys(otc).length > 0 };
+    return { day: _esIso(d), map: Object.assign({}, tse, otc), otcOk: Object.keys(otc).length > 0, at: t - k * 86400000 };
   }
   return { day: null, map: {} };
 }
@@ -120,12 +140,24 @@ async function _esDivs(todayIso) {
 }
 
 // 第一輪：全市場基本資料（每日快取）
+// ── 全市場重建的等待進度 ──
+// 這是全站最久的一段等待：三個階段都要經過 GAS 代理去抓交易所的資料。
+// 各段的毫秒數先放估計值，實際跑過一次就改用這台機器量到的中位數（見 wait.js）。
+// 不平均分成三段：三段的長度差很多，平均分會讓條子在某一格停住不動。
+var ES_LOAD_T = [
+  { lb: '讀取全市場 ETF 規模與淨值', key: 'es-base-mis', ms: 9000 },
+  { lb: '讀取收盤價（今天、半年前、一年前）', key: 'es-base-closes', ms: 14000 },
+  { lb: '讀取近 12 個月除息紀錄', key: 'es-base-divs', ms: 12000 }
+];
+var _esLoadH = null;
+function _esLoadStop(ok) { if (_esLoadH) { _esLoadH.done(ok === true); _esLoadH = null; } }
+
 async function _esLoadBase(force) {
   var today = _divTwDate().iso;
   if (!force) {
     try { var c = JSON.parse(localStorage.getItem(ES_LS) || 'null'); if (c && c.day === today && c.base) return c.base; } catch (e) {}
   }
-  _esMsg = '讀取全市場 ETF 規模與淨值…'; renderEtfScreen();
+  _esMsg = ES_LOAD_T[0].lb + '…'; _esLoadStop(false); renderEtfScreen();
   // GAS 偶發「無法開啟網址」→ 重試 3 次（間隔 2 秒）
   var mis = null, misErr = null;
   var WAITS = [2000, 4000, 8000, 8000];              // 共 5 次、最多多等約 22 秒；最後一次失敗不再等
@@ -146,23 +178,86 @@ async function _esLoadBase(force) {
     });
   });
   var t = Date.parse(today), DAY = 86400000;
-  _esMsg = '讀取收盤價（今天、半年前、一年前）…'; renderEtfScreen();
+  _esMsg = ES_LOAD_T[1].lb + '…'; if (_esLoadH) _esLoadH.stage(1); renderEtfScreen();
   var now = await _esClosesNear(today);
-  var m6 = await _esClosesNear(_esIso(t - 182 * DAY));
-  var m12 = await _esClosesNear(_esIso(t - 365 * DAY));
-  _esMsg = '讀取近 12 個月除息紀錄…'; renderEtfScreen();
-  var dv = await _esDivs(today);
+  await _esNavTopUp(list, now.map);
+  await _esLoadListed();
+  var _d0 = now.day || today;
+  var _nom6 = _esMonthsBack(_d0, 6), _nom12 = _esMonthsBack(_d0, 12);
+  var m6 = await _esClosesNear(_nom6);
+  var m12 = await _esClosesNear(_nom12);
+  // 名義基準日當天沒有成交的標的要能往前找，最多三個交易日。回溯的單位是
+  // 交易日不是日曆日，所以沿用 _esClosesNear 自己的找法。
+  var _back = async function (p) {
+    var out = [], at = p.at;
+    for (var b = 0; b < 3 && at; b++) {
+      var q = await _esClosesNear(_esIso(at - 86400000));
+      if (!q.day) break;
+      out.push({ day: q.day, map: q.map });
+      at = q.at;
+    }
+    return out;
+  };
+  var back12 = await _back(m12), back6 = await _back(m6);
+  _esMsg = ES_LOAD_T[2].lb + '…'; if (_esLoadH) _esLoadH.stage(2); renderEtfScreen();
+  var dv = await _esDivs(now.day || today);
   // 除息紀錄有任一段抓失敗（常見：TPEx 經 GAS 逾時）→ 缺的代號沿用最後一次完整資料，
   // 否則上櫃 ETF（00984D 等）整批沒有配息，殖利率、含息報酬全部失真
   if (!dv.ok) {
     var lg = _esLastGood();
     if (lg && lg.divs) Object.keys(lg.divs).forEach(function (c) { if (!dv.map[c]) dv.map[c] = lg.divs[c]; });
   }
-  var base = { day: today, d0: now.day, d6: m6.day, d12: m12.day, list: list, c0: now.map, c6: m6.map, c12: m12.map, divs: dv.map };
+  _esLoadStop(true);
+  var base = { day: today, d0: now.day, d6: m6.day, d12: m12.day, list: list, c0: now.map, c6: m6.map, c12: m12.map, divs: dv.map,
+               nom6: _nom6, nom12: _nom12, back6: back6, back12: back12 };
   if (dv.ok && now.otcOk && m6.otcOk && m12.otcOk) {
     try { localStorage.setItem(ES_LS, JSON.stringify({ day: today, base: base })); } catch (e) {}
   }
   return base;
+}
+
+// ── 交易所總表漏掉的 ETF：用每日淨值檔補回來 ──
+//
+// 右邊那一整排指標的起點是交易所那份全市場 ETF 總表。不在總表裡的，
+// 下面算指標時整檔跳過，結果不是少幾個數字，而是整列從排名、殖利率、填息
+// 一路空到規模，股利估算、趨勢評估、持股評比、新上市、近期關注也跟著一起空。
+//
+// 2026-12-14 實測：總表 368 檔，少了 00996A、00921、00932、00943、00957B、00847B。
+// 前五檔都是兆豐發行，但同為兆豐的 00690 在表裡，所以不是整家被排除，
+// 是那份表自己漏。00847B 連收盤價都沒有（已下市），補了也會在下一關被濾掉。
+//
+// 每日淨值檔這幾檔都有受益權單位數與淨值，拿來補。兩個刻意的取捨：
+//
+// 規模用「單位數 × 當日收盤價」，不是其他檔用的「單位數 × 淨值」。
+// 淨值檔落後兩到三個交易日：2026-12-14 最新淨值停在 12/09 的 9.42，當天收 8.66。
+// 這批平時折溢價在 ±1% 以內，用收盤價頂多差 1%，用三天前的淨值會差到 9%。
+//
+// 折溢價不補，留空。拿落後的淨值去減今天的價格，算出來的是這幾天漲跌掉的幅度，
+// 不是折溢價。那會生出一個看起來像訊號的假數字，比空白更糟。
+async function _esNavTopUp(list, closes) {
+  var j = null;
+  try { var rs = await fetch('data/etf-nav.json', { cache: 'no-cache' }); j = rs.ok ? await rs.json() : null; }
+  catch (e) { j = null; }
+  if (!j || !j.map) return;
+  var dates = (j.dates || []).map(function (s) {
+    return s.length === 8 ? s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6) : s;
+  });
+  Object.keys(j.map).forEach(function (code) {
+    if (list[code]) return;                       // 總表有，照總表
+    var c0 = closes[code];
+    if (!(c0 && c0.c > 0)) return;                // 沒有收盤價（已下市）→ 不補
+    var u = j.units && j.units[code];
+    if (!u) return;
+    var ks = Object.keys(u).sort();
+    if (!ks.length) return;
+    var units = u[ks[ks.length - 1]];
+    if (!(units > 0)) return;
+    list[code] = {
+      code: code, full: (j.names && j.names[code]) || (c0.n || code),
+      units: units, nav: null, px: c0.c, prem: null,
+      size: units * c0.c / 1e8, navFb: 1
+    };
+  });
 }
 
 function _esGroupOf(code, name, full) {
@@ -187,24 +282,40 @@ function _esMetrics(base) {
   var rows = [];
   Object.keys(base.list).forEach(function (code) {
     var L = base.list[code], c0 = base.c0[code], c12 = base.c12[code], c6 = base.c6[code];
+    var c12day = base.d12, c12off = 0, c6day = base.d6, c6off = 0;
+    var _walk = function (bk, cur) {
+      for (var i = 0; i < (bk || []).length; i++) if (bk[i].map[code]) return { c: bk[i].map[code], day: bk[i].day, off: i + 1 };
+      return null;
+    };
+    if (!c12) { var w12 = _walk(base.back12); if (w12) { c12 = w12.c; c12day = w12.day; c12off = w12.off; } }
+    if (!c6) { var w6 = _walk(base.back6); if (w6) { c6 = w6.c; c6day = w6.day; c6off = w6.off; } }
     var name = (c0 && c0.n) || L.full;
     var g = _esGroupOf(code, name, L.full);
     if (!g) return;
     var px = (L.px > 0 ? L.px : null) || (c0 && c0.c);
     if (!px) return;
     var divs = base.divs[code] || [];
-    var d12s = divs.filter(function (r) { return r.ex > d12 && r.ex <= today; });
-    var d6s = divs.filter(function (r) { return r.ex > d6 && r.ex <= today; });
+    var _end = base.d0 || today;
+    // 殖利率：名義日曆基準日，左開右閉。回溯取價不會多算到一次配息。
+    var d12s = divs.filter(function (r) { return r.ex > (base.nom12 || d12) && r.ex <= _end; });
+    var d6s = divs.filter(function (r) { return r.ex > (base.nom6 || d6) && r.ex <= _end; });
+    // 含息報酬：這一檔實際取價的那個交易日，左開右閉。
+    var h12s = divs.filter(function (r) { return r.ex > c12day && r.ex <= _end; });
+    var h6s = divs.filter(function (r) { return r.ex > c6day && r.ex <= _end; });
     var sum = function (a) { return a.reduce(function (s, r) { return s + r.amt; }, 0); };
     var last = divs[divs.length - 1];
     var step = null;
     if (divs.length) { try { step = _divInferStep(divs.map(function (r) { return { code: code, exDate: r.ex, amount: r.amt }; })); } catch (e) { step = null; } }
     var r = {
       code: code, name: name, grp: g.key, cat: g.cat, mkt: (c0 && c0.mkt) || ((c12 && c12.mkt) || 'TSE'),
-      size: (L.units && L.nav) ? L.units * L.nav / 1e8 : null, nav: L.nav, prem0: L.prem,
+      size: (L.size != null) ? L.size : ((L.units && L.nav) ? L.units * L.nav / 1e8 : null),
+      nav: L.nav, prem0: L.prem, navFb: L.navFb || 0,
       lastAmt: last ? last.amt : null, step: step, sum6: sum(d6s), sum12: sum(d12s), n12: d12s.length,
+      sumH6: sum(h6s), sumH12: sum(h12s), nH12: h12s.length,
+      c12day: c12day, c12off: c12off, c6day: c6day, c6off: c6off,
+      nom12: base.nom12, nom6: base.nom6,
       c6: c6 ? c6.c : null, c12: c12 ? c12.c : null,
-      young: !c12, events: d12s, day: today
+      young: _esYoungV12(code, c12, base), events: d12s, day: today
     };
     _esDerive(r, px, true);
     rows.push(r);
@@ -403,8 +514,8 @@ function _esDerive(r, px, init) {
   r.y12 = r.n12 ? r.sum12 / px * 100 : 0;
   r.g6 = r.c6 ? (px / r.c6 - 1) * 100 : null;
   r.g12 = r.c12 ? (px / r.c12 - 1) * 100 : null;
-  r.tr6 = r.c6 ? ((px + r.sum6) / r.c6 - 1) * 100 : null;
-  r.tr12 = r.c12 ? ((px + r.sum12) / r.c12 - 1) * 100 : null;
+  r.tr6 = r.c6 ? ((px + (r.sumH6 != null ? r.sumH6 : r.sum6)) / r.c6 - 1) * 100 : null;
+  r.tr12 = r.c12 ? ((px + (r.sumH12 != null ? r.sumH12 : r.sum12)) / r.c12 - 1) * 100 : null;
   // 折溢價：開頁時用 MIS 給的值；即時價則以前一營業日淨值（MIS 預估淨值）換算
   r.prem = init ? r.prem0 : (r.nav ? (px / r.nav - 1) * 100 : r.prem0);
   r.live = !init;
@@ -451,16 +562,30 @@ async function _esBarsOf(code, mkt) {
 async function _esFillOne(r) {
   var bars = await _esBarsOf(r.code, r.mkt);
   if (!bars.length) return null;
-  var n = 0, filled = 0, days = [];
+  var n = 0, filled = 0, days = [], want = 0, skip = 0, later = 0;
   r.events.forEach(function (e) {
     if (!(e.base > 0)) return;
+    want++;                                   // 本來應該算得到的除息次數
     var i0 = -1;
     for (var k = 0; k < bars.length; k++) if (bars[k][0] >= e.ex) { i0 = k; break; }
-    if (i0 < 0) return;
+    if (i0 < 0) {
+      // 找不到有兩種：除息日比第一根日線還早（日線不夠長，缺的是歷史），
+      // 或除息日比最後一根還晚（已公告還沒除息，或今天剛除息，日線還沒出來）。
+      // 後者是正常的，每一檔都會輪到，標成資料不足就會天天誤報。
+      if (e.ex < bars[0][0]) skip++; else later++;
+      return;
+    }
     n++;
     for (var q = i0; q < bars.length; q++) if (bars[q][1] >= e.base - 1e-9) { filled++; days.push(q - i0 + 1); return; }
   });
-  return { n: n, filled: filled, days: days.length ? days.reduce(function (a, b) { return a + b; }, 0) / days.length : null };
+  // want 與 n 的差就是「日線不夠長而沒算到的除息次數」。
+  // 不記下來的話，填息率會用剩下的幾次算出一個看起來正常的數字。
+  // 2026-12-18 實測 00972：Yahoo 只給 11 根日線（淨值有 470 天），四次除息只有
+  // 最後一次落在範圍內，填息率就變成那一次的結果，而且畫面上看不出任何異常。
+  // 這裡只記錄，不改 V1 的計分方式：分母仍然是 n，權重仍然是 20%。
+  return { n: n, filled: filled, want: want, skip: skip, later: later,
+           bars: bars.length, from: bars[0][0], to: bars[bars.length - 1][0],
+           days: days.length ? days.reduce(function (a, b) { return a + b; }, 0) / days.length : null };
 }
 
 async function _esEnsureFill(list) {
@@ -500,6 +625,7 @@ function _esRank() {
     r.fill = f && f.n ? f.filled / f.n * 100 : null;
     r.fillN = f ? f.filled + '/' + f.n : null;
     r.fillDays = f ? f.days : null;
+    esFlagData(r, f);
     var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
     var mg = (typeof _divFeePct === 'function') ? _divFeePct(m.mgmt) : null, cu = (typeof _divFeePct === 'function') ? _divFeePct(m.cust) : null;
     r.fee = (mg != null && cu != null) ? mg + cu : null;
@@ -603,7 +729,10 @@ async function startEtfScreen(force) {
 async function _esLoadExtra() {
   var rk = _esRank();
   if (!rk) return;
-  var codes = rk.short.map(function (r) { return r.code; });
+  // 前 30 名要費用；不列入排名的那幾列要掛牌日期，才分得出是新上市還是
+  // 基準日沒有成交。兩者都在官方規格裡，一起抓。
+  var codes = rk.short.map(function (r) { return r.code; })
+    .concat((rk.fresh || []).map(function (r) { return r.code; }));
   if (typeof divMetaLoad === 'function') { divMetaLoad(codes).then(renderEtfScreen).catch(function (e) { hush('etf-screen', e); }); }
   _esLoadFreq().then(renderEtfScreen).catch(function (e) { hush('etf-screen', e); });
   // 填息要算「表上列出來的那些」，不是「前 30 名」。
@@ -680,6 +809,7 @@ function esRankAll() {
     short.forEach(function (r) {
       var f = (typeof _esFill !== 'undefined' && _esFill[r.code]) || null;
       r.fill = f && f.n ? f.filled / f.n * 100 : null;
+      esFlagData(r, f);
       var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
       var mg = (typeof _divFeePct === 'function') ? _divFeePct(m.mgmt) : null;
       var cu = (typeof _divFeePct === 'function') ? _divFeePct(m.cust) : null;
@@ -733,6 +863,80 @@ function esDash(tip) {  // —：算不出來
   return '<span class="dm-dim"' + (tip ? ' title="' + tip + '"' : '') + '>—</span>';
 }
 // 填息的兩欄：沒除息事件是不適用，有事件卻沒結果就是日線抽不到
+// ══════ 不列入排名的原因，分兩種 ══════
+//
+// 程式判斷「不列入排名」的條件只有一個：一年前基準日沒有收盤價。但這件事有兩種
+// 完全不同的成因，而畫面上一律標成「上市未滿一年」。
+//
+// 2026-12-18 實測：00734B、00775B、00867B 都是 2019 年前後上市的債券 ETF，
+// 一年前那一天收盤欄是「----」，就是當天沒有成交。它們被標成新上市，基準日
+// 往後移一天就又回到排名裡。成交清淡不等於剛上市，兩者該不該參考完全相反：
+// 剛上市是真的沒有歷史，成交清淡是歷史有、只差那一天。
+//
+// 判斷依據是官方規格裡的掛牌日期。規格還沒載入就說不知道，不猜。
+// V1.1 只改標示，排名資格維持原樣；要改資格會動到排名母體，留到 V1.2 實驗。
+function esYoungWhy(r) {
+  var b = (typeof _esBase !== 'undefined' && _esBase) || null;
+  var nom = b && b.nom12;
+  var d = _esListedOf(r.code);
+  if (!d || !nom) return 'unknown';
+  return d > nom ? 'new' : 'noclose';
+}
+
+function esYoungTag(r) {
+  var why = esYoungWhy(r);
+  if (why === 'noclose') {
+    return '<span class="es-tag es-dflag" title="一年前的基準日沒有成交，所以沒有一年期基準價，'
+      + '不列入排名。這檔上市已經超過一年，不是新上市：基準日往後移一天就會回到排名裡">無基準價</span>';
+  }
+  if (why === 'unknown') {
+    return '<span class="es-tag es-new-tag" title="沒有一年期基準價，不列入排名。'
+      + '官方規格還沒載入，分不出是上市未滿一年還是基準日沒有成交">無基準價</span>';
+  }
+  return '<span class="es-tag es-new-tag" title="上市未滿一年，無一年期報酬與填息紀錄，不列入排名">新</span>';
+}
+
+// ══════ 資料完整度旗標 ══════
+//
+// 分數算得出來不代表資料是完整的。缺資料時 V1 會把那一項的權重分攤給其他項，
+// 於是同一張排名表裡有些檔用六項評分、有些用五項，畫面上完全看不出差別。
+// 這裡只負責把已知的缺漏標出來，不改任何計分方式。
+//
+// 判斷一律由資料本身決定，不寫死任何代號：寫死就只擋得住今天這一檔。
+var ES_FLAG_TXT = {
+  bars: '歷史日線不足',
+  fee: '費用資料不足'
+};
+
+function esFlagData(r, f) {
+  var w = [];
+  // 日線不夠長，有幾次除息根本沒被算進填息率
+  if (f && f.skip > 0) {
+    w.push({ k: 'bars', msg: '近 12 個月有 ' + f.want + ' 次除息，其中 ' + f.skip
+      + ' 次落在可取得的日線範圍之外（日線只有 ' + f.bars + ' 根，' + f.from
+      + ' 起），填息率只用剩下的 ' + f.n + ' 次算出來，不能當成這檔的填息表現' });
+  }
+  r.dflag = w.length ? w : null;
+  return r;
+}
+
+// 費用要等 r.fee 填好之後才判斷得了，所以另外一支，由顯示端呼叫
+function esFlagsOf(r) {
+  var w = (r.dflag || []).slice();
+  if (r.fee == null && r.score != null) {
+    w.push({ k: 'fee', msg: '查不到管理費或保管費，內扣費用這一項沒有參與評分，'
+      + '它的權重被分攤給其他項目，與同表其他檔的評分基礎不同' });
+  }
+  return w;
+}
+
+function esFlagMark(r) {
+  var w = esFlagsOf(r);
+  if (!w.length) return '';
+  var tip = w.map(function (x) { return ES_FLAG_TXT[x.k] + '：' + x.msg; }).join('\n');
+  return '<span class="es-dflag" title="' + tip.replace(/"/g, '&quot;') + '">⚠</span>';
+}
+
 function esFillNA(r) {
   if (!r.events || !r.events.length) return esDash('近 12 個月沒有除息，沒有可算的樣本');
   // 算過了、有結果物但 n＝0：日線是抽到了，是除息日沒落在可取得的範圍內
@@ -743,6 +947,7 @@ function esFillNA(r) {
 }
 function esFillDaysNA(r) {
   var f = (typeof _esFill !== 'undefined' && _esFill[r.code]) || null;
+  if (f && f.skip > 0) return esDash(ES_FLAG_TXT.bars + '，平均天數算出來不具代表性');
   // 算得出填息率但沒一次填成功：沒樣本可平均，不是抽不到
   if (f && !f.filled) return esDash('這段期間沒有一次填息，沒有天數可平均');
   return esFillNA(r);
@@ -758,6 +963,14 @@ function esSeqNA(r, needTwo) {
 // 只留次數比，百分比刪掉：5/6 跟 83% 是同一件事，而且分子分母本身就說明了樣本大小
 // （1/1 的 100% 跟 6/6 的 100% 不是同一回事，百分比看不出來）。省下來的寬度給成本年配。
 function _esFillTxt(r) {
+  // 日線不夠長的，不顯示比率。顯示 1/1 會讓人以為百分之百填息，
+  // 實際上另外三次根本沒被算到，這比沒有數字更會誤導。
+  var f = (typeof _esFill !== 'undefined' && _esFill[r.code]) || null;
+  if (f && f.skip > 0) {
+    return '<span class="es-dflag-txt" title="' + ES_FLAG_TXT.bars + '：近 12 個月有 '
+      + f.want + ' 次除息，只有 ' + f.n + ' 次落在可取得的日線範圍內（日線 '
+      + f.bars + ' 根，' + f.from + ' 起）">' + ES_FLAG_TXT.bars + '</span>';
+  }
   return '<span class="es-fratio">' + r.fillN + '</span>';
 }
 
@@ -864,7 +1077,7 @@ async function esWatchToggle(code) {
 // 取最近一個完整週期（季配 4 次、半年配 2 次、年配 1 次），
 // 固定用「近 13 個月」的話一半的年配檔會落空。
 // 月配不列月份：紀錄本身不齊（有的近 13 月只出現 4 個月），列出來反而像漏配。
-var _esFreq = null, _esMix = null, _esNext = null, _esFreqBusy = false;
+var _esFreq = null, _esMix = null, _esNext = null, _esFreqBusy = false, _esFreqDay = null;
 async function _esLoadFreq() {
   if (_esFreq || _esFreqBusy) return;
   _esFreqBusy = true;
@@ -874,6 +1087,7 @@ async function _esLoadFreq() {
   try {
     var r = await Promise.all([get('data/etf-freq.json'), get('data/etf-div-mix.json'), get('data/etf-div-next.json')]);
     _esFreq = (r[0] && r[0].map) || {};
+    _esFreqDay = (r[0] && r[0].updated) || null;   // 名單的日期，用來說明「為什麼沒有這一檔」
     _esMix = (r[1] && r[1].map) || {};
     _esNext = (r[2] && r[2].map) || {};
   } catch (e) { hush('etf-screen', e); _esFreq = _esFreq || {}; _esMix = _esMix || {}; }
@@ -882,24 +1096,49 @@ async function _esLoadFreq() {
 function _esFreqTag(code) {
   if (!_esFreq) return '';
   var f = _esFreq[String(code)];
-  if (!f) return '';
-  var s = f.s, t = f.t || '';
+  var s = f ? f.s : null, t = (f && f.t) || '';
   var wrap = function (txt, tip) { return '<span class="es-freq" title="' + tip + '">(' + txt + ')</span>'; };
+  // 括號整個不見與括號裡寫 N/A，在表上是兩種看起來完全不同的東西，
+  // 但原因都只是「來源沒有這一檔的頻率」。原本名單裡沒有的那幾檔是整個不印，
+  // 看起來像這一欄壞掉。兩種都印 N/A，差別寫在滑過去的說明裡：
+  //   名單裡有、頻率是 N/A → 來源查過了，沒有標頻率。
+  //   名單裡沒有這一檔     → 來源還沒涵蓋到，新掛牌的通常是這一種。
+  if (!f) return wrap('N/A', '配息頻率：來源（MoneyDJ）的名單還沒有這一檔，'
+    + '新掛牌的通常要等它更新才會出現。'
+    + (_esFreqDay ? '這份名單的日期是 ' + _esFreqDay + '。' : ''));
   if (s === 1) return wrap('月配', '配息頻率：月配（來源 MoneyDJ）');
-  if (!s || 12 % s) return t ? wrap(t, '配息頻率：' + t + '（來源 MoneyDJ）') : '';
-  var recs = (_esMix && _esMix[String(code)]) || [];
-  var need = 12 / s;
-  var use = recs.slice().sort(function (a, b) { return a.ex < b.ex ? -1 : 1; }).slice(-need);
-  if (!use.length) return wrap(t, '配息頻率：' + t + '。近三年沒有實際除息紀錄，無法列出月份');
-  var got = {};
-  use.forEach(function (x) { got[+x.ex.slice(5, 7)] = 1; });
-  var last = +use[use.length - 1].ex.slice(5, 7), all = [];
-  for (var k = 0; k < need; k++) all.push(((last - 1 + k * s) % 12) + 1);
-  all.sort(function (a, b) { return a - b; });
-  var txt = all.map(function (m) { return got[m] ? String(m) : m + '?'; }).join(',');
-  if (need === 1) txt += '月';
-  var tip = t + '。月份取自實際除息紀錄（最近 ' + use.length + ' 次，最後一次 '
-    + use[use.length - 1].ex + '）' + (txt.indexOf('?') >= 0 ? '；帶 ? 的是依頻率推估、還沒發生過' : '');
+  if (!s || 12 % s) {
+    // 來源自己就寫 N/A 的，說明要講「查過了但沒標」，不能只把 N/A 重複一次
+    var na = (!t || t === 'N/A');
+    return wrap(na ? 'N/A' : t, na
+      ? '配息頻率：來源（MoneyDJ）查過這一檔，但沒有標配息頻率'
+      : '配息頻率：' + t + '（來源 MoneyDJ）');
+  }
+  // 月份的推法搬到除息紀錄合併表，三頁同一套。
+  // 原本這裡是自己寫的一套：拿最後一次除息的月份，無條件照頻率往後推一輪，
+  // 沒發生過的標「?」。那個推法對半年配是錯的——00922 的章程寫「3 月、10 月起算」，
+  // 實際間隔是 5,7,5,7，照 6 個月往後推會推到不存在的月份。
+  // 合併表那一套先量這一檔自己的間隔，間隔不等於頻率就不推。
+  var fo = (typeof drMonthsDeclared === 'function') ? drMonthsDeclared(String(code), s) : null;
+  if (!fo) {
+    return wrap(t, '配息頻率：' + t + '。'
+      + ((typeof drReady === 'function' && !drReady()) ? '除息紀錄還在載入，載完會補上月份'
+                                                       : '查不到實際除息紀錄，無法列出月份'));
+  }
+  var dv = {};
+  fo.derived.forEach(function (x) { dv[x] = 1; });
+  var txt = fo.ms.map(function (m) {
+    return dv[m] ? '<span class="divest-fmo-d">' + m + '*</span>' : String(m);
+  }).join(',') + (fo.partial ? '…' : '');
+  if (fo.ms.length === 1 && !fo.partial) txt += '月';
+  var tip = t + '。月份取自實際除息紀錄（共 ' + fo.n + ' 次，最後一次 ' + fo.last + '）';
+  if (fo.derived.length) {
+    tip += '；標 * 的還沒實際除息過，是依'
+      + (fo.measured ? '這一檔實測的間隔' : '宣告的頻率') + '（' + s + ' 個月）往後推的'
+      + (fo.measured ? '' : '；這一檔自己的間隔還沒量到，只有一期紀錄');
+  } else if (fo.partial) {
+    tip += '；這一檔實測的除息間隔不等於宣告的頻率，不照間隔往後推：推出來會錯月份。列出的是已經發生的';
+  }
   return wrap(txt, tip);
 }
 
@@ -915,7 +1154,8 @@ function renderEtfScreen() {
   }).join('') +
     '<button class="btn-query" onclick="startEtfScreen(true)">↻ 重新整理</button>' +
     (_esStale ? '<span class="es-info swap-warn">今日資料讀取失敗（代理服務忙碌），暫用 ' + _esStale.slice(5).replace('-', '/') + ' 的資料，2 分鐘後自動重試</span>' : '') +
-    '<span class="es-info">' + (_esMsg || (_esBase ? '資料日 ' + (_esBase.d0 || '—') + '（半年前 ' + (_esBase.d6 || '—') + '、一年前 ' + (_esBase.d12 || '—') + '）' +
+    // 重建期間階段訊息由下面的進度條出，這裡就不再講一次同一句
+    '<span class="es-info">' + (((!_esBase && _esBusy) ? '' : _esMsg) || (_esBase ? '資料日 ' + (_esBase.d0 || '—') + '（半年前 ' + (_esBase.d6 || '—') + '、一年前 ' + (_esBase.d12 || '—') + '）' +
       (_esLiveAt ? '｜現價更新 ' + _esLiveAt : '') + '｜點列展開配息與走勢' : '')) + '</span></div>';
   // 只列前 20 名這件事要寫出來。不寫的話，一個分類有上百檔卻只看到 20 列，
   // 找不到某一檔會被當成資料漏抓。
@@ -928,7 +1168,19 @@ function renderEtfScreen() {
       + (_rkInfo.young ? '，以及上市未滿一年、不列入排名的 <b>' + _rkInfo.young + '</b> 檔' : '')
       + '。其餘沒有列出來。</div>';
   }
-  if (!_esBase) { wrap.innerHTML = h + '<div class="modal-loading">' + (_esMsg || '讀取中…') + '</div>'; return; }
+  if (!_esBase) {
+    // 等候畫面：全市場重建要等很久，只有一行字的話，卡住與正常等待分不出來。
+    // 這一段每換一次階段就會重畫，所以把手要認得現有的那個盒子，不能每次都重開。
+    wrap.innerHTML = h + '<div id="es-load-box"></div>';
+    if (_esBusy) {
+      if (!_esLoadH) _esLoadH = waitBegin('es-load-box', { stages: ES_LOAD_T, patient: true });
+      else _esLoadH.repaint('es-load-box');
+    } else {
+      document.getElementById('es-load-box').innerHTML =
+        '<div class="modal-loading">' + (_esMsg || '讀取中…') + '</div>';
+    }
+    return;
+  }
 
   var rk = _esRank();
   // 新上市不再另列一張表：兩張表各自有內部捲軸，滑鼠停在哪裡決定捲到誰。
@@ -974,9 +1226,11 @@ function renderEtfScreen() {
         + '<span class="code-link" title="' + (r.name || '').replace(/"/g, '&quot;') + '（點代號看線圖，點列展開配息明細）" onclick="openChartPop(\'' + v + '\')">' + v + '</span>' + _esFreqTag(v) +
         (watched[v] ? '<span class="es-tag es-watch" title="已在關注清單">關</span>' : '')
         // 不標的話，一排「—」會被讀成「這檔資料抓不到」，而不是「它還沒有一年歷史」
-        + (r.young ? '<span class="es-tag es-new-tag" title="上市未滿一年，無一年期報酬與填息紀錄，不列入排名">新</span>' : '');
+        + (r.young ? esYoungTag(r) : '');
       case 'txt': return v || '';
-      case 'f1': return v == null ? dim('—') : '<b>' + v.toFixed(1) + '</b>';
+      // 綜合分數旁掛資料完整度旗標：分數算得出來不代表每一項都有參與評分
+      case 'f1': return v == null ? dim('—')
+        : '<b>' + v.toFixed(1) + '</b>' + (c[0] === 'score' ? esFlagMark(r) : '');
       // 現價依當日漲跌上色，與關注清單、債券、主動式、新上市四個頁籤同一個寫法
       case 'f2': {
         if (v == null) return dim('—');
@@ -999,8 +1253,8 @@ function renderEtfScreen() {
         ? (_esFillBusy[r.code] ? '<span class="const-spin"></span>' : esFillDaysNA(r)) : v.toFixed(1) + ' 天';
       case 'cnt': return v == null ? dim('—') : v + ' 次';
       case 'trend': return v == null ? esSeqNA(r, true) : esTrendHtml(r);
-      case 'sgn': return sg(v);
-      case 'size': return v == null ? dim('—') : Math.round(v).toLocaleString('zh-TW');
+      case 'sgn': return (c[0] === 'prem') ? esPremHtml(r, sg) : sg(v);
+      case 'size': return esSizeHtml(r);
       case 'fee': return v == null ? dim('—') : v.toFixed(2) + '%';
       // 按鈕上的字是「按下去會發生什麼」，不是「現在是什麼狀態」。
       // 「✓ 已關注」讀起來像狀態標示，讓人不確定點下去會不會取消。
@@ -1156,6 +1410,7 @@ function esMetricsFor(code) {
   r.fill = f && f.n ? f.filled / f.n * 100 : null;
   r.fillN = f ? f.filled + '/' + f.n : null;
   r.fillDays = f ? f.days : null;
+  esFlagData(r, f);
   var m = (typeof _divMeta !== 'undefined' && _divMeta[r.code]) || {};
   var mg = (typeof _divFeePct === 'function') ? _divFeePct(m.mgmt) : null, cu = (typeof _divFeePct === 'function') ? _divFeePct(m.cust) : null;
   r.fee = (mg != null && cu != null) ? mg + cu : null;
@@ -1305,6 +1560,23 @@ function esCostCell(code, yPx, px) {
     + c.y.toFixed(2) + '%</span>';
 }
 
+// 總表漏掉、改用每日淨值檔補的那幾列，規模與折溢價要看得出來源不同。
+// 兩張表共用這兩個函式：各寫一份的話，日後改了說明一定會漏掉其中一張。
+function esSizeHtml(r) {
+  if (r.size == null) return '<span class="dm-dim">—</span>';
+  var t = Math.round(r.size).toLocaleString('zh-TW');
+  if (!r.navFb) return t;
+  return '<span class="es-navfb" title="交易所的全市場 ETF 總表沒有這一檔，規模改用每日淨值檔的受益權單位數 × 當日收盤價。&#10;'
+    + '其他 ETF 是單位數 × 淨值。這一檔用收盤價代淨值，平時兩者差距在 1% 以內，'
+    + '而淨值檔落後兩到三個交易日，用舊淨值反而差更多。">' + t + '</span>';
+}
+function esPremHtml(r, sg) {
+  if (r.prem != null || !r.navFb) return sg(r.prem);
+  return esDash('交易所的全市場 ETF 總表沒有這一檔，拿不到當日預估淨值。&#10;'
+    + '每日淨值檔有淨值，但落後兩到三個交易日，拿它減今天的價格算出來的是這幾天漲跌掉的幅度，'
+    + '不是折溢價，所以這一格留空。');
+}
+
 function esWatchCells(code, cols, plain, estRef) {
   cols = cols || ES_WCOLS;
   var r = esMetricsFor(code);
@@ -1349,9 +1621,9 @@ function esWatchCells(code, cols, plain, estRef) {
     fillDays: r.fillDays == null
       ? (_esFillBusy[r.code] ? '<span class="const-spin"></span>' : esFillDaysNA(r)) : r.fillDays.toFixed(1) + ' 天',
     g6: sg(r.g6), g12: sg(r.g12), tr6: sg(r.tr6), tr12: sg(r.tr12),
-    size: r.size == null ? dim('—') : Math.round(r.size).toLocaleString('zh-TW'),
+    size: esSizeHtml(r),
     fee: r.fee == null ? dim('—') : r.fee.toFixed(2) + '%',
-    prem: sg(r.prem)
+    prem: esPremHtml(r, sg)
   };
   return cols.map(function (k) { return '<td class="num es-wm">' + cell[k] + '</td>'; }).join('');
 }
@@ -1420,8 +1692,10 @@ function esMountDetail(slot, keep) {
     (near ? '<div class="es-ds"><div class="sub-title">掛單參考（明天）'
       + ((typeof wsMarkBtns === 'function') ? wsMarkBtns(code) : '') + '</div>'
       + '<div class="ws-box" data-code="' + code + '"></div></div>' : '') +
-    '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div><div class="divest-hist" data-code="' + code + '"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
-    '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div><div class="es-evt"><div class="modal-loading">讀取配息紀錄…</div></div></div>' +
+    '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div><div class="divest-hist" data-code="' + code + '">'
+      + waitLater({ key: 'row-divhist', normalMs: 2000, label: '讀取配息走勢' }) + '</div></div>' +
+    '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div><div class="es-evt">'
+      + waitLater({ key: 'row-divrecs', normalMs: 2000, label: '讀取除息紀錄' }) + '</div></div>' +
   '</div>';
   _esFitDetail(slot, slot.firstChild);
   _esLoadDetail(slot.firstChild, code);
@@ -1531,4 +1805,34 @@ function _esRecTable(code, recs, base, bars) {
     + '「除息當日收盤」與「填息」以近兩年日線判定，更早的紀錄超出範圍會是空的。'
     + '「距現價」是現價減除息當日收盤，它跟「填息」不同：'
     + '填息比的是除息「前」收盤且只看除息後第一次追上，距現價比的是今天。</div>';
+}
+
+// ══════ 正式掛牌日期 ══════
+//
+// 官方規格整包有原始回應，一檔六、七 KB，不適合每次開頁都載。掛牌日期本身是固定
+// 資料，由每日排程抽出來另存一份，只有幾十 KB。
+var _esListed = null;
+async function _esLoadListed() {
+  if (_esListed) return _esListed;
+  try {
+    var r = await fetch('data/etf-listed.json?v=' + Date.now());
+    var j = await r.json();
+    _esListed = (j && j.map) || {};
+  } catch (e) { hush('etf-screen', e); _esListed = {}; }
+  return _esListed;
+}
+function _esListedOf(code) {
+  var d = String((_esListed && _esListed[code]) || '').replace(/[./]/g, '-');
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+}
+
+// 不列入排名的原因拆成三件事，不再用「有沒有歷史價格」一招打死：
+//   年資：正式掛牌日是否早於或等於名義基準日。
+//   價格：回溯之後有沒有取到基準價。
+//   掛牌日查不到：不當成未滿一年，退回價格判斷，並在畫面上說明分不出原因。
+function _esYoungV12(code, c12, base) {
+  var d = _esListedOf(code);
+  if (d && base.nom12 && d > base.nom12) return true;   // 掛牌日晚於名義基準日：真的未滿一年
+  if (!c12) return true;                                 // 回溯之後仍然沒有基準價
+  return false;
 }

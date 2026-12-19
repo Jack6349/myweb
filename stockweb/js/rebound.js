@@ -836,7 +836,7 @@ function _rbSoxFwd(bars, sox, useAdj, hit) {
 // ── 標的：持股中代號結尾為 A 的（category.js：A＝主動股票型）──
 // 不用名稱判斷，因為合約名稱要等行情載入；主動債券型（結尾 D）不列，
 // 跌深反彈講的是股票型的回彈，債券型的價格動因是殖利率不是這個。
-// 持股中的主動式 ETF＋已關注清單。
+// 持股中的主動式 ETF＋關注股票＋近期關注。
 // 關注清單不限 A 結尾：要看的是「這個價掋下去會不會成交」，
 // 這件事跟標的是不是主動式無關，只要有足夠的日線就算得出來。
 function _rbCodes() {
@@ -846,6 +846,12 @@ function _rbCodes() {
   out.forEach(function (c) { seen[c] = 1; });
   var w = (typeof _wtLoad === 'function') ? (_wtLoad() || []) : [];
   w.forEach(function (c) { c = String(c); if (!seen[c]) { seen[c] = 1; out.push(c); } });
+  // 近期關注也算。它與關注股票是兩份各自獨立的清單，只讀前者的話，
+  // 放在近期關注裡的標的在這一頁會整檔不見——看起來像漏抓，其實是沒讀那份清單。
+  // 近期關注本來就是「正在考慮買」的那一份，還帶買賣提醒價，
+  // 而這一頁回答的正是「掛這個價買不買得到」，問的是同一件事。
+  var n = (typeof _wnCodes === 'function') ? (_wnCodes() || []) : [];
+  n.forEach(function (c) { c = String(c); if (!seen[c]) { seen[c] = 1; out.push(c); } });
   return out.sort();
 }
 // 持股中嗎（關注但未持有的要標「—」）
@@ -869,7 +875,7 @@ async function startRebound(force) {
     if (typeof ovLiveStart === 'function') ovLiveStart();   // 回到這一頁要重新開始跟現價
     return;
   }
-  wrap.innerHTML = '<div class="modal-loading">抓取大盤與各檔日線…</div>';
+  waitBegin(wrap, { key: 'rebound', normalMs: 15000, label: '抓取大盤與各檔日線' });
 
   if (typeof ensureFeed === 'function' && !Object.keys((typeof _sharesMap !== 'undefined' && _sharesMap) || {}).length) {
     try { await ensureFeed(function (m) { if (info) info.textContent = m; }); } catch (e) { hush('rebound', e); }
@@ -880,7 +886,8 @@ async function startRebound(force) {
   var bonds = (typeof bsCodes === 'function') ? bsCodes() : [];
   if (!codes.length && !bonds.length) {
     _rbData = null;
-    wrap.innerHTML = '<div class="modal-loading">持股中沒有主動式股票型 ETF（結尾 A）也沒有債券型（結尾 B、D），這一頁沒有標的可統計</div>';
+    wrap.innerHTML = '<div class="modal-loading">持股中沒有主動式股票型 ETF（結尾 A）也沒有債券型（結尾 B、D），'
+      + '關注股票與近期關注兩份清單也都是空的，這一頁沒有標的可統計</div>';
     return;
   }
   // 只有債券的話，股票那兩個頁籤本來就沒東西可算，但不該因此整頁擋掉——

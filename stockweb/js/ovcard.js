@@ -679,7 +679,7 @@ function ovcStockHtml() {
   // 包一層：直接 map(ovEstimate) 會把索引當成第二個引數（資料來源）傳進去
   var rows = codes.map(function (c) { return ovEstimate(c); }).filter(Boolean);
   if (!rows.length) {
-    return '<div class="rb-caveat nb-keep">這一頁只收股票型，目前的持股與關注清單裡沒有符合的標的。</div>';
+    return '<div class="rb-caveat nb-keep">這一頁只收股票型，目前的持股、關注股票與近期關注裡都沒有符合的標的。</div>';
   }
   rows.forEach(function (r) {
     var lv = _ovcLive(r.code, t);

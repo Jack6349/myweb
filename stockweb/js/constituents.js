@@ -533,7 +533,7 @@ async function openConstituents(code) {
   var title = document.getElementById('detail-title');
   var body = document.getElementById('detail-body');
   if (title) title.textContent = _constPop + ' ' + ((c && c.name) || '') + ' — 成份股現價與漲跌';
-  if (body) body.innerHTML = '<div class="modal-loading">載入成份股…</div>';
+  if (body) waitBegin(body, { key: 'const-one', normalMs: 4000, label: '載入成份股' });
   document.getElementById('detail-modal').style.display = 'flex';
   if (!_constMap[_constPop]) {
     await _constEnsure(_constPop);

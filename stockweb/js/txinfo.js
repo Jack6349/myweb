@@ -15,6 +15,28 @@ async function startTxinfo() {
 }
 function refreshTxinfo() { loadSettleBox(); loadOrderBox(); txEnsureDiv(); }
 
+// 跳出委託／成交提示的同時，自己刷新委託成交那一框，不必按刷新鍵。
+//
+// 掛在提示上而不是掛在委託事件上，有兩個原因：
+// 一是時機。委託事件一推過來就查太早，券商端的委託明細還沒更新，抓回來是舊的。
+//   提示那邊早就量過這件事，它收到事件後固定等 1.5 秒才查。跟著它走就不必再賭一次時間。
+// 二是涵蓋。事件偶爾會漏接，提示另外有每 15 秒的保險輪詢，漏接時靠輪詢補。
+//   掛在事件上就跟著一起漏，掛在提示上則兩條路都蓋到。
+//
+// 只在人正看著這一頁時才查：這支查詢走券商的限流佇列（任 5 秒最多 12 次），
+// 不在這一頁就沒有畫面要更新，白佔名額。進這一頁本來就會重抓一次，不會漏掉。
+// 去抖 300 毫秒只為了把同一次檢查吐出的好幾則提示併成一次查詢。
+//
+// 台幣交割不在這裡刷：成交要等券商把帳記進去，這個時間點太早，抓到的還是舊數字。
+// 它跟著庫存重抓那一拍走（見 stream.js 的 refreshPositions），那時候帳已經記好了。
+// 配息那一段也不在這裡重算，它自己有守門：一個工作階段只算一次、盤中不自動算。
+var _txEvtTimer = null;
+function txOnOrderEvent() {
+  if (typeof _curView !== 'undefined' && _curView !== 'txinfo') return;
+  clearTimeout(_txEvtTimer);
+  _txEvtTimer = setTimeout(function () { loadOrderBox(); }, 300);
+}
+
 // 配息入帳要股利估算的結果（逐檔抓配息紀錄，約十幾秒）。
 // 沒有它，台幣交割的餘額只扣不加，會比實際低。
 //
@@ -40,7 +62,7 @@ async function txEnsureDiv(force) {
 // 日期怎麼判斷「已經在餘額裡」統一寫在 acct.js 的檔頭，這裡不重複一套。
 async function loadSettleBox() {
   var el = document.getElementById('tx-settle-body');
-  el.innerHTML = '<div class="modal-loading">查詢中…</div>';
+  waitBegin(el, { key: 'tx-settle', normalMs: 5000, label: '查詢台幣交割' });
   try {
     var rows = await fetchSettlements();
     _abSettle = rows || [];
@@ -512,7 +534,7 @@ function _txEmptyHtml() {
 
 async function loadOrderBox() {
   var el = document.getElementById('tx-order-body');
-  el.innerHTML = '<div class="modal-loading">查詢中…</div>';
+  waitBegin(el, { key: 'tx-orders', normalMs: 5000, label: '查詢今日委託與成交' });
   try {
     _txTicks = {};                                  // 每次重新整理重抓逐筆（盤中持續增加）
     var trades = await fetchOrderTrades();

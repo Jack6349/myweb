@@ -43,7 +43,7 @@ async function startEtfNew(force) {
   if (!wrap || _enBusy) return;
   _enBusy = true;
   try {
-    if (!_enData || force) wrap.innerHTML = '<div class="modal-loading">載入新上市 ETF…</div>';
+    if (!_enData || force) waitBegin(wrap, { key: 'etf-new', normalMs: 6000, label: '載入新上市 ETF' });
     await enLoad(force);
     renderEtfNew();
     await enPrices();

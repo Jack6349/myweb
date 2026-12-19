@@ -64,7 +64,7 @@ async function startTrend() {
   var wrap = document.getElementById('trend-wrap');
   var info = document.getElementById('trend-info');
   errEl.style.display = 'none';
-  wrap.innerHTML = '<div class="modal-loading">計算趨勢中…（抓取日 K）</div>';
+  waitBegin(wrap, { key: 'trend-all', normalMs: 12000, label: '計算趨勢', note: '抓取日 K' });
 
   // 取持股（券商優先）
   var holdings = [];
@@ -184,7 +184,8 @@ async function showConstituentTrend(code, name) {
   if (!data.holdings.length) { body.innerHTML = '<div class="modal-loading">查無成分股清單</div>'; return; }
   var top = data.holdings.slice().sort(function (a, b) { return (b.weight || 0) - (a.weight || 0); }).slice(0, 15);
 
-  body.innerHTML = '<div class="modal-loading">計算 ' + top.length + ' 檔成分股趨勢…</div>';
+  waitBegin(body, { key: 'trend-const', normalMs: 8000,
+                    label: '計算 ' + top.length + ' 檔成分股趨勢' });
   var rows = await Promise.all(top.map(async function (h) {
     var closes = await fetchDailyCloses(constituentSymbol(h.code));
     return { code: h.code, name: h.name || '', weight: h.weight, trend: closes ? computeTrend(closes) : null };

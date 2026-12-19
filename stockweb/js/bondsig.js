@@ -139,7 +139,12 @@ async function bsPrepare(force) {
           if (!(h[i - 1].c > 0)) continue;
           rets[h[i].d] = (h[i].c / h[i - 1].c - 1) * 100; ds.push(h[i].d);
         }
-        _bsHyg = { rets: rets, dates: ds, prev: _rbPrevFn(ds), last: ds.length ? { d: ds[ds.length - 1], r: rets[ds[ds.length - 1]] } : null };
+        // last 多帶一個收盤價：夜推漲跌的總計列要印「HYG 78.92 ▼0.35%」，
+        // 只留報酬率的話那個價要再抓一次同一份序列。
+        var _lastD = ds.length ? ds[ds.length - 1] : null;
+        var _lastC = null;
+        if (_lastD) { for (var z = h.length - 1; z >= 0; z--) { if (h[z].d === _lastD) { _lastC = h[z].c; break; } } }
+        _bsHyg = { rets: rets, dates: ds, prev: _rbPrevFn(ds), last: _lastD ? { d: _lastD, r: rets[_lastD], c: _lastC } : null };
       }
     }
     if (!_bsFx) {

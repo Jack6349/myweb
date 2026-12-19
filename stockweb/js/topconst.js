@@ -51,7 +51,7 @@ function computeTopConst(n) {
 async function startTopConst() {
   var wrap = document.getElementById('topconst-wrap');
   var info = document.getElementById('topconst-info');
-  wrap.innerHTML = '<div class="modal-loading">計算成分股曝險中…</div>';
+  waitBegin(wrap, { key: 'topconst', normalMs: 6000, label: '計算成分股曝險' });
   if (!(await checkServer())) { wrap.innerHTML = '<div class="stream-error" style="display:block">' + serverDownHtml() + '</div>'; return; }
   try {
     await ensureFeed(function (m) { info.textContent = m; });                 // 載入持股/合約/現價

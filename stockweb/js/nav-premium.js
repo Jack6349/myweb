@@ -21,7 +21,8 @@ var NP_STALE_DAYS = 5;       // 每日更新；超過 5 天＝排程連續數日
 var NP_WIN = 250;            // 折溢價水位的比較區間（約一年交易日）
 
 var _npDates = null, _npMap = null, _npAum = null, _npUnits = null, _npNames = null,
-    _npVol = null, _npDay = null, _npLoaded = false;
+    _npVol = null, _npDay = null, _npLoaded = false,
+    _npUnseen = null, _npDead = null, _npLiveDay = null;
 
 (function () {
   fetch('data/etf-nav.json', { cache: 'no-cache' })
@@ -45,6 +46,14 @@ var _npDates = null, _npMap = null, _npAum = null, _npUnits = null, _npNames = n
           _npUnits[c] = o;
         }
         _npDay = j.updated || null;
+        // 兩件事要分開。unseen＝最近一個交易日的交易所名冊上找不到這個代號，
+        // 這是事實；它可能是終止上市櫃，也可能是分割、反分割期間暫停交易，
+        // 或來源缺漏，程式分不出來。dead＝查到正式終止公告，才敢說終止。
+        // liveday 是名冊日期，抓不到名冊時為 null，此時 unseen 一律不採信。
+        _npUnseen = {}; _npDead = {};
+        (j.unseen || []).forEach(function (c) { _npUnseen[String(c)] = true; });
+        (j.dead || []).forEach(function (c) { _npDead[String(c)] = true; });
+        _npLiveDay = j.liveday || null;
         // 'YYYYMMDD' → 'YYYY-MM-DD'，與 div-mix.js 的除息日同格式才能直接比對
         _npDates = (j.dates || []).map(function (s) {
           return s.length === 8 ? s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6) : s;
@@ -63,6 +72,84 @@ function npStale() {
   if (!_npDay) return null;
   var d = Math.floor((Date.now() - new Date(_npDay + 'T00:00:00+08:00').getTime()) / 86400000);
   return d > NP_STALE_DAYS ? d : null;
+}
+
+// 這一檔的最後一筆落後整份檔案最新日幾個交易日。
+// npStale() 看的是整份檔案，這個看的是單一標的，兩者各自成立：檔案今天才更新過，
+// 個別標的仍可能連續數日沒有新值（來源那一檔停更，排程本身沒失敗，所以不會留失敗紀錄）。
+// 單位是檔案裡的交易日，不是日曆天：差一個交易日就是差一天的行情，跨週末不會被灌水。
+function npCodeLag(code) {
+  if (!npReady()) return null;
+  var e = _npMap[String(code)];
+  if (!e || !e.n) return null;
+  var last = null;
+  for (var k = e.n.length - 1; k >= 0; k--) {
+    if (e.n[k] > 0 && e.p[k] > 0) { last = e.i + k; break; }
+  }
+  if (last == null) return null;
+  var newest = _npDates.length - 1;
+  return { date: _npDates[last], lag: newest - last, latest: _npDates[newest] };
+}
+
+// 查到正式終止公告的。跟名冊無關，不需要名冊抓得到才成立。
+function npIsDead(code) { return !!(_npDead && _npDead[String(code)]); }
+
+// 名冊上找不到。只有名冊抓得到時才成立，抓不到一律回 false（寧可不標也不誤標）。
+function npIsUnseen(code) { return !!(_npLiveDay && _npUnseen && _npUnseen[String(code)]); }
+
+// 買不買得到：已終止，或名冊上找不到。兩者都不該出現在換股候選裡，
+// 因為下單當下買不到；差別在於一個確定不會回來，一個可能只是暫停。
+function npIsGone(code) { return npIsDead(code) || npIsUnseen(code); }
+
+// 名冊的日期，介面要顯示「已終止」是以哪一天的名冊為準
+function npLiveDay() { return _npLiveDay; }
+
+// 歷史淨值的基準日：序列最後一個交易日。這不是今天，來源落後約一個交易日。
+function npBaseDay() { return npReady() ? _npDates[_npDates.length - 1] : null; }
+
+// 兩種狀態是兩回事：已終止是這檔不存在了，停更是這檔還在、資料沒跟上。
+// 終止優先，因為「舊 50 日」會讓人以為再等幾天就會補上。
+function npLagTag(code) {
+  var g0 = npCodeLag(code);
+  var tail = g0 ? '。最後一筆淨值 ' + g0.date + '（落後 ' + g0.lag + ' 個交易日）' : '';
+  if (npIsDead(code)) {
+    return '<span class="np-dead" title="已查到正式終止上市櫃公告' + tail + '">已終止</span>';
+  }
+  if (npIsUnseen(code)) {
+    return '<span class="np-dead" title="' + (_npLiveDay || '')
+      + ' 的交易所收盤行情檔沒有這個代號。可能是終止上市櫃，也可能是分割或反分割期間暫停交易，'
+      + '這份資料分不出是哪一種' + tail + '">名冊無此代號</span>';
+  }
+  var g = npCodeLag(code);
+  if (!g || g.lag < 2) return '';
+  return '<span class="np-lag" title="最後一筆 ' + g.date + '，整份檔案已到 ' + g.latest + '">舊 '
+    + g.lag + ' 日</span>';
+}
+
+// 一份檔案裡落後兩個交易日以上的有哪些，由大到小。已終止的另外分一組：
+// 兩者的處置不同，一個是等資料補上，一個是永遠不會補上。
+function npLagList(min) {
+  if (!npReady()) return [];
+  var out = [];
+  for (var c in _npMap) {
+    if (npIsGone(c)) continue;
+    var g = npCodeLag(c);
+    if (g && g.lag >= (min || 2)) out.push({ code: c, lag: g.lag, date: g.date });
+  }
+  return out.sort(function (a, b) { return b.lag - a.lag; });
+}
+
+// kind：'dead'＝有終止公告，'unseen'＝名冊上找不到但沒有公告
+function npGoneList(kind) {
+  if (!npReady()) return [];
+  var out = [];
+  for (var c in _npMap) {
+    var isD = npIsDead(c);
+    if (kind === 'dead' ? !isD : !(npIsUnseen(c) && !isD)) continue;
+    var g = npCodeLag(c);
+    out.push({ code: c, date: g ? g.date : null, lag: g ? g.lag : null });
+  }
+  return out.sort(function (a, b) { return (a.date || '') < (b.date || '') ? 1 : -1; });
 }
 
 // 逐日序列（舊→新）：[{ date, nav, px, prem }]，prem 在淨值沿用前值時為 null

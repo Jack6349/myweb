@@ -57,6 +57,8 @@ async function fillToastCheck() {
     var rank = { order: 0, fill: 1, cancel: 2, fail: 2 };
     events.sort(function (a, b) { return ((a.ts || 0) - (b.ts || 0)) || (rank[a.kind] - rank[b.kind]); });
     events.forEach(_ftShow);
+    // 有提示就代表委託或成交有變動 → 交易資訊那一頁跟著刷新（它自己判斷人在不在那一頁）
+    if (events.length && typeof txOnOrderEvent === 'function') txOnOrderEvent();
     if (events.length) {
       var pick = events.filter(function (e) { return e.kind === 'fail'; })[0] ||
         events.filter(function (e) { return e.kind === 'fill'; })[0] ||

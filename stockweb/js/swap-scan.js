@@ -71,6 +71,12 @@ function swFreqStep(code) {
   return (f && f.s > 0) ? f.s : null;     // s = 每次配息間隔幾個月
 }
 
+// 這一檔的價格停在幾天前。掛在代號上而不是某一欄，因為這一列的帳面、真實、規模
+// 全部由同一個價格推出來，停更影響的是整列，不是其中一欄。
+function swLag(code) {
+  return (typeof npLagTag === 'function') ? npLagTag(code) : '';
+}
+
 // 現價：一律取 etf-nav.json 的最後一筆，讓持股與候選同基準可比。
 // 不用 _rows 的即時價，否則持股是今天、候選是昨天，差一天的比較沒有意義。
 function swPrice(code) {
@@ -329,7 +335,8 @@ function swCandTable(list, base, title, empty) {
     var tr = swYieldTrend(e.code, 13);
     var f = _swFreq && _swFreq[e.code];
     h += '<tr>' +
-      '<td>' + e.code + (e.name ? '<div class="rs-b-name">' + e.name + '</div>' : '') + '</td>' +
+      '<td>' + e.code + swLag(e.code) +
+      (e.name ? '<div class="rs-b-name">' + e.name + '</div>' : '') + '</td>' +
       '<td class="num">' + e.mkt.toFixed(2) + '%</td>' +
       '<td class="num"><b>' + (e.real == null ? '—' : e.real.toFixed(2) + '%') + '</b>' +
       (e.realLast == null ? '' : '<div class="rs-b-sub' + (e.real != null && Math.abs(e.realLast - e.real) >= 1 ? ' rs-b-gapbig' : '') + '">' +
@@ -367,6 +374,8 @@ function swBlockC() {
     var t = (_swFreq[c] || {}).t;
     if (t !== '月配' && t !== '雙月配' && t !== '季配') continue;
     if (hold.indexOf(c) >= 0) continue;
+    // 已終止上市櫃的不列入候選：買不到，列出來只會讓人以為還能換
+    if (typeof npIsGone === 'function' && npIsGone(c)) continue;
     var e = swEval(c);
     if (e && e.real != null) pool.push(e);
   }
@@ -383,7 +392,9 @@ function swBlockC() {
 // ══════════ 區塊 D：指定標的 ══════════
 function swBlockD() {
   var w = swWatchLoad(), base = swBase(), list = [], bad = [];
+  var dead = [];
   w.forEach(function (c) {
+    if (typeof npIsGone === 'function' && npIsGone(c)) { dead.push(c); return; }
     var e = swEval(c);
     if (e && e.real != null) list.push(e); else bad.push(c);
   });
@@ -396,6 +407,11 @@ function swBlockD() {
     (w.length ? '<span class="sw-chips">' + w.map(function (c) {
       return '<span class="sw-chip">' + c + '<a onclick="swDel(&quot;' + c + '&quot;)">×</a></span>';
     }).join('') + '</span>' : '') + '</div>';
+  if (dead.length) {
+    h += '<div class="sw-sub">' + dead.map(function (c) {
+      return c + ((typeof npLagTag === 'function') ? npLagTag(c) : '');
+    }).join('、') + ' 下單當下買不到，所以不列入比較。歷史紀錄保留。</div>';
+  }
   if (bad.length) {
     h += '<div class="sw-sub"><b class="up">' + bad.join('、') + '</b> 算不出來：' +
       '需要同時有配息紀錄（MOPS）與價格序列。價格序列只涵蓋月配／雙月配／季配與債券型，' +
@@ -436,10 +452,44 @@ function swAllHtml() {
     '佔比以你最大一筆非投等債持股市值計算，不設門檻替你判定。</dd>' +
     '<dt>健康度覆蓋</dt><dd>需要月規模，目前只有債券型 93 檔有。股票型要等單位數快照累積到前後兩次除息日，' +
     '月配約兩個月、季配約半年。</dd>' +
-    '<dt>資料日</dt><dd>價格與淨值 ' + ((typeof npDataDay === 'function' && npDataDay()) || '—') +
-    '（來源落後約一個交易日）；配息金額與占比 ' + ((typeof _dmDay !== 'undefined' && _dmDay) || '—') +
-    '。依你設定的規則自動計算，非投資建議。</dd>' +
+    '<dt>資料日</dt><dd>價格與淨值的基準日 <b>'
+    + ((typeof npBaseDay === 'function' && npBaseDay()) || '—')
+    + '</b>（價格序列的最後一個交易日。來源通常落後一個交易日，趕上時就是當天，'
+    + '所以這個日期要自己看，不能假設它是今天）。'
+    + '檔案更新於 ' + ((typeof npDataDay === 'function' && npDataDay()) || '—')
+    + '；配息金額與占比 ' + ((typeof _dmDay !== 'undefined' && _dmDay) || '—')
+    + '。依你設定的規則自動計算，非投資建議。</dd>' +
+    swLagNote() +
     '</dl></div>';
+}
+
+// 整份檔案是今天的，個別標的仍可能停在幾天前。檔案日期看不出這件事，所以單獨列一條。
+// 不列落後一個交易日的：那是來源的正常節奏。
+function swLagNote() {
+  var h = '';
+  var ds = (typeof npGoneList === 'function') ? npGoneList('dead') : [];
+  if (ds.length) {
+    h += '<dt>已終止上市櫃</dt><dd>'
+      + ds.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
+      + '，已查到正式終止公告。已從候選與比較中排除，歷史紀錄保留。</dd>';
+  }
+  var us = (typeof npGoneList === 'function') ? npGoneList('unseen') : [];
+  if (us.length) {
+    h += '<dt>名冊無此代號</dt><dd>'
+      + us.map(function (x) { return x.code + (x.date ? '（最後淨值 ' + x.date + '）' : ''); }).join('、')
+      + ' 不在 ' + ((typeof npLiveDay === 'function' && npLiveDay()) || '—')
+      + ' 的交易所收盤行情檔裡。可能是終止上市櫃，也可能是分割或反分割期間暫停交易，'
+      + '這份資料分不出是哪一種，要查公告才知道。先從候選排除，因為下單當下買不到；'
+      + '歷史紀錄保留，若只是暫停，回到名冊後會自動恢復。</dd>';
+  }
+  var ls = (typeof npLagList === 'function') ? npLagList(2) : [];
+  if (ls.length) {
+    h += '<dt>價格停更</dt><dd>下列標的仍在掛牌，但價格與淨值停在基準日之前，表中它們的殖利率與規模'
+      + '都是用那天的價格算的：'
+      + ls.map(function (x) { return x.code + ' ' + x.date + '（落後 ' + x.lag + ' 個交易日）'; }).join('、')
+      + '。落後一個交易日的不列，那是來源的正常節奏。</dd>';
+  }
+  return h;
 }
 
 function swRender() {

@@ -104,6 +104,51 @@ function _dtPending(code) {
   return { step: step, months: mo, cycles: cyc };
 }
 
+// 趨勢判定抽出來共用：股利估算的個股明細要顯示同一個結果，
+// 同一檔在兩頁不能有兩種說法。
+// 不讓那邊直接呼叫 _dtRow：_dtRow 會回頭取股利估算算好的殖利率，
+// 個股明細再呼叫 _dtRow 就繞成無窮迴圈。這裡只碰除息紀錄，不碰任何殖利率。
+//
+// pct＝最近一期與前一期的變動幅度。降轉平、升轉平、固定一律 0%：
+// 最近一期確實沒有動，往哪邊走過由趨勢那一欄講。
+function dtTrendOf(code) {
+  var recs = _dtRecs(code);
+  var seq = recs.map(function (x) { return x.amount; });
+  var tr = (seq.length >= 2 && typeof _esTrend === 'function') ? _esTrend(seq) : null;
+  var bucket;
+  if (seq.length < 2) bucket = seq.length ? '固定' : null;
+  else if (seq.length === 2) bucket = seq[1] > seq[0] ? '上升' : (seq[1] < seq[0] ? '下降' : '固定');
+  else bucket = DT_MAP[tr] || '固定';
+  var last = seq[seq.length - 1], prev = seq[seq.length - 2];
+  var pct = (prev > 0 && last != null) ? (last - prev) / prev * 100 : null;
+  return { bucket: bucket, trend: tr, seqN: seq.length, pct: pct, recs: recs };
+}
+
+// 配息頻率與除息月份：與股利估算的個股明細共用同一支（_divFreqMonths），
+// 補齊規則、星號、「…」三件事都跟那邊一致，兩頁不會各寫各的。
+function _dtFreqHtml(code) {
+  var step = (typeof _divFreqOverride === 'function') ? _divFreqOverride(code) : null;
+  if (!step) return '';
+  var nm = (typeof DIV_FREQ_NAME !== 'undefined' && DIV_FREQ_NAME[step]) || (12 / step) + ' 次/年';
+  var fo = (typeof _divFreqMonths === 'function') ? _divFreqMonths(code, step) : null;
+  var txt = nm, tip = '宣告的配息頻率，取自官方規格或手動設定';
+  if (fo) {
+    var dv = {};
+    fo.derived.forEach(function (x) { dv[x] = 1; });
+    txt += '(' + fo.ms.map(function (x) {
+      return dv[x] ? '<span class="divest-fmo-d">' + x + '*</span>' : x;
+    }).join(',') + (fo.partial ? '…' : '') + ')';
+    tip = fo.derived.length
+      ? '標 * 的月份還沒實際除息過，是依' + (fo.measured ? '這一檔實測的間隔' : '宣告的頻率')
+        + '（' + step + ' 個月）往後推的'
+        + (fo.measured ? '' : '；這一檔自己的間隔還沒量到，只有一期紀錄')
+      : fo.partial
+        ? '這一檔實測的除息間隔不等於宣告的頻率，不照間隔往後推：推出來會錯月份。列出的是已經發生的'
+        : '實際的除息月';
+  }
+  return '<span class="dt-freq" title="' + tip + '">' + txt + '</span>';
+}
+
 function _dtRow(code) {
   var recs = _dtRecs(code);
   var last = recs[recs.length - 1], prev = recs[recs.length - 2];
@@ -118,11 +163,8 @@ function _dtRow(code) {
   // 但旁邊的表列著 0.770 → 0.923 → 1.710 → 3.050 四期連升，同一張卡兩種說法。
   // 標籤要跟看得到的證據一致，所以這裡改用整張表的期數。
   var seq = recs.map(function (x) { return x.amount; });
-  var tr = (seq.length >= 2 && typeof _esTrend === 'function') ? _esTrend(seq) : null;
-  var bucket;
-  if (seq.length < 2) bucket = seq.length ? '固定' : null;          // 只有一期：沒有變化可言，併入固定
-  else if (seq.length === 2) bucket = seq[1] > seq[0] ? '上升' : (seq[1] < seq[0] ? '下降' : '固定');
-  else bucket = DT_MAP[tr] || '固定';
+  var _t = dtTrendOf(code);
+  var tr = _t.trend, bucket = _t.bucket;
   var hold = (typeof _esHold === 'function') ? _esHold(seq) : null;
   var name = (typeof _esNameOf === 'function') ? _esNameOf(code)
     : ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].name) || '');
@@ -254,42 +296,33 @@ function _dtPct(v) { return v == null ? '<span class="flat">—</span>' : v.toFi
 // 門檻取自實測，不自己訂一個好聽的數字：同一台機器連抓三次券商庫存，
 // 15.15／15.16／15.18 秒，幾乎沒有離散（券商只回 0.18 秒，其餘是逐檔建倉明細）。
 // 一般值取 15 秒；等到兩倍還沒好，就不是慢，是沒回應。
-var DT_WAIT_MS = 15200, DT_STALL_MS = DT_WAIT_MS * 2;
-var _dtWaitT0 = 0, _dtWaitTimer = null;
+var DT_WAIT_MS = 15200;
 
-function _dtBar(pct, warn) {
-  return '<div class="dt-prog' + (warn ? ' dt-prog-warn' : '') + '">'
-    + '<i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>';
-}
+// 畫面由共用的等待區塊出（wait.js）：同一個東西不畫兩套。
+var _dtWaitH = null;
+function _dtWaitStop() { if (_dtWaitH) { _dtWaitH.done(false); _dtWaitH = null; } }
+
 // 等券商庫存：只給一句話的話，卡住跟正常等待長得一模一樣。
 // 秒數會動，代表還活著；進度條滿了還在原地，代表該重載了。
-function _dtWaitHtml() {
-  var el = Date.now() - _dtWaitT0, sec = Math.floor(el / 1000);
-  var stall = el >= DT_STALL_MS;
-  return '<div class="dt-wait">'
-    + '<div>' + (stall
-        ? '券商庫存超過 ' + Math.round(DT_STALL_MS / 1000) + ' 秒沒有回應，按頁首「重新載入整頁」。'
-        : '待券商庫存載入，如未回應，按頁首「重新載入整頁」。') + '</div>'
-    + _dtBar(el / DT_WAIT_MS * 100, stall)
-    + '<div class="dt-wait-t">已等 ' + sec + ' 秒（一般約 '
-      + Math.round(DT_WAIT_MS / 1000) + ' 秒）</div></div>';
+function _dtWaitShow(wrap) {
+  wrap.innerHTML = '<div id="dt-wait-box"></div>';
+  _dtWaitStop();
+  _dtWaitH = waitBegin('dt-wait-box', {
+    key: 'broker-positions', normalMs: DT_WAIT_MS,
+    label: '待券商庫存載入，如未回應，按頁首「重新載入整頁」'
+  });
 }
-function _dtWaitStop() { if (_dtWaitTimer) { clearInterval(_dtWaitTimer); _dtWaitTimer = null; } }
-function _dtWaitTick() {
-  var el = document.getElementById('dt-wait-box');
-  if (!el || !el.offsetParent || _dtRows.length || _dtBusy) { _dtWaitStop(); return; }
-  el.innerHTML = _dtWaitHtml();
-}
-// 讀取階段的進度：幾檔之中的第幾檔，附一條條。卡在第幾檔也看得出來。
-function _dtLoadHtml(k, n, what) {
-  return '<div class="dt-wait"><div>' + what + ' ' + k + '/' + n + '</div>'
-    + _dtBar(n ? k / n * 100 : 0, false) + '</div>';
-}
+// 讀取階段：第幾檔／共幾檔是真實進度，卡在第幾檔也看得出來。
 function _dtLoadShow(k, n, what) {
   var wrap = document.getElementById('dchg-wrap');
   if (!wrap || _dtRows.length) return;
-  wrap.innerHTML = '<div id="dt-wait-box">' + _dtLoadHtml(k, n, what) + '</div>';
+  if (!_dtWaitH || !document.getElementById('dt-wait-box')) {
+    wrap.innerHTML = '<div id="dt-wait-box"></div>';
+    _dtWaitH = waitBegin('dt-wait-box', { label: what });
+  }
+  _dtWaitH.steps(k, n, what);
 }
+
 
 function dtRender() {
   var wrap = document.getElementById('dchg-wrap');
@@ -297,13 +330,10 @@ function dtRender() {
   if (!_dtRows.length) {
     if (_dtBusy) {
       _dtWaitStop();
-      wrap.innerHTML = '<div id="dt-wait-box">' + _dtLoadHtml(0, _dtCodes().length, '讀取配息紀錄') + '</div>';
+      _dtLoadShow(0, _dtCodes().length, '讀取配息紀錄');
       return;
     }
-    if (!_dtWaitT0) _dtWaitT0 = Date.now();
-    wrap.innerHTML = '<div id="dt-wait-box">' + _dtWaitHtml() + '</div>';
-    _dtWaitStop();
-    _dtWaitTimer = setInterval(_dtWaitTick, 1000);
+    _dtWaitShow(wrap);
     return;
   }
   _dtWaitStop();
@@ -321,6 +351,7 @@ function dtRender() {
       + ' onclick="event.stopPropagation();openChartPop(\'' + row.code + '\')">' + row.code + '</span>'
       + '<span class="es-dname">' + row.name + '</span>' + _dtCutHtml(row)
       + '<span class="dt-sp"></span>' + _dtDirHtml(row)
+      + ((row.noPay || !row.recs.length) ? '' : _dtFreqHtml(row.code))   // 還沒配過的頻率已寫在走向那一格
       // 不配息與還沒配過的都不列三個年配：三個「—」佔一整排，卻只重複標籤已經說過的事
       + ((row.noPay || !row.recs.length) ? ''
         : '<span class="dt-kv"><span class="dt-k">成本預估年配</span>' + _dtPct(row.yCost) + '</span>'
@@ -332,9 +363,11 @@ function dtRender() {
     return '<div class="dt-card">'
       + '<div class="es-detail" data-code="' + row.code + '">' + head
         + '<div class="es-dl"><div class="sub-title">配息走勢（近 2 年）</div>'
-          + '<div class="divest-hist" data-code="' + row.code + '"><div class="modal-loading">讀取中…</div></div></div>'
+          + '<div class="divest-hist" data-code="' + row.code + '">'
+            + waitLater({ key: 'row-divhist', normalMs: 2000, label: '讀取配息走勢' }) + '</div></div>'
         + '<div class="es-dr"><div class="sub-title">配息紀錄（近 2 年，新→舊）</div>'
-          + '<div class="es-evt" data-code="' + row.code + '"><div class="modal-loading">讀取中…</div></div></div>'
+          + '<div class="es-evt" data-code="' + row.code + '">'
+            + waitLater({ key: 'row-divrecs', normalMs: 2000, label: '讀取除息紀錄' }) + '</div></div>'
       + '</div></div>';
   }).join('');
 
@@ -375,6 +408,13 @@ function _dtNote() {
     + '只有兩期的直接比高低，歸「上升」或「下降」；只有一期的沒有變化可言，歸「固定」。'
     + '還沒配過息的檔不參與排序，一律在最後，只有依代碼排序時才照代號歸位。'
     + '官方規格寫明不分配收益的（例 00407A）標「不配息」，排在最後面。</dd>'
+    + '<dt>配息頻率後面的月份</dt><dd>實際的<b>除息月</b>，不是發放月。月配不列月份。'
+    + '還沒走完一輪的檔會補齊，補出來的標<span class="divest-fmo-d">*</span>，'
+    + '實際除息過之後自己就會變成實測值。補不補看這一檔自己量到的間隔：全部等於頻率才補，'
+    + '有一個不等於就不補、改標「…」只列已發生的。原因是章程訂的是「哪幾個月」而不是「每隔幾個月」：'
+    + '00922 的條文寫「每年 3 月、10 月起第 45 個營業日前進行分配」，'
+    + '三年七次除息的間隔是 5、7、5、7、5、7。'
+    + '與股利估算的個股明細同一份判定，兩頁不會各寫各的。</dd>'
     + '<dt>還沒配過的那幾檔寫什麼</dt><dd>不寫「尚未配息」：那句話旁邊的空欄已經說完了。'
     + '改寫宣告頻率、上市幾個月，以及依那個頻率算應該已經配過幾次。'
     + '00405A 季配、上市 6 個月、兩個應配週期過了仍無紀錄，與 00402A 年配、上市 6 個月、'

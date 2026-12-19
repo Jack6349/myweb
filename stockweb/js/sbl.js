@@ -104,7 +104,7 @@ async function startSbl(force) {
   if (force) _sblCache = null;
   _sblLoaded = true;
   var body = document.getElementById('sbl-body');
-  body.innerHTML = '<div class="modal-loading">查詢借券資料中…</div>';
+  waitBegin(body, { key: 'sbl', normalMs: 8000, label: '查詢借券資料' });
   // 門檻輸入框帶入現值
   var thr = _sblThr();
   document.getElementById('sbl-fee-min').value = thr.fee;

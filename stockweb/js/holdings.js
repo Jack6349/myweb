@@ -18,30 +18,75 @@
 
 var HD_EXCLUDE = { '2380': 1 };     // 不列入評比的持股（個股，不是 ETF）
 var HD_LS = 'hd_role_v1';
+// 這個順序同時是頁面的顯示順序與每列下拉選單的順序：要先看的排前面。
+// 檢討中最先（問題最急），核心最後（沒事的時候什麼都不用做）。
 var HD_ROLES = [
-  { k: 'core',  label: '核心',     q: '配息條件有沒有悄悄變壞' },
+  { k: 'check', label: '檢討中',   q: '當初買它的理由還在不在' },
   { k: 'add',   label: '加碼候選', q: '現在加碼划不划算、要不要等下次配息' },
   { k: 'cash',  label: '現金替代', q: '換出去再換回來要付多少' },
   { k: 'swap',  label: '汰弱互換', q: '組內誰該被換掉' },
-  { k: 'check', label: '檢討中',   q: '當初買它的理由還在不在' }
+  { k: 'core',  label: '核心',     q: '配息條件有沒有悄悄變壞' }
 ];
-// 初始角色：使用者 2026-12-11 自己給的分類。只在本機還沒有設定時寫入一次，
-// 之後都以他改過的為準，程式不再覆蓋。
-var HD_SEED = {
-  '00918': 'core', '00922': 'core', '00923': 'core', '00934': 'core',
-  '00927': 'add', '00984D': 'cash',
-  '00981A': 'check', '00999A': 'check',
-  '00402A': 'swap', '00404A': 'swap', '00405A': 'swap', '00406A': 'swap',
-  '00407A': 'swap', '00988A': 'swap'
-};
-var _hdRole = null;
-function _hdRoleMap() {
-  if (_hdRole) return _hdRole;
-  try { _hdRole = JSON.parse(localStorage.getItem(HD_LS) || 'null'); } catch (e) {}
-  if (!_hdRole) { _hdRole = {}; for (var k in HD_SEED) _hdRole[k] = HD_SEED[k]; _hdSaveRole(); }
+// 2026-12-19：原本這裡寫死了使用者的實際設定，而整個 repo 與 GitHub Pages 都是公開的，
+// 等於把個人資料掛在網路上。設定已移到 Firestore stock_prefs/{uid}，這裡不再保留任何一筆。
+// 兩邊都沒有資料時就是「從未設定過」，照預設規則處理，不塞任何代號。
+// 儲存：Firestore stock_prefs/{uid} 的 hdRole 欄位（merge 寫入，不動同文件其他偏好）；
+// 未登入或寫入失敗時退回 localStorage，登入後下次載入自動搬上雲端。
+// 寫法與 cost-override.js 相同，不另創一套。
+//
+// 2026-12-19 之前這份只存在瀏覽器本機，沒有雲端。後果是清除瀏覽器資料或換一台電腦，
+// 整份角色會整個消失，而當時用來重建的那份寫死的預設值已經過期，會把兩檔算成核心。
+// 另一個改變：預設值不再於載入時寫進儲存區。以前會寫，等於把程式塞的值
+// 變成使用者的「真實設定」，之後再也分不出哪些是他設的、哪些是程式塞的。
+var _hdRole = null, _hdRoleLoaded = false, _hdRoleStore = 'local', _hdRoleErr = '';
+
+function _hdRoleLocal() { try { return JSON.parse(localStorage.getItem(HD_LS) || 'null'); } catch (e) { return null; } }
+function _hdRoleRef() { return window.FB.doc(window.FB.db, 'stock_prefs', window.OWNER_UID); }
+function _hdRoleCloud() { return !!(window.FB && window.OWNER_UID); }
+
+async function hdRoleLoad(force) {
+  if (_hdRoleLoaded && !force) return _hdRole;
+  var local = _hdRoleLocal();
+  _hdRole = local || null; _hdRoleStore = 'local';
+  if (_hdRoleCloud()) {
+    try {
+      var snap = await Promise.race([
+        window.FB.getDoc(_hdRoleRef()),
+        new Promise(function (_, rej) { setTimeout(function () { rej(new Error('Firestore 逾時')); }, 8000); })
+      ]);
+      var remote = (snap.exists() && snap.data().hdRole) || null;
+      if (remote) {
+        _hdRole = remote; _hdRoleStore = 'firestore'; _hdRoleErr = '';
+        if (local) { try { localStorage.removeItem(HD_LS); } catch (e) {} }
+      } else if (local) {
+        // 本機有、雲端沒有：把本機這份搬上雲端。這是使用者實際改過的版本，
+        // 不是預設值，因為預設值從此不寫進儲存區。
+        await window.FB.setDoc(_hdRoleRef(), { hdRole: local, hdRoleUpdatedAt: new Date().toISOString() }, { merge: true });
+        _hdRoleStore = 'firestore'; _hdRoleErr = '';
+        try { localStorage.removeItem(HD_LS); } catch (e) {}
+      }
+    } catch (e) { _hdRoleErr = (e && (e.code || e.message)) || String(e); }
+  } else { _hdRoleErr = '未登入 Google'; }
+  _hdRoleLoaded = true;
   return _hdRole;
 }
-function _hdSaveRole() { try { localStorage.setItem(HD_LS, JSON.stringify(_hdRole)); } catch (e) {} }
+window.addEventListener('owner-ready', function () { _hdRoleLoaded = false; });
+
+// 同步查詢用：尚未載入時先用本機值；兩者都沒有就是空的，交給 hdRole() 的預設規則。
+function _hdRoleMap() { return _hdRole || _hdRoleLocal() || {}; }
+
+async function _hdSaveRole() {
+  if (_hdRoleCloud()) {
+    try {
+      await window.FB.setDoc(_hdRoleRef(), { hdRole: _hdRole, hdRoleUpdatedAt: new Date().toISOString() }, { merge: true });
+      _hdRoleStore = 'firestore'; _hdRoleErr = '';
+      try { localStorage.removeItem(HD_LS); } catch (e) {}
+      return;
+    } catch (e) { _hdRoleErr = (e && (e.code || e.message)) || String(e); }
+  } else { _hdRoleErr = '未登入 Google'; }
+  try { localStorage.setItem(HD_LS, JSON.stringify(_hdRole)); } catch (e) {}
+  _hdRoleStore = 'local';
+}
 // 沒指定過的：債券歸現金替代、主動式歸汰弱互換、其餘歸核心。
 // 這只是起點，不是判斷，使用者改了就以他的為準。
 function hdRole(code) {
@@ -51,7 +96,13 @@ function hdRole(code) {
   if (/^00\d+A$/.test(String(code))) return 'swap';
   return 'core';
 }
-function hdSetRole(code, r) { _hdRoleMap()[String(code)] = r; _hdSaveRole(); renderHoldings(); }
+// 使用者真的改了才寫入。先把目前這份具體化成 _hdRole，否則改到的可能是共用的空物件。
+function hdSetRole(code, r) {
+  if (!_hdRole) _hdRole = JSON.parse(JSON.stringify(_hdRoleMap()));
+  _hdRole[String(code)] = r;
+  _hdSaveRole();
+  renderHoldings();
+}
 
 // ── 市場組 ──
 // 海外與台股分開，不是看名稱是看迴歸：第二因子是費半或納斯達克，而且 beta 夠大。
@@ -83,18 +134,10 @@ function hdHoldings() {
 // 核心那一組要的不只是「配多少」，還有「配在哪幾個月」。
 // 使用者買 00934 的理由是補月配收入，賣掉它損失的是特定月份的現金流，
 // 那個洞不是用殖利率補得回來的。整年的缺口不在這裡算，股利估算的月份總覽已經有了。
+// 這一欄問的是「實際除息過哪幾個月」，不含推估，所以取合併表的實際月那一欄。
+// 400 天：要蓋滿一輪年配，又不能把去年同月重複算成兩個月份。
 function hdPayMonths(code) {
-  var list = (typeof _dmMap !== 'undefined' && _dmMap && _dmMap[String(code)]) || [];
-  if (!list.length) return null;
-  var from = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
-  var set = {}, n = 0;
-  list.forEach(function (r) {
-    if (!r.ex || r.ex < from) return;
-    set[+r.ex.slice(5, 7)] = 1; n++;
-  });
-  var ms = Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
-  if (!ms.length) return null;
-  return { months: ms, n: n, monthly: ms.length >= 11 };
+  return (typeof drMonthsActual === 'function') ? drMonthsActual(String(code), 400) : null;
 }
 // 下一次已公告的每股金額，與上一次比的變化
 function hdNextChange(code) {
@@ -339,6 +382,7 @@ function _hdHead(role) {
   }
   // swap / check
   return es
+    + (role === 'check' ? '<th class="num" title="現在的成本年配減掉買進當時的年配率。分母都鎖在你的買價，所以只反映配息金額的變化，價格漲跌不進來">與買進時<br>落差</th>' : '')
     + '<th class="num" title="期貨的名目本金與選擇權占淨資產的比例。它不在成分股清單裡，但決定這一檔真正的曝險">衍生品</th>'
     + '<th title="解釋力最高的那一個指數，由迴歸挑，不憑名稱猜">基準</th>'
     + '<th class="num" title="判定係數：這一檔的週漲跌有多少比例是基準解釋得掉的">跟基準<br>同步</th>'
@@ -347,6 +391,66 @@ function _hdHead(role) {
     + '<th class="num" title="迴歸用到的週數。低於 30 標薄，那時的 beta 與超額都不穩">期數</th>'
     + '<th class="num" title="賣出週轉率的逐月中位數：經理人一個月主動換掉幾成部位">一個月<br>換掉幾成</th>'
     + '<th class="num" title="現價距成本幾個日波動">離成本<br>幾天波動</th>';
+}
+// ── 與買進時的落差（只有檢討中這一組用）──
+// 問的是「當初衝著那個殖利率買的，現在同一筆錢實際領到多少」。
+// 每一批各自比：用那一批買進日當天或之前最後一次已除息的每股金額，年化後除以那一批的
+// 實際買價，再依股數加權。分母鎖在買價不動，所以這一欄只會因為配息金額變動而動，
+// 價格漲跌進不來。
+// 不用「近 12 月」當基準：檢討中這兩檔都是當年才上市，買的時候湊不滿十二個月，
+// 算出來會低估到沒有意義。
+function hdBuyYld(code) {
+  var recs = ((typeof _esMix !== 'undefined' && _esMix && _esMix[String(code)]) || [])
+    .filter(function (r) { return r.amt > 0; })
+    .slice().sort(function (a, b) { return a.ex < b.ex ? -1 : 1; });
+  var f = (typeof _esFreq !== 'undefined' && _esFreq) ? _esFreq[String(code)] : null;
+  var per = (f && f.s && 12 % f.s === 0) ? 12 / f.s : null;
+  var lots = (typeof _lotsMap !== 'undefined' && _lotsMap[String(code)]) || [];
+  if (!per || !recs.length || !lots.length) return null;
+  var shOk = 0, shAll = 0, sumY = 0, sumPx = 0, first = null, last = null;
+  lots.forEach(function (l) {
+    var sh = l.shares || 0;
+    shAll += sh;
+    // 券商記的成本已扣掉該批領過的配息，加回才是當初付出的錢（由認購價還原的那種沒被扣過）
+    var oc = (l.cost || 0) + (l.sub ? (l.div || 0) : 0);
+    var buyPx = sh ? oc / sh : null;
+    var prior = null;
+    recs.forEach(function (r) { if (r.ex <= l.date) prior = r; });
+    if (!prior || !buyPx) return;   // 買在第一次配息之前，沒有基準，整批排除
+    shOk += sh;
+    sumY += prior.amt * per / buyPx * 100 * sh;
+    sumPx += buyPx * sh;
+    if (!first || l.date < first) first = l.date;
+    if (!last || l.date > last) last = l.date;
+  });
+  if (!shOk) return { buy: null, now: null, gap: null, shOk: 0, shAll: shAll };
+  var buy = sumY / shOk, wPx = sumPx / shOk;
+  // 現在：跟旁邊「成本年配」同一個來源（最近一期，含已公告還沒除息的），
+  // 但分母換成這幾批自己的買價，兩邊才比得起來
+  var m = (typeof esMetricsFor === 'function') ? esMetricsFor(code) : null;
+  var now = (m && m.yEst > 0 && m.px > 0) ? m.yEst * m.px / wPx : null;
+  return { buy: buy, now: now, gap: (now == null ? null : now - buy),
+           rel: (now == null || !buy) ? null : (now - buy) / buy * 100,
+           shOk: shOk, shAll: shAll, wPx: wPx, from: first, to: last };
+}
+function _hdBuyCell(code) {
+  var b = hdBuyYld(code);
+  if (!b) return '<td class="num"><span class="flat">—</span></td>';
+  if (b.gap == null) {
+    var why = b.shOk ? '這一檔還沒有可用的最近一期金額'
+      : '手上每一批都買在它第一次配息之前，沒有「買進時」可比';
+    return '<td class="num" title="' + why + '"><span class="flat">—</span></td>';
+  }
+  var cls = b.gap < -0.005 ? 'hd-bg-dn' : (b.gap > 0.005 ? 'hd-bg-up' : 'hd-bg-fl');
+  var mark = b.gap < -0.005 ? '⚠ ' : (b.gap > 0.005 ? '+' : '');
+  var cov = (b.shOk < b.shAll)
+    ? '｜涵蓋 ' + (b.shOk / 1000) + '／' + (b.shAll / 1000) + ' 張' : '';
+  var tip = '買進時 ' + b.buy.toFixed(2) + '%（加權買價 ' + b.wPx.toFixed(2) + '）'
+    + '，現在同一個買價換算 ' + b.now.toFixed(2) + '%，相當於少了 ' + Math.abs(b.rel).toFixed(1) + '%。'
+    + (b.shOk < b.shAll ? ' 買在第一次配息之前的批次沒有基準，已排除在加權之外。' : '');
+  return '<td class="num hd-bg" title="' + tip + '">'
+    + '<div class="' + cls + '">' + mark + (b.gap < 0 ? '−' : '') + Math.abs(b.gap).toFixed(2) + '%</div>'
+    + '<div class="hd-bg-s">當初 ' + b.buy.toFixed(2) + '%' + cov + '</div></td>';
 }
 function _hdCells(role, code) {
   var es = (typeof esWatchCells === 'function') ? esWatchCells(code, _hdEsCols(role), true) : '';
@@ -386,6 +490,7 @@ function _hdCells(role, code) {
   var ok = ft && !ft.weak;
   var tvv = (tv && tv.n) ? tv.med : null;
   return es
+    + (role === 'check' ? _hdBuyCell(code) : '')
     + '<td class="num">' + hdDerivCell(code) + '</td>'
     + '<td class="hd-bench">' + (bn || '<span class="flat">—</span>') + '</td>'
     + '<td class="num">' + (ft ? (ft.weak ? '<span class="flat" title="解釋力低於 0.5，基準不明，超額報酬不可信">' + ft.r2.toFixed(2) + '</span>' : ft.r2.toFixed(2) + _hdBar(ft.r2, rg.r2)) : '<span class="flat">—</span>') + '</td>'
@@ -496,6 +601,14 @@ function _hdSay(role, code) {
       + '%、賣得掉的有 ' + (ff.sell * 100).toFixed(0) + '%。兩個數字都要看：'
       + '差的那幾趟就是要往上追價的那幾趟，追價的幅度就是這個用法的成本。');
   }
+  if (role === 'check') {
+    var by = hdBuyYld(code);
+    if (by && by.gap != null) {
+      ss.push('這幾批的買進時年配 ' + by.buy.toFixed(2) + '%（買進日 ' + by.from + ' 到 ' + by.to
+        + '，加權買價 ' + by.wPx.toFixed(2) + '），現在同一個買價換算 ' + by.now.toFixed(2) + '%。'
+        + (by.shOk < by.shAll ? '另外 ' + ((by.shAll - by.shOk) / 1000) + ' 張買在它第一次配息之前，沒有基準，不列入加權。' : ''));
+    }
+  }
   if (role === 'core') {
     var pm = hdPayMonths(code);
     if (pm) ss.push('近一年除息 ' + pm.n + ' 次，落在 ' + (pm.monthly ? '每個月' : pm.months.join('、') + ' 月')
@@ -571,6 +684,24 @@ var HD_NOTE_DV = '<dt>衍生品</dt><dd>'
   + '00406A 就是這樣（它的數字是人工從網頁上看到的，程式抓不到）。'
   + '這一欄也不說期貨是在避險還是在加碼，名目本金是正的只代表方向偏多，'
   + '要配上基準與 beta 才看得出整體曝險。選擇權只給占比，不給履約價與到期日。</dd>';
+var HD_NOTE_BUY = '<dt>與買進時落差</dt><dd>'
+  + '<b>定義</b>：現在的成本年配，減掉買進當時的年配率。每一批各自算：'
+  + '拿那一批買進日當天或之前最後一次已除息的每股金額，乘一年配息次數，除以那一批的實際買價'
+  + '（券商記的成本已扣掉領過的配息，加回才是當初付出的錢），再依股數加權。'
+  + '現在那一邊用最近一期（含已公告還沒除息的），分母換成同樣那幾批的買價。'
+  + '<br><b>比較基準</b>：跟你自己當初的買價與當時那一期金額比，不跟別檔比，也不跟絕對門檻比。'
+  + '不用「近 12 月」當基準：這一組都是上市不久的標的，買的時候湊不滿十二個月，'
+  + '算出來會低估到沒有意義。'
+  + '<br><b>白話</b>：當初是衝著那個殖利率買的，現在同一筆錢實際領到多少。'
+  + '<br><b>機制</b>：分母鎖在買價不動，所以這一欄只會因為配息金額變動而動。'
+  + '一期砍掉五成，年化之後就是帳面殖利率直接腰斬，而現價殖利率看不出這件事：'
+  + '價格跌得比配息還快的時候，現價殖利率反而會上升，看起來像變便宜了。'
+  + '<br><b>行動含義</b>：落差大代表當初的買進理由已經不成立，接著要去看配息來源有沒有變。'
+  + '它本身不足以決定賣或不賣，因為它完全不管你現在是賺是賠。'
+  + '<br><b>不能告訴你什麼</b>：只比一期對一期，不是全年實領。'
+  + '買進當天如果已經公告下一期但還沒除息，程式看不到公告日期，只能用已除息的那一期，'
+  + '所以這個基準可能比你當時在網站上看到的低一期。'
+  + '買在第一次配息之前的批次沒有基準，整批排除在加權之外，涵蓋不滿的會在數字下面標幾張。</dd>';
 var HD_NOTE_BAR = '<dt>數字底下那條橫條</dt><dd>同一欄、同一組之內的相對位置：'
   + '這一組最小的沒有條，最大的滿格。它只表示數值大小，不表示好壞。'
   + '「扣掉基準後」越長越好，「一個月換掉幾成」越長代表經理人動得越兇、'
@@ -580,6 +711,7 @@ function _hdNote(role) {
   var h = '<div class="detail-note"><dl>' + HD_NOTE_OV;
   if (role === 'swap' || role === 'check' || role === 'cash') h += HD_NOTE_DV;
   if (role === 'swap' || role === 'check') h += HD_NOTE_BAR;
+  if (role === 'check') h += HD_NOTE_BUY;
   if (role === 'core') {
     h += '<dt>配息月份</dt><dd>'
       + '<b>定義</b>：近一年實際除息落在哪幾個月，取自除息紀錄，不是用配息頻率推的。'
@@ -652,12 +784,6 @@ function _hdNote(role) {
       + '期數低於 30 的那幾檔（標黃色）年化是從二十幾週推出來的，放大了雜訊，'
       + '再過三個月可能變一個樣。美股那兩條指數也是價格指數，同樣有低估，'
       + '只是它們只當第二個因子，而且美股殖利率比台股低一個量級。</dd>';
-    if (role === 'check') {
-      h += '<dt>這一組還少一欄</dt><dd>「與買進時殖利率的落差」還沒做。'
-        + '「配息調降太多」的太多要有基準，基準就是你買它的時候它配多少，'
-        + '那要回推建倉日當時的配息狀態。沒有這一欄，現在只能看配息走向與近12月殖利率，'
-        + '看得出在降，看不出相對當初降了多少。</dd>';
-    }
   }
   return h + '</dl></div>';
 }
@@ -668,7 +794,9 @@ function _hdFoot() {
     + '<dt>這一頁回答什麼</dt><dd>手上這些要不要動、動哪一檔。'
     + '不排名：每一組問的問題不同，排進同一個分數，低波動的現金替代會排在核心持股前面，'
     + '而那一檔根本不打算長抱。要比「現在買進划不划算」請看 ETF 評比，'
-    + '要算「賣 A 買 B 之後每月領多少」請看股利估算的換股試算，三頁各做一段。</dd>'
+    + '要算「賣 A 買 B 之後每月領多少」請看股利估算的換股試算，三頁各做一段。'
+    + '組的顯示順序是「要先看哪一組」：檢討中在最前面、核心在最後面，'
+    + '不是好壞排名，也不代表核心那幾檔比較不重要。</dd>'
     + '<dt>角色與比較範圍</dt><dd>角色決定這一列顯示哪些欄位，由你自己指定，改了就記住。'
     + '市場組決定超額報酬跟誰比，由迴歸決定。兩者刻意分開：'
     + '檢討中的那幾檔如果是台股主動，它們的替換對象就在汰弱互換那一組裡，'
@@ -680,8 +808,6 @@ function _hdFoot() {
     + '配息紀錄與下一期公告與股利估算同一份，成本均價與持股庫存同一個數字，'
     + '成分股名單與持股庫存共用同一份每日快取（抓不到的改用參數設定裡的手動清單）。'
     + '迴歸一天跑一次，結果記在本機，按「重新計算」強制更新。</dd>'
-    + '<dt>還沒做的</dt><dd>檢討中那一組的「與買進時殖利率的落差」還沒做，'
-    + '原因與影響寫在那一組的說明裡。</dd>'
     + '</dl></div>';
 }
 
@@ -714,6 +840,7 @@ function renderHoldings() {
 }
 
 async function startHoldings(force) {
+  try { await hdRoleLoad(); } catch (e) { hush('holdings', e); }
   var codes = hdHoldings();
   if (!codes.length) { renderHoldings(); return; }
   if (_hdBusy) return;

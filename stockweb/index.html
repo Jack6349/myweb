@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=546">
+<link rel="stylesheet" href="css/app.css?v=562">
 </head>
 <body>
 
@@ -168,9 +168,11 @@
           <th class="inv-st-cell" title="連續漲跌的天數：▲N 連漲 N 天、▼N 連跌 N 天、⤴ 今天轉漲、⤵ 今天轉跌。&#10;原本接在現價右邊，把那一欄的右對齊打掉了，所以搶出來自己一欄。">趨勢</th><th>名稱</th>
           <th class="num sort-th" data-key="trd" onclick="invSortCol('trd')" title="今日進出。亮色＝已成交、暗色＝還掛著；部分成交時主數字是成交量、上標是在途量。紅買綠賣，同一檔今天有買也有賣就列兩行，不做淨額。整股以張計、零股以股計，單位標在數字後。滑鼠移上去看委託價、成交均價與目前價差。點擊依今日交易量排序（買＋賣，無交易墊底）">交易<span class="sort-ind">↕</span></th>
           <th class="num sort-th" data-key="shares" onclick="invSortCol('shares')" title="目前持有股數，出借中的也在裡面（出借期間所有權仍是你的）；括號標出其中有多少張在外面。點擊排序">餘額<span class="sort-ind">↕</span></th>
-          <th class="num">現價</th><th class="num" title="超過門檻的數字底下會多一條線，漲紅跌綠。門檻在參數設定的「顯示標記」">漲跌</th>
+          <th class="num">現價</th>
+          <th class="num" title="買一、賣一：目前掛單最高的買價與最低的賣價。顏色與線圖的五檔相同，跟昨收比，高於紅、低於綠、平盤黃">買進<br>賣出</th>
+          <th class="num" title="超過門檻的數字底下會多一條線，漲紅跌綠。門檻在參數設定的「顯示標記」">漲跌</th>
           <th class="num sort-th" data-key="chg" onclick="invSortCol('chg')" title="超過門檻的數字底下會多一條線，漲紅跌綠。門檻在參數設定的「顯示標記」；點擊排序">漲跌幅<span class="sort-ind">↕</span></th>
-          <th class="num" title="依成份股權重估的當日漲跌。超過門檻的數字底下會多一條線，漲紅跌綠。門檻在參數設定的「顯示標記」">成份股漲跌</th><th class="num" title="原始成本 ÷ 股數">成本均價</th>
+          <th class="num" title="依成份股權重估的當日漲跌。超過門檻的數字底下會多一條線，漲紅跌綠。門檻在參數設定的「顯示標記」">成份漲跌</th><th class="num" title="原始成本 ÷ 股數">成本均價</th>
           <th class="num sort-th" data-key="pnl" onclick="invSortCol('pnl')" title="現值 － 原始成本，純價差，不含配息；點擊排序">資本損益<span class="sort-ind">↕</span></th>
           <th class="num sort-th" data-key="wdiv" onclick="invSortCol('wdiv')" title="資本損益 ＋ 已配息。等同券商自己報的損益，因為券商的成本已扣過配息；點擊排序">含息損益<span class="sort-ind">↕</span></th>
           <th class="num" title="當初實際付出的錢。券商記錄的成本已被扣掉累積配息，這裡加回還原">原始成本</th><th class="num">現值</th>
@@ -296,6 +298,8 @@
       <button id="wt-subtab-new" class="tx-subtab" onclick="wtShowTab('new')">新上市 ETF</button>
       <button id="wt-subtab-sat" class="tx-subtab" onclick="wtShowTab('sat')">衛星評比</button>
       <button id="wt-subtab-hold" class="tx-subtab" onclick="wtShowTab('hold')">持股評比</button>
+      <button id="wt-subtab-ovm" class="tx-subtab" onclick="wtShowTab('ovm')">重疊矩陣</button>
+      <button id="wt-subtab-ovchg" class="tx-subtab" onclick="wtShowTab('ovchg')" title="把現價換成夜推的掛賣參考，重算一次持股的漲跌與含息">夜推漲跌</button>
     </div>
     <div id="wt-search-bar" class="tr-toolbar wt-toolbar">
       <div class="wt-search">
@@ -311,9 +315,11 @@
     <div id="wt-bond-wrap"></div>
     <div id="wt-act-wrap"></div>
     <div id="wt-hold-wrap"></div>
+    <div id="wt-ovm-wrap" style="display:none"></div>
     <div id="wt-screen-wrap" style="display:none"></div>
     <div id="wt-sat-wrap" style="display:none"></div>
     <div id="wt-new-wrap" style="display:none"></div>
+    <div id="wt-ovchg-wrap" style="display:none"></div>
   </div>
 
   <!-- 加減碼報告：系統性風險評分 -->
@@ -509,70 +515,75 @@
 <script type="module" src="js/firebase-init.js?v=10"></script>
 <script src="js/auth.js?v=10"></script>
 <script src="js/hush.js?v=8"></script>
+<script src="js/wait.js?v=6"></script>
 <script src="js/note.js?v=6"></script>
 <script src="js/broker.js?v=29"></script>
-<script src="js/fill-toast.js?v=7"></script>
-<script src="js/stream.js?v=124"></script>
+<script src="js/fill-toast.js?v=8"></script>
+<script src="js/stream.js?v=126"></script>
 <script src="js/nav-usage.js?v=2"></script>
 <script src="js/daily-refresh.js?v=3"></script>
 <script src="js/category.js?v=2"></script>
-<script src="js/inventory.js?v=111"></script>
-<script src="js/constituents.js?v=26"></script>
+<script src="js/inventory.js?v=115"></script>
+<script src="js/constituents.js?v=27"></script>
 <script src="js/live.js?v=61"></script>
-<script src="js/touch.js?v=5"></script>
-<script src="js/bslog.js?v=2"></script>
-<script src="js/txinfo.js?v=54"></script>
-<script src="js/sbl.js?v=14"></script>
-<script src="js/yearpnl.js?v=1"></script>
-<script src="js/cost-override.js?v=4"></script>
+<script src="js/touch.js?v=6"></script>
+<script src="js/bslog.js?v=3"></script>
+<script src="js/txinfo.js?v=56"></script>
+<script src="js/sbl.js?v=15"></script>
+<script src="js/yearpnl.js?v=2"></script>
+<script src="js/cost-override.js?v=6"></script>
 <script src="js/acct.js?v=15"></script>
-<script src="js/lent-log.js?v=2"></script>
+<script src="js/lent-log.js?v=3"></script>
 <script src="js/params.js?v=8"></script>
-<script src="js/settings.js?v=13"></script>
+<script src="js/settings.js?v=14"></script>
 <script src="js/retire.js?v=12"></script>
-<script src="js/topconst.js?v=15"></script>
+<script src="js/topconst.js?v=16"></script>
 <script src="js/lots.js?v=1"></script>
-<script src="js/asset.js?v=11"></script>
-<script src="js/style-drift.js?v=20"></script>
+<script src="js/asset.js?v=12"></script>
+<script src="js/style-drift.js?v=21"></script>
 <script src="js/style-drift-doc.js?v=19"></script>
-<script src="js/watch.js?v=67"></script>
+<script src="js/watch.js?v=70"></script>
 <script src="js/turnover.js?v=2"></script>
 <script src="js/factor.js?v=3"></script>
-<script src="js/holdings.js?v=10"></script>
-<script src="js/watch-sig.js?v=3"></script>
+<script src="js/holdings.js?v=17"></script>
+<script src="js/overlap.js?v=6"></script>
+<script src="js/watch-sig.js?v=4"></script>
 <script src="js/watch-near.js?v=7"></script>
-<script src="js/etf-screen.js?v=70"></script>
-<script src="js/etf-new.js?v=7"></script>
-<script src="js/chart.js?v=39"></script>
-<script src="js/pvhist.js?v=32"></script>
+<script src="js/etf-screen.js?v=82"></script>
+<script src="js/etf-new.js?v=8"></script>
+<script src="js/bidask.js?v=1"></script>
+<script src="js/chart.js?v=42"></script>
+<script src="js/pvhist.js?v=33"></script>
 <script src="js/notes.js?v=4"></script>
 <script src="js/order.js?v=7"></script>
 <script src="js/div-mix.js?v=12"></script>
-<script src="js/div-meta.js?v=18"></script>
-<script src="js/dividend-est.js?v=105"></script>
-<script src="js/divtrend.js?v=17"></script>
+<script src="js/divrec.js?v=2"></script>
+<script src="js/div-meta.js?v=20"></script>
+<script src="js/dividend-est.js?v=114"></script>
+<script src="js/divtrend.js?v=21"></script>
 <script src="js/divnav.js?v=4"></script>
 <script src="js/swap-fee.js?v=2"></script>
 <script src="js/swap.js?v=48"></script>
 <script src="js/swap-sat.js?v=9"></script>
 <script src="js/swaplog.js?v=1"></script>
-<script src="js/refill.js?v=43"></script>
+<script src="js/refill.js?v=45"></script>
 <script src="js/nav-premium.js?v=9"></script>
 <script src="js/swap-scan.js?v=8"></script>
 <script src="js/sat.js?v=4"></script>
 <script src="js/sat-ui.js?v=18"></script>
 <script src="js/risk-score.js?v=41"></script>
-<script src="js/overnight.js?v=47"></script>
-<script src="js/rebound.js?v=40"></script>
-<script src="js/bondsig.js?v=13"></script>
-<script src="js/ovcard.js?v=40"></script>
+<script src="js/overnight.js?v=48"></script>
+<script src="js/rebound.js?v=42"></script>
+<script src="js/bondsig.js?v=14"></script>
+<script src="js/ovcard.js?v=41"></script>
 <script src="js/ovbond.js?v=34"></script>
+<script src="js/ovchg.js?v=2"></script>
 <script src="js/news.js?v=97"></script>
 <script src="js/price-alert.js?v=4"></script>
 <script src="js/remind.js?v=13"></script>
-<script src="js/trend.js?v=35"></script>
-<script src="js/signals.js?v=32"></script>
-<script src="js/alerts.js?v=45"></script>
-<script src="js/digest.js?v=43"></script>
+<script src="js/trend.js?v=37"></script>
+<script src="js/signals.js?v=33"></script>
+<script src="js/alerts.js?v=46"></script>
+<script src="js/digest.js?v=44"></script>
 </body>
 </html>

@@ -230,7 +230,7 @@ async function _chartFetch5d(code) {
 async function _chartLoad5d() {
   var area = document.getElementById('chart-area');
   var code = _chartCode;
-  area.innerHTML = '<div class="modal-loading">載入 K 線中…</div>';
+  waitBegin(area, { key: 'chart-kbar', normalMs: 3000, label: '載入 K 線' });
   try {
     var today = _chartYmd(new Date());
     var cc = _chartCache[code];
@@ -290,7 +290,7 @@ async function _chartFetchIO(code, day) {
 async function _chartLoadIntra() {
   var area = document.getElementById('chart-area');
   var code = _chartCode;
-  area.innerHTML = '<div class="modal-loading">載入當日走勢中…</div>';
+  waitBegin(area, { key: 'chart-intraday', normalMs: 3000, label: '載入當日走勢' });
   try {
     var today = _chartYmd(new Date());
     var key = code + ':intra';
@@ -401,17 +401,21 @@ function _chartIntraSvg(cc, code) {
   var avg = cumV ? cumA / (cumV * 1000) : null;
   var amp = ref ? (b.h - b.l) / ref * 100 : 0;
   var io = cc.io;
-  var cell = function (label, val, klass) {
-    return '<div class="iq-cell"><span class="iq-k">' + label + '</span><span class="iq-v ' + (klass || '') + '">' + val + '</span></div>';
+  // 第四個參數是整格的底色（漲停／跌停／參考三格用），不是文字顏色
+  var cell = function (label, val, klass, cellCls) {
+    return '<div class="iq-cell ' + (cellCls || '') + '"><span class="iq-k">' + label + '</span><span class="iq-v ' + (klass || '') + '">' + val + '</span></div>';
   };
   var f2 = function (v) { return v != null ? v.toFixed(2) : '—'; };
   var panel = '<div class="iq-grid">' +
     cell('成交', f2(last), ccls) + cell('漲跌', (chg > 0 ? '+' : '') + chg.toFixed(2), ccls) + cell('幅度', (pct > 0 ? '+' : '') + pct.toFixed(2) + '%', ccls) +
-    cell('總量', totVol.toLocaleString('zh-TW'), 'y') + cell('均價', f2(avg)) + cell('振幅', amp.toFixed(2) + '%', 'y') +
+    cell('總量', totVol.toLocaleString('zh-TW'), 'y') +
+    // 均價原本不上色。它跟開高低收一樣是價格，也一樣有「在昨收之上或之下」可講，
+    // 不上色等於要自己拿去跟參考價比一次。
+    cell('均價', f2(avg), avg == null ? '' : (avg >= ref ? 'up' : 'down')) + cell('振幅', amp.toFixed(2) + '%', 'y') +
     cell('內盤', io ? io.inner.toLocaleString('zh-TW') : '—', 'down') + cell('外盤', io ? io.outer.toLocaleString('zh-TW') : '—', 'up') +
-    cell('參考', f2(ref), 'y') +
+    cell('參考', f2(ref), '', 'iq-ref') +
     cell('開盤', f2(b.o), b.o >= ref ? 'up' : 'down') + cell('最高', f2(b.h), b.h >= ref ? 'up' : 'down') + cell('最低', f2(b.l), b.l >= ref ? 'up' : 'down') +
-    cell('漲停', f2(ct.limit_up), 'up') + cell('跌停', f2(ct.limit_down), 'down') +
+    cell('漲停', f2(ct.limit_up), '', 'iq-lim-up') + cell('跌停', f2(ct.limit_down), '', 'iq-lim-down') +
     cell('日期', b.day.slice(5).replace('-', '/') + (cc.day === b.day && _twMarketLive && _twMarketLive() ? ' 盤中' : ' 收盤')) +
     '</div>';
 
@@ -483,27 +487,23 @@ async function _chartLoadBidAsk() {
     '<div id="tick-wrap" class="bid-col-r">' + _tickHtml() + '</div></div>';
   try {
     var ct = _contracts[code] || {};
-    // 同時訂閱 BidAsk（掛單）與 Tick（成交）：五檔看掛單、逐筆看成交，兩者一起才完整
-    await fetch(API + '/api/v1/stream/subscribe', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ security_type: 'STK', exchange: ct.exchange || 'TSE', code: code, quote_type: 'BidAsk' })
-    });
+    // 掛單推送改走共用層：持股庫存也要同一種推送，兩邊各開一條連線會多占一條瀏覽器連線，
+    // 而且這裡離開頁籤時的退訂會把庫存頁那一檔一起停掉。見 bidask.js 開頭。
+    baWant('chart', [code]);
     _bidSubCode = code;
+    // 逐筆（成交）還是自己訂：只有這一頁要，沒有第二個頁面跟它搶。
     await fetch(API + '/api/v1/stream/subscribe', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ security_type: 'STK', exchange: ct.exchange || 'TSE', code: code, quote_type: 'Tick' })
     });
     _tickSubCode = code;
   } catch (e) { console.warn('[bidask/tick subscribe]', e); }
-  if (_bidEs) { _bidEs.close(); _bidEs = null; }
-  _bidEs = new EventSource(API + '/api/v1/stream/data/bidask_stk');
-  _bidEs.addEventListener('bidask_stk', function (ev) {
+  baOn('chart', function (c, b) {
     try {
-      var b = JSON.parse(ev.data);
-      if (b.code !== _chartCode || b.simtrade || b.intraday_odd) return;
+      if (c !== _chartCode || !b) return;
       _bidLast = b;
       var wrap = document.getElementById('bid-wrap');
-      if (wrap) wrap.innerHTML = _bidAskHtml(b, b.code);
+      if (wrap) wrap.innerHTML = _bidAskHtml(b, c);
       // 這個 catch 原本是空的，用意是擋格式怪異的推送，結果連 _bidAskHtml 自己的錯
       // 也一起吞掉：渲染一丟例外，畫面就停在「等待五檔推送…」，看起來像還沒來而不是壞了。
       // 2026-11-06 查到的 sumB is not defined 就是這樣藏了兩週。
@@ -609,7 +609,7 @@ function _tickRender() {
 function _tickHtml() {
   var h = '<div class="sub-title">逐筆成交 <span class="tick-dim">最近 ' + TICK_N +
     ' 筆　紅＝外盤（買方主動）、綠＝內盤（賣方主動）</span></div>';
-  if (_tickHistLoading && !_ticks.length) return h + '<div class="modal-loading">載入逐筆成交…</div>';
+  if (_tickHistLoading && !_ticks.length) return h + waitLater({ key: 'chart-ticks', normalMs: 4000, label: '載入逐筆成交' });
   if (!_ticks.length) return h + '<div class="modal-loading">今日尚無成交紀錄</div>';
   h += '<table class="tick-table"><thead><tr><th>時間</th><th class="num">成交價</th>' +
     '<th class="num">單量</th><th>內外盤</th></tr></thead><tbody>';
@@ -645,15 +645,10 @@ function _bidRetry() {
 
 function _chartStopBidAsk() {
   _chartStopTickStream();      // 逐筆與五檔同頁籤，一起退訂才不會佔著行情額度
-  if (_bidEs) { _bidEs.close(); _bidEs = null; }
-  if (_bidSubCode) {
-    var ct = _contracts[_bidSubCode] || {};
-    fetch(API + '/api/v1/stream/unsubscribe', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ security_type: 'STK', exchange: ct.exchange || 'TSE', code: _bidSubCode, quote_type: 'BidAsk' })
-    }).catch(function (e) { hush('chart', e); });
-    _bidSubCode = null;
-  }
+  // 這裡只說「線圖不要了」。庫存頁還要同一檔的話，共用層會留著不退訂。
+  if (typeof baWant === 'function') baWant('chart', []);
+  if (typeof baOn === 'function') baOn('chart', function () {});
+  _bidSubCode = null;
 }
 
 // 五檔表：左右兩欄深度對照（買盤左、賣盤右，各 5 檔，買1/賣1 在最上）
@@ -1127,7 +1122,7 @@ async function _chartLoadDay() {
   }
   document.getElementById('ckd-ctl').innerHTML = _chartPerBarHtml();
   var plot = document.getElementById('ckd-plot');
-  plot.innerHTML = '<div class="modal-loading">載入' + per.lb + '日 K 中…</div>';
+  waitBegin(plot, { key: 'chart-dayk', normalMs: 3000, label: '載入' + per.lb + '日 K' });
   try {
     var today = _chartYmd(new Date());
     // kbars 的兩個期間共用同一筆快取（240 日曆天、約 157 個交易日），切期間不重抓

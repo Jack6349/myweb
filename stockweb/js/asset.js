@@ -81,7 +81,7 @@ async function asRender() {
   var pane = document.getElementById('as-pane');
   if (!pane) return;
   var it = AS_MENU.filter(function (m) { return m.id === _asSel; })[0] || AS_MENU[0];
-  pane.innerHTML = '<div class="modal-loading">載入中…</div>';
+  waitBegin(pane, { key: 'broker-positions', normalMs: 15200, label: '載入持股與行情' });
   // 只有要透持股的項目才等券商。本金走勢與每月配息只讀 pvhist 的序列，
   // 把券商連線当成硬條件的話，連線斷了就連已經快取好的歷史都看不到。
   if (it.need === 'feed') {
@@ -95,7 +95,7 @@ async function asRender() {
   }
   if (_asSel !== it.id) return;                    // 載入期間使用者又換了一項
   if (it.need === 'const') {
-    pane.innerHTML = '<div class="modal-loading">載入成分股清單…</div>';
+    waitBegin(pane, { key: 'const-all', normalMs: 12000, label: '載入成分股清單' });
     try {
       await ensureFeed();
       if (typeof initConstituents === 'function') await initConstituents();
@@ -107,7 +107,8 @@ async function asRender() {
     if (_asSel !== it.id) return;
   }
   if (it.need === 'pv') {
-    pane.innerHTML = '<div class="modal-loading">重建逐日序列中（第一次較慢，當天會快取）…</div>';
+    waitBegin(pane, { key: 'pv-build', normalMs: 4000, label: '重建逐日序列',
+                      note: '第一次較慢，當天會快取' });
     try { await pvEnsure(); } catch (e) { hush('asset', e); }
     if (_asSel !== it.id) return;
     if (!_pvData || !_pvData.days || !_pvData.days.length) {

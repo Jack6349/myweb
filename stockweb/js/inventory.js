@@ -269,6 +269,26 @@ function _invTotalVal() {
   return tot;
 }
 
+// ── 買進／賣出（買一、賣一）──
+// 顏色規則與線圖的五檔完全相同：跟昨收比，高於紅、低於綠、平盤黃。
+// 不是按買賣方向上色。買賣方向已經由上下位置與標籤講完了，再用顏色講一次，
+// 就沒有顏色可以講「這個價位現在是高是低」，而那才是掃這一欄要看的東西。
+function invBidAskCell(code) {
+  var d = (typeof baGet === 'function') ? baGet(code) : null;
+  var ref = ((typeof _contracts !== 'undefined' && _contracts[code]) || {}).reference;
+  var one = function (lb, v) {
+    if (v == null) return '<span class="iba-k">' + lb + '</span><span class="iba-v">無</span>';
+    var cls = (ref == null) ? 'flat' : (v > ref + 1e-6 ? 'up' : (v < ref - 1e-6 ? 'down' : 'flat'));
+    return '<span class="iba-k">' + lb + '</span><span class="iba-v ' + cls + '">' + v.toFixed(2) + '</span>';
+  };
+  if (!d) return '<td class="num inv-ba"><div class="iba-r">—</div></td>';
+  // 收盤後不會再有掛單推送，顯示的是收盤前最後一筆，提示裡寫明白
+  var tip = d.ts ? '買一、賣一（即時掛單）' : '買一、賣一（收盤前最後一筆，盤後不再更新）';
+  return '<td class="num inv-ba" title="' + tip + '">'
+    + '<div class="iba-r">' + one('買', d.b) + '</div>'
+    + '<div class="iba-r">' + one('賣', d.a) + '</div></td>';
+}
+
 function invValRow(p) {
   var code = String(p.code);
   var c = _contracts[code], r = _rows[code];
@@ -332,6 +352,7 @@ function invValRow(p) {
     '<td class="num ' + ccls + '">'
       + (price != null ? '<span class="rb-bpx">' + price.toFixed(2) + '</span>' : '—')
       + '</td>' +
+    invBidAskCell(code) +
     // 金額那一欄沒有自己的百分比門檻，跟著同一列的漲跌幅一起標
     '<td class="num ' + ccls + chgMark(chg) + '">' + (chgAmt == null ? '—' : fmtChg(chgAmt)) + '</td>' +
     '<td class="num ' + ccls + chgMark(chg) + '">' + (chg == null ? '—' : fmtPct(chg)) + '</td>' +
@@ -605,6 +626,7 @@ function _catLineFit(line) {
 window.addEventListener('resize', function () {
   var line = document.querySelector('#inv-cats .cat-line');
   if (line && line.clientWidth) _catLineFit(line);
+  invFitWrap();
 });
 
 function renderInvTable() {
@@ -668,6 +690,22 @@ function renderInvTable() {
   if (typeof rbStreakFill === 'function') rbStreakFill(tb);
   // 分類配置已移到頂欄抽屜，跟表格同一個重繪周期，隨行情與稅費切換同步
   if (typeof renderDrawer === 'function') renderDrawer();
+  invFitWrap();
+}
+
+// 表格真的比容器寬才開橫向捲動；順便把表頭該黏的位置量出來。
+// 寫死斷點的話欄位一增加就會畫到框外，所以兩個值都現量。
+function invFitWrap() {
+  var w = document.querySelector('#inv-view > .inv-table-wrap');
+  if (!w) return;
+  var t = w.querySelector('table');
+  if (!t) return;
+  w.classList.remove('inv-scroll');
+  if (t.scrollWidth > w.clientWidth + 1) w.classList.add('inv-scroll');
+  // 合計列是 sticky，表頭要停在它下面，不然兩層疊在一起把數字蓋掉
+  var sm = document.getElementById('inv-summary');
+  var sh = (sm && sm.offsetParent !== null) ? sm.getBoundingClientRect().height : 0;
+  w.style.setProperty('--inv-th-top', 'calc(var(--h-chrome) + ' + Math.round(sh) + 'px)');
 }
 
 // 即時更新（SSE 觸發）：整表重繪，讓現值比/現值率等「跨列指標」隨任一檔跳動同步一致
@@ -687,6 +725,17 @@ function renderInvRow(code) {
   }, 120);
 }
 
+// 這一頁的買一、賣一：持股有幾檔就訂幾檔。
+// 逐筆（成交）那邊已經訂了同樣這幾檔，行情訂閱上限 200 檔，兩種加起來還差得遠。
+// 掛單推送只在這一頁用，離開就還回去（見 showView），不是整個 App 長期占著。
+function invStartBidAsk() {
+  if (typeof baWant !== 'function') return;
+  var codes = (_positions || []).map(function (p) { return String(p.code); });
+  baOn('inv', function (code) { if (typeof renderInvRow === 'function') renderInvRow(code); });
+  baWant('inv', codes);
+}
+function invStopBidAsk() { if (typeof baWant === 'function') baWant('inv', []); }
+
 async function startInventory() {
   var errEl = document.getElementById('inv-error');
   var info = document.getElementById('stream-info');
@@ -695,9 +744,11 @@ async function startInventory() {
   try {
     await ensureFeed(function (msg) { info.textContent = msg; });
   } catch (e) { errEl.style.display = 'block'; errEl.textContent = e.message; return; }
+  invStartBidAsk();
   renderInvTable();
   _updateInvSortArrows();
   renderSummary('inv-summary');
+  invFitWrap();   // 合計列這時才顯示出來，表頭要停的位置得重量一次
   if (typeof renderTopbarTotals === 'function') renderTopbarTotals();
   info.textContent = '已連線｜' + _positions.length + ' 檔庫存';
   _invStarted = true;
@@ -714,7 +765,7 @@ async function openTradeDetail(code, detailId) {
   var title = document.getElementById('detail-title');
   var c = _contracts[String(code)];
   title.textContent = code + ' ' + ((c && c.name) || '') + ' — 建倉明細';
-  body.innerHTML = '<div class="modal-loading">載入中…</div>';
+  waitBegin(body, { key: 'broker-positions', normalMs: 15200, label: '載入券商庫存' });
   modal.style.display = 'flex';
   try {
     var rows = await fetchPositionDetail(detailId);

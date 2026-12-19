@@ -221,7 +221,7 @@ async function startSignals() {
   var wrap = document.getElementById('sig-wrap');
   var info = document.getElementById('sig-info');
   errEl.style.display = 'none';
-  wrap.innerHTML = '<div class="modal-loading">載入官方淨值、法人籌碼、集保週報…</div>';
+  waitBegin(wrap, { key: 'signals', normalMs: 12000, label: '載入官方淨值、法人籌碼、集保週報' });
 
   // 持股全部列入（ETF 與個股）
   var held = [];

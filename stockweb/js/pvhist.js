@@ -813,14 +813,14 @@ function pvRender() {
   var ready = _pvData && !_pvLoading && !_pvErr;
   var view = _pvView(_pvData);
   var body;
-  if (_pvLoading) body = '<div class="modal-loading">重建買賣台帳與日收盤中…（首次約 3～5 秒）</div>';
+  if (_pvLoading) body = '<div id="pv-wait-box"></div>';
   else if (_pvErr) body = '<div class="modal-loading">載入失敗：' + _pvErr + '</div>';
   else if (!_pvData) body = '<div class="modal-loading">載入中…</div>';
   // 管制圖的連續天數與目標上下限來自退休現金流設定。那份設定是延遲載入的，
   // 不先等它就會拿到 rtSpc() 的預設值，畫出來與設定不符（實測設 3 日卻畫成 5 日）。
   // rtLoad() 結束時一定會把 _rtLoaded 設為 true，所以這裡不會無限重繪。
   else if (_pvTab === 'spc' && typeof rtReady === 'function' && typeof _rtLoaded !== 'undefined' && !_rtLoaded) {
-    body = '<div class="modal-loading">載入管制圖參數中…</div>';
+    body = '<div id="pv-spc-wait-box"></div>';
     rtReady().then(function () { if (_pvOpen && _pvTab === 'spc') pvRender(); },
                    function () { if (_pvOpen && _pvTab === 'spc') pvRender(); });
   }
@@ -892,6 +892,15 @@ function pvRender() {
       '<span class="pv-wins">' + PV_WINS.map(winBtn).join('') + '</span>' +
       '<span class="pv-tabs">' + tab('trend', '走勢') + tab('spc', '管制圖') + '</span>' +
     '</div>' + body + warn + note;
+
+  // 等候的進度條要在內容放進畫面之後才開得起來：它畫的是上面那個佔位的盒子。
+  if (_pvLoading) {
+    waitBegin('pv-wait-box', { key: 'pv-build', normalMs: 4000,
+                               label: '重建買賣台帳與日收盤',
+                               note: '首次較慢，當天會快取' });
+  } else if (document.getElementById('pv-spc-wait-box')) {
+    waitBegin('pv-spc-wait-box', { key: 'rt-params', normalMs: 1500, label: '載入管制圖參數' });
+  }
 
   if (!ready) return;
   if (_pvTab === 'spc') pvBindSpcHover(view); else pvBindHover(view);
