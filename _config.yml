@@ -1,0 +1,19 @@
+# GitHub Pages（Jekyll）發布設定
+#
+# 這個 repo 同時放開發用的程式碼與對外的網頁。exclude 裡的項目不會發布到
+# https://jack6349.github.io/myweb/ ，但仍留在 repo 裡供本機與排程使用。
+#
+# 2026-12-19 加入 stockweb 的原因：
+#   股利總管實際是從本機伺服器（127.0.0.1:8080）使用，Pages 上那一份沒有在用，
+#   但 js/holdings.js、js/cost-override.js、js/lent-log.js 裡寫死了持股角色、
+#   建倉成本與出借股數。網頁的登入閘門擋得住資料，擋不住程式檔本身：
+#   瀏覽器要先下載程式才能顯示登入畫面，所以那些值不登入就讀得到。
+#   排除後 /myweb/stockweb/ 會回 404，travel-expense 不受影響。
+#   寫死的個人資料仍須移出程式碼，這裡只是先停止對外發布。
+
+exclude:
+  - stockweb
+  - CLAUDE.md
+  - _docs
+  - setup-new-pc.cmd
+  - shioaji.log
