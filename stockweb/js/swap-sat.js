@@ -263,22 +263,39 @@ async function swsSendToSwap(code) {
   code = String(code || '').trim().toUpperCase();
   if (!code) return;
   if (typeof divShowTab !== 'function' || typeof renderSwap !== 'function') return;
+
+  // 一　先把畫面真的切過去
+  //
+  // 評比表在 watch-view 裡，換股試算在 divest-view 裡，兩個是並列的頁。
+  // 原本只呼叫 dvGo('swap')，那只切 divest-view 內部的左側選單，
+  // watch-view 還蓋在上面，所以按了完全沒反應：頁沒換、也沒有任何訊息。
+  //
+  // 這裡不呼叫 openDividendEst，因為它會直接發動 startDividendEst，
+  // 而接著的 startSwap 看到配息資料還沒好也會 await 一次，變成同時打兩次
+  // 券商 API。只切頁與建選單，載入交給 startSwap 那一條路走。
+  if (typeof showView === 'function') showView('divest');
+  if (typeof dvBuild === 'function') dvBuild();
   if (typeof dvGo === 'function') dvGo('swap'); else divShowTab('swap');
-  // startSwap 是 async，而且它中途會 _swapState = _swapLoad() 重讀 localStorage，
+
+  // 二　等 startSwap 跑完，不是等它開始
+  //
+  // startSwap 是 async，中途會 _swapState = _swapLoad() 重讀 localStorage，
   // 所以不能只等 _swapState 非空就加，那樣會被它後面那一步蓋掉。
-  // 要等它整個跑完（_swapBusy 轉回 false）。
-  // 第一次進這一頁要先載入持股與配息，實測可能超過十秒，所以等到三十秒。
+  // 第一次進這一頁要載持股與配息，實測可能超過十秒，所以等到三十秒。
   var waited = 0;
-  while ((_swapBusy || !_swapState) && waited < 30000) {
-    await new Promise(function (r) { setTimeout(r, 150); });
-    waited += 150;
+  while (_swapBusy && waited < 30000) {
+    await new Promise(function (r) { setTimeout(r, 120); });
+    waited += 120;
   }
   if (!_swapState) {
+    // 它跑完了卻沒有狀態，代表載入失敗，不必再等滿三十秒。
     // 靜默放棄最糟：使用者點了按鈕、頁面跳過來了、什麼都沒發生，
-    // 會以為是自己點錯。載不出來多半是還沒登入或配息資料沒載成功。
+    // 會以為是自己點錯。載不出來多半是還沒登入，或配息資料沒載成功。
     var w = document.getElementById('swap-wrap');
-    if (w) w.innerHTML = '<div class="modal-loading">換股試算的資料還沒載好，' +
-      '無法加入 ' + code + '。先切到「股利估算」頁確認資料載入成功，再回來重試。</div>';
+    if (w) {
+      w.innerHTML = '<div class="modal-loading">換股試算的資料還沒載好，無法加入 ' +
+        code + '。<br>先到「股利估算」確認持股與配息載入成功，再回評比表重試。</div>';
+    }
     return;
   }
   if (_swapState.buyCodes.indexOf(code) >= 0 || _swapState.buyExist.indexOf(code) >= 0) {
@@ -289,13 +306,22 @@ async function swsSendToSwap(code) {
   _swapNote = code + ' 載入中…';
   renderSwap();
   var ok = await _swapEnsureCode(code);
-  if (!ok) { _swapNote = '查無代碼 ' + code; renderSwap(); return; }
+  if (!ok) {
+    // 加不進去有兩個完全不同的原因，訊息要分得開。
+    // 一是伺服器端還沒登入券商，合約表整個沒載，任何代號都會失敗；
+    // 二是這個代號真的查不到。原本一律寫「查無代碼」，第一種情況會讓人
+    // 去懷疑代號打錯，實際上要去的是重新連線。
+    _swapNote = (await swsWhyNoCode(code)) || ('查無代碼 ' + code);
+    renderSwap();
+    return;
+  }
   _swapState.buyCodes.push(code);
   _swapClearBuyLots();
   _swapNote = code + '（' + (_swapName(code) || '—') + '）已加入買入候選，在上方輸入張數';
   _swapSave();
   renderSwap();
 }
+
 
 // 保留賣出、換掉買入候選。
 //
@@ -308,9 +334,40 @@ async function swsSwapBuy(code) {
   _swapState.buyCodes = [];
   _swapClearBuyLots();
   var ok = await _swapEnsureCode(code);
-  if (!ok) { _swapNote = '查無代碼 ' + code; renderSwap(); return; }
+  if (!ok) {
+    // 加不進去有兩個完全不同的原因，訊息要分得開。
+    // 一是伺服器端還沒登入券商，合約表整個沒載，任何代號都會失敗；
+    // 二是這個代號真的查不到。原本一律寫「查無代碼」，第一種情況會讓人
+    // 去懷疑代號打錯，實際上要去的是重新連線。
+    _swapNote = (await swsWhyNoCode(code)) || ('查無代碼 ' + code);
+    renderSwap();
+    return;
+  }
   _swapState.buyCodes.push(code);
   _swapNote = '已換成 ' + code + '（' + (_swapName(code) || '—') + '），賣出設定保留';
   _swapSave();
   renderSwap();
+}
+
+
+// 加不進買入候選時，問伺服器為什麼。回傳要給使用者看的那一句，問不出來就回 null。
+async function swsWhyNoCode(code) {
+  try {
+    // 要用 stream.js 的 API 常數。寫成相對路徑會打到靜態伺服器，
+    // 變成 /apps/stockweb/api/... 回 404，然後被當成「查無代碼」。
+    if (typeof API === 'undefined') return null;
+    var r = await fetch(API + '/api/v1/data/contracts/' +
+                        encodeURIComponent(code) + '?security_type=STK');
+    if (r.ok) {
+      return '合約讀得到，但報價或配息載入失敗，' + code + ' 暫時加不進來，稍後重試';
+    }
+    var m = '';
+    try { var j = await r.json(); m = (j && j.message) || ''; } catch (e) {}
+    if (/not loaded/i.test(m)) {
+      return '券商合約表尚未載入，任何代號都加不進來。' +
+             '先確認行情伺服器已登入券商，再回評比表重試';
+    }
+    if (r.status === 404) return '查無代碼 ' + code;
+    return '讀取 ' + code + ' 的合約失敗（HTTP ' + r.status + (m ? '：' + m : '') + '）';
+  } catch (e) { return null; }
 }
