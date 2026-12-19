@@ -2,8 +2,13 @@
 // 賣出部分/全部張數 → 手動輸入各檔買入張數（上限為賣出淨額），試算下個月起未來 12 個月每月股利增減
 // 純前端試算：不下單、不改持股、不寫 Firestore。配息資料與推估規則沿用 dividend-est.js。
 
-var SWAP_SELL_FEE = 0.002265;  // 賣出成本率（＝1−0.997735，與總現值淨額同基準：手續費＋交易稅）
-var SWAP_BUY_FEE = 0.001425;   // 買入手續費率
+// 交易成本改由 swap-fee.js 依商品別計算，這兩個保留為該模組沒載入時的退路。
+// 原本對所有 ETF 一視同仁課 0.2265%，但證交稅只在賣出側，而且被動債券 ETF
+// 停徵（到 2026-12-31），主動債券與股票型照課 0.1%。
+var SWAP_SELL_FEE = 0.002265;  // 退路：手續費＋交易稅合計
+var SWAP_BUY_FEE = 0.001425;   // 退路：買入手續費率
+function _swapSellRate(code) { return (typeof feeSell === 'function') ? feeSell(code) : SWAP_SELL_FEE; }
+function _swapBuyRate() { return (typeof feeBuy === 'function') ? feeBuy() : SWAP_BUY_FEE; }
 var SWAP_N = 12;               // 試算期數（下個月起 12 個月）
 var SWAP_LS = 'swap_state_v2';   // v1→v2：舊版曾把買入張數夾成 0 存檔，遷移時丟棄該欄避免卡住不跟隨
 var SWAP_LS_OLD = 'swap_state_v1';
@@ -208,7 +213,7 @@ function swapCompute() {
     var px = _swapPrice(code); if (px == null) return;
     var sh = Math.min(Math.round(lots * 1000), oldShares[code] || 0);
     if (!(sh > 0)) return;
-    var gross = px * sh, net = gross * (1 - SWAP_SELL_FEE);
+    var gross = px * sh, net = gross * (1 - _swapSellRate(code));
     sellGross += gross; sellNet += net;
     newShares[code] = (oldShares[code] || 0) - sh;
     var need = Math.max(0, sh - _swapFree(code));
@@ -224,7 +229,7 @@ function swapCompute() {
   // capLots＝該列在剩餘資金下能買到的最大張數（手動輸入與上下鍵的天花板）
   var rowMap = {}, usedCash = 0;
   picks.forEach(function (code) {
-    var px = _swapPrice(code), per = px * (1 + SWAP_BUY_FEE);
+    var px = _swapPrice(code), per = px * (1 + _swapBuyRate());
     var avail = Math.max(0, sellNet - usedCash);              // 這一列可動用的資金
     var capRaw = per > 0 ? avail / per : 0;
     var capSh = Math.floor(capRaw);
@@ -557,7 +562,8 @@ function _swapSellHtml() {
   });
   h += '</tbody></table></div>' +
     '<div class="swap-foot">賣出總淨額 <b id="swap-sell-total">$0</b>' +
-    '<span class="swap-dim">（已扣 ' + (SWAP_SELL_FEE * 100).toFixed(4) + '% 手續費＋交易稅）</span>' +
+    '<span class="swap-dim">（已扣手續費 ' + (_swapBuyRate() * 100).toFixed(4) +
+    '%，證交稅依商品別 0% 或 0.1%）</span>' +
     '<span class="swap-dim">　資本損益與含息損益是整個部位的，與賣出張數無關</span>' +
     '<span id="swap-recall" class="swap-warn"></span></div></div>';
   return h;
@@ -618,7 +624,7 @@ function _swapBuyHtml() {
     h += '</tbody></table></div>';
   }
   h += '<div class="swap-foot">買入總額 <b id="swap-buy-total">$0</b>' +
-    '<span class="swap-dim">（含 ' + (SWAP_BUY_FEE * 100).toFixed(4) + '% 手續費）</span>' +
+    '<span class="swap-dim">（含 ' + (_swapBuyRate() * 100).toFixed(4) + '% 手續費）</span>' +
     '　剩餘現金 <b id="swap-cash">$0</b></div></div>';
   return h;
 }
@@ -909,7 +915,9 @@ function _swapResultHtml(c) {
   h += '<div class="detail-note nb"><dl>' +
     '<dt>期間</dt><dd>下個月起 12 個月。配息推估沿用股利估算頁規則：已公告用實際金額，未公告以「去年同月＋12」投影、金額取最近一次。</dd>' +
     '<dt>已除息未發放</dt><dd>仍歸原持有人，該期一律以<b>換股前股數</b>計：賣出仍領得到、新買進領不到。</dd>' +
-    '<dt>費用</dt><dd>賣出 ' + (SWAP_SELL_FEE * 100).toFixed(4) + '%（手續費＋交易稅）、買入 ' + (SWAP_BUY_FEE * 100).toFixed(4) + '%。</dd>' +
+    '<dt>費用</dt><dd>手續費買賣各 ' + (_swapBuyRate() * 100).toFixed(4) +
+    '%，這是反推值，尚無交割紀錄佐證。證交稅只在賣出側，依商品別：被動債券 ETF 停徵至 2026-12-31 為 0%，' +
+    '主動債券 ETF 與股票型 0.1%，到期前後自動改用當日適用的稅率。</dd>' +
     '<dt>現價</dt><dd>進頁快照，按「刷新現價」更新，不隨盤中跳動。殖利率分母為換股前總持股現值。</dd>' +
     '<dt>未計入</dt><dd>賣出的已實現損益與稅務、除息前後價差、流動性與召回限制。' +
     '純試算，不下單、不改動持股資料，非投資建議。</dd>' +
