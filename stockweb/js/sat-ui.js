@@ -138,6 +138,50 @@ function satCompute() {
            cols: cols, F: F, hm: hm, totalMv: _satTotalMv(hm), n: codes.length };
 }
 
+// 畫面空白時，說出是哪一個條件把它清空的。
+//
+// 「目前的篩選條件沒有符合的標的」等於沒說。實際遇到的是：收益增強模式
+// 合格 17 檔裡一檔市值型都沒有，選了市值型就空白，而原因不在篩選本身，
+// 在於市值型全被風險門檻擋掉了。使用者看不到這一層，只會覺得篩選壞了。
+function _satEmptyWhy(d) {
+  if (!d.rows.length) {
+    return '這個模式下沒有任何標的通過風險門檻（母體 ' + d.n + ' 檔，擋下 ' +
+           d.blocked.length + ' 檔，資料不足 ' + d.short.length + ' 檔）。' +
+           '把風險接受度調寬，或換一個模式。';
+  }
+  // 一次放掉一個條件，看是誰造成空白
+  var tests = [
+    ['kind', '類型「' + _satCfg.kind + '」'],
+    ['hold', '持有狀態'],
+    ['pxmax', '單價上限 ' + _satCfg.pxmax + ' 元'],
+    ['ymin', '最低歷史殖利率 ' + _satCfg.ymin + '%']
+  ];
+  var hits = [];
+  tests.forEach(function (t) {
+    var k = t[0], v = _satCfg[k];
+    if (v === '' || v === null || v === undefined) return;
+    var n = d.rows.filter(function (r) {
+      if (k === 'kind') return r.rec.kind === v;
+      if (k === 'hold') return v === 'y' ? r.held : !r.held;
+      if (k === 'pxmax') return !(r.t.px > v);
+      if (k === 'ymin') return !(r.f.yield_h === null || r.f.yield_h < v);
+      return true;
+    }).length;
+    if (!n) hits.push(t[1]);
+  });
+  if (hits.length === 1 && _satCfg.kind && hits[0].indexOf('類型') === 0) {
+    return '合格的 ' + d.rows.length + ' 檔裡沒有「' + _satCfg.kind + '」。' +
+           '這一類不是沒有標的，是在「' + SAT_MODES[_satCfg.mode].name +
+           '」模式下全被風險門檻或資料條件擋掉了。換個模式或放寬風險接受度再看。';
+  }
+  if (hits.length) {
+    return '合格的 ' + d.rows.length + ' 檔裡，' + hits.join('、') +
+           ' 這個條件沒有符合的標的。';
+  }
+  return '合格的 ' + d.rows.length + ' 檔裡，幾個篩選條件疊起來之後沒有同時符合的標的。' +
+         '先放掉其中一個再看。';
+}
+
 // 長短期走勢判讀。只標示，不計分。
 //
 // 為什麼要三個期間一起看
@@ -206,8 +250,13 @@ function satTrend(t, rec) {
 
 // ── 畫面 ──// ── 畫面 ──────────────────────────────────────────────────────────────
 
-function _satSel(id, cur, opts, label) {
-  var h = '<label class="sat-f"><span>' + label + '</span><select onchange="satSet(\'' + id + '\',this.value)">';
+function _satSel(id, cur, opts, label, off) {
+  // off 有值代表這個選項在目前狀態下不會改變任何結果：停用它並把原因寫在旁邊。
+  // 留著能點、點了沒反應最糟，使用者會以為程式壞了。
+  var h = '<label class="sat-f' + (off ? ' sat-f-off' : '') + '"><span>' + label +
+    (off ? '<span class="sat-f-why" title="' + _satEsc(off) + '">停用</span>' : '') +
+    '</span><select' + (off ? ' disabled title="' + _satEsc(off) + '"' : '') +
+    ' onchange="satSet(\'' + id + '\',this.value)">';
   opts.forEach(function (o) {
     h += '<option value="' + _satEsc(o[0]) + '"' + (String(cur) === String(o[0]) ? ' selected' : '') +
          '>' + _satEsc(o[1]) + '</option>';
@@ -252,8 +301,17 @@ function satToggleHead(ev) {
 function _satFilters(d) {
   var kinds = {}, c;
   d.rows.concat(d.blocked).forEach(function (r) { kinds[r.rec.kind] = 1; });
-  var ko = [['', '全部類型']];
-  Object.keys(kinds).sort().forEach(function (k) { ko.push([k, k]); });
+  // 類型選項要帶上「這個模式下有幾檔合格」。
+  //
+  // 篩選是套在合格名單上，不是套在母體上。收益增強模式合格 17 檔裡一檔
+  // 市值型都沒有，選下去就是空白表。選單上看不出這件事，使用者會以為
+  // 篩選壞了，實際上是這個類型在這個模式下全被風險門檻擋掉。
+  var qk = {};
+  (d.rows || []).forEach(function (r) { qk[r.rec.kind] = (qk[r.rec.kind] || 0) + 1; });
+  var ko = [['', '全部類型（' + (d.rows || []).length + '）']];
+  Object.keys(kinds).sort().forEach(function (k) {
+    ko.push([k, k + '（' + (qk[k] || 0) + '）']);
+  });
   var h = '<div class="sat-filters">';
   h += _satSel('mode', _satCfg.mode, Object.keys(SAT_MODES).map(function (k) {
     return [k, SAT_MODES[k].name];
@@ -264,7 +322,15 @@ function _satFilters(d) {
   h += _satSel('bars', _satCfg.bars, [[252, '252 日'], [126, '126 日'], [63, '63 日']], '觀察期間');
   h += _satSel('kind', _satCfg.kind, ko, '類型');
   h += _satSel('hold', _satCfg.hold, [['', '全部'], ['y', '已持有'], ['n', '未持有']], '持有狀態');
-  h += _satSel('rein', _satCfg.rein, [[1, '配息再投入'], [0, '配息現金領出']], '含息報酬');
+  // 含息報酬只影響「期間報酬」這一個欄位。收益增強看的是歷史殖利率與
+  // 價格報酬，歷史價格防禦看的是回撤與波動，兩者都沒把期間報酬納入計分，
+  // 所以切換再投入或現金領出，分數一個字都不會變。
+  // 原本照樣顯示成可切換，點了完全沒反應。
+  var mw = SAT_MODES[_satCfg.mode];
+  var useRet = (mw.need && mw.need.ret != null) || (mw.opt && mw.opt.ret != null);
+  h += _satSel('rein', _satCfg.rein, [[1, '配息再投入'], [0, '配息現金領出']], '含息報酬',
+    useRet ? '' : mw.name + '不把期間報酬納入計分，切換這一項分數不會變。' +
+                  '資本利得與攻守均衡模式才會用到。');
   h += _satInp('pxmax', _satCfg.pxmax, '單價上限');
   h += _satInp('hard', _satCfg.hard, '自訂絕對回撤', String(SAT_RISK[_satCfg.risk].hard));
   if (SAT_MODES[_satCfg.mode].needPayout) {
@@ -637,7 +703,9 @@ function renderSat() {
     h += '<th class="' + (_SAT_NUM[c[0]] ? 'num ' : '') + 'sat-c-' + c[0] + '">' + _satEsc(c[1]) + '</th>';
   });
   h += '</tr></thead><tbody>';
-  if (!d.shown.length) h += '<tr><td colspan="' + cols.length + '" class="sat-msg">目前的篩選條件沒有符合的標的</td></tr>';
+  if (!d.shown.length) {
+    h += '<tr><td colspan="' + cols.length + '" class="sat-msg">' + _satEmptyWhy(d) + '</td></tr>';
+  }
   d.shown.forEach(function (r, i) { h += _satRow(r, i + 1); });
   h += '</tbody></table></div>';
   h += '<div class="sat-note-s">名次依畫面結果連續編號，括號裡是未套用畫面篩選前的合格排名（分數不變）。' +

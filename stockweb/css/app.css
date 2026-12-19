@@ -3641,3 +3641,13 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 /* 帶去換股試算 */
 .sat-send { cursor: pointer; color: var(--text2); margin-right: 5px; font-size: 13px; }
 .sat-send:hover { color: var(--text); }
+
+/* 停用的篩選：看得見但不能點，旁邊寫原因。
+   留著能點、點了沒反應最糟，使用者會以為程式壞了 */
+.sat-f-off { opacity: .5; }
+.sat-f-off select { cursor: not-allowed; }
+.sat-f-why {
+  margin-left: 4px; padding: 0 4px; border-radius: 3px;
+  font-size: 11px; color: var(--text2); border: 1px solid var(--line);
+  cursor: help;
+}
