@@ -138,6 +138,52 @@ function satCompute() {
            cols: cols, F: F, hm: hm, totalMv: _satTotalMv(hm), n: codes.length };
 }
 
+// 配息走向。只標示，不計分。
+//
+// 走向的判定直接呼叫 ETF 評比頁的 _esTrend，不另外寫一份：
+// 同一件事兩套邏輯，遲早會對不起來。它吃的是舊到新的金額序列，
+// 匯出檔存的是新到舊，所以要反轉。
+//
+// 實測 2026-12-19：
+//   00984D 0.085 連八期不動　→ 固定，最近一期 0%
+//   00990B 0.080 → 0.080 → 0.077 → 0.074　→ 連降，最近一期 -3.75%
+//   00988B 連升
+// 已公告未除息的那一期要算進去。
+//   00990B 已公告 2026-12-23 配 0.074。只看已除息的三期是 0.080 → 0.080
+//   → 0.077，只有一次調整，判成「轉降」；接上公告值變成連兩次調降，
+//   判成「連降」。ETF 評比頁算的就是四期、標「連降」，兩頁必須一致，
+//   不然同一檔在兩個畫面給出不同的走向，使用者沒辦法判斷該信哪一個。
+//   公告值的來源是 etf-div-next.json，跟 ETF 評比頁同一份。
+//   它還沒除息，投信理論上改得動，所以提示文字會標出哪一期是公告值。
+function satDivTrend(rec, code) {
+  var sq = (rec && rec.divseq) ? rec.divseq.slice() : null;
+  if (!sq || !sq.length) return null;
+  // 公告值在 div-mix.js 的 _dmNext 裡，跟 ETF 評比頁同一份來源。
+  var nx = (typeof _dmNext !== 'undefined' && _dmNext) ? _dmNext[String(code)] : null;
+  var pend = null;
+  if (nx && nx.amt > 0 && nx.ex && (!sq.length || nx.ex > sq[0][0])) {
+    pend = [nx.ex, nx.amt];
+    sq.unshift(pend);
+  }
+  if (sq.length < 2) return null;
+  var amt = sq.map(function (x) { return x[1]; }).reverse();   // 轉成舊到新
+  var name = (typeof _esTrend === 'function') ? _esTrend(amt) : null;
+  if (!name) return null;
+  var chg = (rec.divchg1 === null || rec.divchg1 === undefined) ? null : rec.divchg1;
+  var cls = /升/.test(name) ? 'up' : (/降/.test(name) ? 'dn' : 'flat');
+  var first = amt[0], last = amt[amt.length - 1];
+  var all = first ? (last / first - 1) * 100 : null;
+  var tip = sq.length + ' 期：' +
+    sq.slice(0, 6).map(function (x) {
+      return x[0].slice(2) + ' ' + x[1] + (pend && x === pend ? '（已公告未除息）' : '');
+    }).join('　') +
+    (sq.length > 6 ? ' …' : '') +
+    '\n最近一期變化 ' + (chg === null ? '—' : (chg > 0 ? '+' : '') + chg.toFixed(2) + '%') +
+    '　整段 ' + (all === null ? '—' : (all > 0 ? '+' : '') + all.toFixed(2) + '%') +
+    '\n只標示，不計分。已公告未除息的金額不算在內。';
+  return { name: name, cls: cls, chg: chg, tip: tip, seq: sq };
+}
+
 // 畫面空白時，說出是哪一個條件把它清空的。
 //
 // 「目前的篩選條件沒有符合的標的」等於沒說。實際遇到的是：收益增強模式
@@ -370,7 +416,16 @@ function satToggleMode(ev) {
 // 一律放展開明細。
 var _SAT_BASE = [['rank', '名次'], ['code', '代號'], ['name', '名稱'],
                  ['score', '分數'], ['px', '現價']];
-var _SAT_TAIL = [['d20', '近20日'], ['d60', '近60日'], ['trend', '近期走勢']];
+// 配息走向放在所有模式，不只收益增強。
+//
+// 價格穩定、配息穩定、配息來源是三個互相不能取代的風險面向：
+//   價格穩定　投入的資產可能跌多少
+//   配息穩定　每單位能領到的錢是不是持續減少
+//   配息來源　分配出去的錢主要來自哪裡
+// 歷史價格防禦模式只量第一項，所以 00990B 連三期調降配息還是排第一。
+// 這一欄把第二項擺到同一列，看得到才否決得了。只顯示，不計分。
+var _SAT_TAIL = [['dvtrend', '配息走向'], ['d20', '近20日'], ['d60', '近60日'],
+                 ['trend', '近期走勢']];
 var _SAT_MODECOL = {
   income: [['yield_h', '歷史殖利'], ['divchg', '配息變化'], ['pxret', '價格報酬'], ['mdd', '最大回撤']],
   growth: [['ret', '期間含息'], ['rs', '相對強弱'], ['vol', '年化波動'], ['mdd', '最大回撤']],
@@ -423,6 +478,14 @@ function _satRow(r, seq) {
         return '<span class="sat-tr-' + tr.key + '" title="' + _satEsc(tip) + '">' +
           _satEsc(tr.name) + '</span>' +
           (tr.ab ? '<span class="sat-ab" title="超過兩個歷史同天期標準差">' + _satEsc(tr.ab) + '</span>' : '');
+      case 'dvtrend': {
+        var dv = satDivTrend(r.rec, r.code);
+        if (!dv) return '<span class="sat-dim">—</span>';
+        return '<span class="sat-dv-' + dv.cls + '" title="' + _satEsc(dv.tip) + '">' +
+          _satEsc(dv.name) + '</span>' +
+          (dv.chg === null ? '' :
+            '<span class="sat-sub"> ' + (dv.chg > 0 ? '+' : '') + dv.chg.toFixed(1) + '%</span>');
+      }
       case 'd20': return '<span class="' + sgn(t.mom) + '">' + _satNum(t.mom, 2, 1) + '%</span>';
       case 'd60': return '<span class="' + sgn(t.d60) + '">' + _satNum(t.d60, 2, 1) + '%</span>';
       case 'yield_h':
@@ -543,19 +606,35 @@ function _satDetail(r) {
   h += '</div>';
 
   // 四、配息來源。資料與加權邏輯都用 div-mix.js，不另外存一份。
-  var sc = (typeof dmAmtMix === 'function') ? dmAmtMix(r.code, 12, r.rec.y12, _satData.j.asof) : null;
+  var sc = (typeof dmAmtMix === 'function') ? dmAmtMix(r.code, 12, r.rec.y12, _satData.asof) : null;
   if (sc && (sc.have > 0 || sc.full > 0)) {
     var lp = ((typeof dmLatest === 'function') ? dmLatest(r.code) : null) || {};
+    // 近三期：十二個月的金額加權占比會把近期的結構改變壓平。
+    //
+    // 00984D 共同 126 日那段平準金占配息 30.79%，但最近兩期已經是
+    // 其他所得 100%、平準金 0，配息金額仍維持 0.085。只看年度那一欄
+    // 讀不出這個轉變，只看最近一期又可能是單期的偶然。三期是中間刻度。
+    //
+    // 起點取第四新的除息日，這樣視窗剛好罩住最近三期。
+    // 只有三期或更少的，視窗就是整段：原本回傳 null 整欄變「—」，
+    // 而 00990B 恰好只有三期，等於最需要看的那一檔看不到。
+    var sq3 = (r.rec.divseq || []);
+    var from3 = sq3.length > 3 ? sq3[3][0] : (sq3.length ? '0000-00-00' : null);
+    var s3 = (from3 && typeof dmAmtMix === 'function')
+      ? dmAmtMix(r.code, 0, 0, _satData.asof, from3) : null;
     var yc = function (am) { return t.px ? _satNum(am / t.px * 100) + '%' : '—'; };
     h += '<div class="sat-d-box sat-d-wide"><div class="sat-d-t">配息來源</div>';
     h += '<table class="sat-d-tb"><tr><th>來源</th><th class="num">最近一期</th>' +
+         '<th class="num">近三期</th>' +
          '<th class="num">近12月金額</th><th class="num">占全年配息</th>' +
          '<th class="num">殖利率貢獻</th><th>要看的風險</th></tr>';
     SAT_SRC.forEach(function (k) {
       var am = sc.amt[k] || 0, p = sc.pct[k];
-      if (!am && !p && !lp[k]) return;
+      var p3 = (s3 && s3.pct) ? s3.pct[k] : undefined;
+      if (!am && !p && !lp[k] && !p3) return;
       h += '<tr><td>' + SAT_SRCNAME[k] + '</td>';
       h += '<td class="num">' + (lp[k] === undefined ? '—' : _satNum(lp[k]) + '%') + '</td>';
+      h += '<td class="num">' + (p3 === undefined || p3 === null ? '—' : _satNum(p3) + '%') + '</td>';
       h += '<td class="num">' + _satNum(am, 4) + '</td>';
       h += '<td class="num">' + (p === null ? '—' : _satNum(p) + '%') + '</td>';
       h += '<td class="num">' + yc(am) + '</td>';
@@ -563,7 +642,7 @@ function _satDetail(r) {
     });
     // 沒申報組成的那部分獨立一列。它不是「其他所得」，是「不知道」。
     if (sc.miss > 0.00005) {
-      h += '<tr class="sat-d-miss"><td>尚未申報組成</td><td class="num">—</td>' +
+      h += '<tr class="sat-d-miss"><td>尚未申報組成</td><td class="num">—</td><td class="num">—</td>' +
            '<td class="num">' + _satNum(sc.miss, 4) + '</td>' +
            '<td class="num">' + _satNum(sc.missPct) + '%</td>' +
            '<td class="num">' + yc(sc.miss) + '</td>' +

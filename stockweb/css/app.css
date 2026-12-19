@@ -3651,3 +3651,8 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
   font-size: 11px; color: var(--text2); border: 1px solid var(--line);
   cursor: help;
 }
+
+/* 配息走向：這是狀態不是漲跌，不給紅綠。
+   同一列右邊就是報酬數字，用紅綠標狀態會跟它打架 */
+.sat-dv-up, .sat-dv-dn, .sat-dv-flat { color: var(--text2); }
+.sat-dv-dn { font-weight: 600; }
