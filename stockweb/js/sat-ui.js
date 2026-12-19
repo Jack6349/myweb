@@ -69,6 +69,8 @@ function _satTotalMv(hm) {
 
 async function startSat(force) {
   if (_satBusy) return;
+  // 核心持股要從角色設定讀，先確保它載入過，否則第一次進頁會顯示成「尚未指定」。
+  if (typeof hdRoleLoad === 'function') { try { await hdRoleLoad(); } catch (e) {} }
   if (_satData && !force) { renderSat(); return; }
   _satBusy = true; renderSat();
   try {
@@ -83,6 +85,15 @@ function _satNum(v, dp, sign) {
   var s = (sign && v > 0 ? '+' : '') + v.toFixed(dp === undefined ? 2 : dp);
   return s;
 }
+// 核心持股＝持股評比頁指定角色為「核心」的那幾檔。資料在 Firestore 的個人文件，
+// 不在評比資料檔裡。還沒載入或沒指定時回空陣列，畫面改說怎麼指定。
+function _satCore() {
+  if (typeof _hdRoleMap !== 'function') return [];
+  var m = _hdRoleMap() || {}, out = [];
+  for (var c in m) if (m[c] === 'core') out.push(c);
+  return out.sort();
+}
+
 function _satEsc(s) {
   return String(s === null || s === undefined ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -827,7 +838,7 @@ function renderSat() {
     prev = x[1];
   });
   h += '</tbody></table>';
-  h += '<div class="sat-d-n">條件是：有分類資料、不是三檔核心、屬於非投等債／主動式／新上市／產業主題其中之一或已經持有、' +
+  h += '<div class="sat-d-n">條件是：有分類資料、不是你指定的核心持股、屬於非投等債／主動式／新上市／產業主題其中之一或已經持有、' +
        '在選定的觀察期內有完整行情。單價上限與風險門檻是畫面篩選，不影響母體。</div>';
   h += '</details>';
 
@@ -844,7 +855,13 @@ function renderSat() {
     h += '</tbody></table><div class="sat-d-n">排除的紀錄存在瀏覽器裡，隔天重抓資料不會自動冒出來。</div></details>';
   }
 
-  h += '<div class="sat-foot">核心持股 ' + (d.j.core || []).join('、') +
-       ' 固定不動，不參與衛星排名。這一頁不給傾向，也不做配息月份互補。</div>';
+  // 核心持股從使用者自己的角色設定讀，不從評比資料檔讀。
+  // 評比資料檔會進網站目錄，寫死在裡面等於把持股攤在檔案上；角色設定存在
+  // Firestore 的個人文件裡，只有本人讀得到。
+  var core = _satCore();
+  h += '<div class="sat-foot">' +
+       (core.length ? '核心持股 ' + core.map(_satEsc).join('、') + ' 固定不動，不參與衛星排名。'
+                    : '核心持股在持股評比頁指定角色為「核心」，指定後固定不動，不參與衛星排名。') +
+       '這一頁不給傾向，也不做配息月份互補。</div>';
   wrap.innerHTML = h;
 }
