@@ -10,3 +10,6 @@ stockweb/data/dayk/
 
 # 丟棄式的靜態測試頁，不進版本庫
 _proto-*.html
+
+# 衛星評比資料：每日產生，含核心持股欄位，不進版本控制
+stockweb/data/sat-rank.json
