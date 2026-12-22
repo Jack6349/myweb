@@ -226,9 +226,11 @@ function _swevEv2(a, b) {
   A.rows.forEach(function (r) { keys[r.k] = (keys[r.k] || 0) + r.w; });
   B.rows.forEach(function (r) { keys[r.k] = (keys[r.k] || 0) + r.w; });
   var ks = Object.keys(keys).sort(function (x, y) { return keys[y] - keys[x]; }).slice(0, SWEV_TOPSEC);
+  // 完全沒有持有那一類時要顯示「—」，不是 0.0%。
+  // 0.0% 會被讀成「有但很少」，跟「這一類根本沒買」是兩件事。
   var wOf = function (M, k) {
     var f = M.rows.filter(function (r) { return r.k === k; })[0];
-    return f ? f.w : 0;
+    return (f && f.w > 0) ? f.w.toFixed(1) + '%' : '—';
   };
   var h = '<table class="detail-table swev-tb"><thead><tr><th>類股</th>' +
     '<th class="num">' + a + '</th><th class="num">' + b + '</th>' +
@@ -238,8 +240,8 @@ function _swevEv2(a, b) {
     var S = _swevData.sectors[k];
     h += '<tr><td>' + ((S && S.name) || ('類別 ' + k)) +
       '<span class="swev-sub">　' + ((S && S.n) || 0) + ' 檔</span></td>' +
-      '<td class="num">' + wOf(A, k).toFixed(1) + '%</td>' +
-      '<td class="num">' + wOf(B, k).toFixed(1) + '%</td>' +
+      '<td class="num">' + wOf(A, k) + '</td>' +
+      '<td class="num">' + wOf(B, k) + '</td>' +
       '<td class="num" style="color:' + _swevCol(c20 && c20.cum) + '">' + _swevPct(c20 && c20.cum, 1) + '</td>' +
       '<td class="num" style="color:' + _swevCol(c60 && c60.cum) + '">' + _swevPct(c60 && c60.cum, 1) + '</td></tr>';
   });
@@ -290,8 +292,8 @@ function _swevEv3(a, b) {
   h += '</tbody></table>';
   var r = _swevData.regime;
   h += '<div class="set-hint">只算非多頭的日子。多頭的判斷是大盤 ' + r.win +
-    ' 日報酬排進最高的三分之一（門檻 ' + _swevPct(r.cut, 1) + '，由 ' +
-    '歷史資料切出來，不是自訂）。</div>';
+    ' 日報酬排進最高的三分之一（門檻 ' + _swevPct(r.cut, 1) +
+    '，由歷史資料切出來，不是自訂）。</div>';
   return { html: h, P: P, M: M };
 }
 
