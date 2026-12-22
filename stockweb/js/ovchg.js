@@ -32,7 +32,7 @@
 
 var OCQ_SORT_LS = 'ocq_sort_v1';
 var _ocqSort = (function () {
-  try { var v = localStorage.getItem(OCQ_SORT_LS); if (/^(code|chg|pnl|prate|eamt|echg|epnl|eprate)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
+  try { var v = localStorage.getItem(OCQ_SORT_LS); if (/^(dot|code|qty|diff|chg|pnl|prate|epx|ediff|eamt|echg|epnl|eprate)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
   return 'echgDesc';
 })();
 var _ocqEst = {};        // code → { px, kind, fill, base, off, n }
@@ -119,7 +119,8 @@ function _ocqCells(p) {
   if (!e) {
     var why = _ocqSkip[code] || '沒有推估值';
     var blank = '<td class="num ocq-e" title="' + why + '">—</td>';
-    return '<td class="num ocq-e ocq-e1" title="' + why + '">—</td>' + blank + blank + blank + blank;
+    return '<td class="num ocq-e ocq-e1" title="' + why + '">—</td>' +
+      blank + blank + blank + blank + blank + blank;
   }
   var v = _ocqCalc(p, e.px);
   var ccls = v.chg == null ? 'flat' : colorClass(v.chg);
@@ -131,7 +132,13 @@ function _ocqCells(p) {
         + (e.fill == null ? '—' : Math.round(e.fill) + '%'))
     + '｜推估的前收 ' + (e.base > 0 ? e.base.toFixed(2) : '—');
   var t = ' title="' + tip + '"';
-  return '<td class="num ocq-e ocq-e1 ' + ccls + '"' + t + '>' + (v.chgAmt == null ? '—' : fmtChg(v.chgAmt)) + '</td>' +
+  var now = (typeof liveCalc === 'function') ? liveCalc(p).price : null;
+  var dv = (now == null) ? null : e.px - now;
+  var dcls = dv == null ? 'flat' : colorClass(dv);
+  var dt = ' title="掛賣參考 ' + e.px.toFixed(2) + ' － 現價 ' + (now == null ? '—' : now.toFixed(2)) + '"';
+  return '<td class="num ocq-e ocq-e1"' + t + '>' + e.px.toFixed(2) + '</td>' +
+    '<td class="num ocq-e ' + dcls + '"' + dt + '>' + (dv == null ? '—' : fmtChg(dv)) + '</td>' +
+    '<td class="num ocq-e ' + ccls + '"' + t + '>' + (v.chgAmt == null ? '—' : fmtChg(v.chgAmt)) + '</td>' +
     '<td class="num ocq-e ' + ccls + '"' + t + '>' + (v.chg == null ? '—' : fmtPct(v.chg)) + '</td>' +
     '<td class="num ocq-e"' + t + '>' + Math.round(v.val).toLocaleString('zh-TW') + '</td>' +
     '<td class="num ocq-e ' + pcls + '"' + t + '>' + (v.withDiv == null ? '—' : (v.withDiv >= 0 ? '+' : '') + Math.round(v.withDiv).toLocaleString('zh-TW')) + '</td>' +
@@ -143,10 +150,17 @@ function _ocqVal(p, k) {
   var code = String(p.code), e = _ocqEst[code];
   if (k === 'code') return String(code);
   var lv = (typeof liveCalc === 'function') ? liveCalc(p) : {};
+  // 這三個不靠推估值，沒有推估的那幾檔照樣排得出來，所以放在 e 的檢查前面。
+  // 圓點排的是「有沒有標記成注意股」，標記的歸一邊：它是分組，不是大小。
+  if (k === 'dot') return (typeof loadWatch === 'function' && loadWatch().has(String(code))) ? 1 : 0;
+  if (k === 'qty') return p.quantity;
+  if (k === 'diff') return (typeof _liveDiffVal === 'function') ? _liveDiffVal(code, lv.price) : null;
   if (k === 'chg') return lv.chg;
   if (k === 'pnl') return lv.profit;
   if (k === 'prate') return lv.prate;
   if (!e) return null;
+  if (k === 'epx') return e.px;
+  if (k === 'ediff') return (lv.price == null) ? null : e.px - lv.price;
   var v = _ocqCalc(p, e.px);
   if (k === 'eamt') return v.chgAmt;
   if (k === 'echg') return v.chg;
@@ -265,20 +279,31 @@ function _ocqTotHtml() {
 
 // ── 畫面 ──
 function _ocqHead() {
-  return '<thead><tr><th class="live-dot-cell"></th>' +
+  var dotOn = /^dot/.test(_ocqSort);
+  var dotArrow = _ocqSort === 'dotAsc' ? '▲' : (_ocqSort === 'dotDesc' ? '▼' : '↕');
+  return '<thead><tr>' +
+    '<th class="live-dot-cell sort-th' + (dotOn ? ' sorted' : '') + '" onclick="ocqSortCol(\'dot\')"' +
+    ' title="標記成注意股的排在一起（點擊排序）"><span class="sort-ind">' + dotArrow + '</span></th>' +
     '<th class="inv-st-cell" title="連續漲跌的天數：▲N 連漲 N 天、▼N 連跌 N 天、⤴ 今天轉漲、⤵ 今天轉跌。">趨勢</th>' +
     '<th class="sort-th' + (/^code/.test(_ocqSort) ? ' sorted' : '') + '" onclick="ocqSortCol(\'code\')" title="點擊排序">代號<span class="sort-ind">' +
       (_ocqSort === 'codeAsc' ? '▲' : (_ocqSort === 'codeDesc' ? '▼' : '↕')) + '</span></th>' +
-    '<th class="num">餘額</th><th class="num">成本均價</th>' +
+    _ocqTh('餘額', 'qty') +
+    '<th class="num">成本均價</th>' +
     '<th class="num lb-cell" title="建倉明細裡日期最新的那一批：(買進日) 每股買價">最後買入</th>' +
     '<th class="num">現價</th>' +
-    '<th class="num" title="現價 － 最後買入價">差價</th>' +
+    _ocqTh('差價', 'diff', '現價 － 最後買入價') +
     '<th class="num">漲跌</th>' +
     _ocqTh('漲跌幅', 'chg') +
     '<th class="num">現值</th>' +
     _ocqTh('含息損益', 'pnl') +
     _ocqTh('含息獲利', 'prate') +
-    _ocqTh('※漲跌', 'eamt', '掛賣參考 － 昨收參考價', 'ocq-e ocq-e1') +
+    // 推估區的第一欄改成價格本身：右邊那幾欄全是用它算出來的，先看到基準再看結果。
+    // ocq-e1 是推估區的左框線，跟著搬到這一欄。
+    _ocqTh('※價格', 'epx', '掛賣參考價，右邊幾欄都是用它算的', 'ocq-e ocq-e1') +
+    // 名稱刻意不叫「價差」：左邊已經有一欄「差價」（現價 － 最後買入），
+    // 兩個名字只差字序卻是不同的東西，同一列並排會誤讀。
+    _ocqTh('夜推差', 'ediff', '掛賣參考 － 現價', 'ocq-e') +
+    _ocqTh('※漲跌', 'eamt', '掛賣參考 － 昨收參考價', 'ocq-e') +
     _ocqTh('※漲跌幅', 'echg', '（掛賣參考 － 昨收參考價）÷ 昨收參考價', 'ocq-e') +
     '<th class="num ocq-e" title="掛賣參考 × 股數，稅費處理與左邊的現值一致">※現值</th>' +
     _ocqTh('※含息', 'epnl', '※現值 － 原始成本 ＋ 已領配息', 'ocq-e') +

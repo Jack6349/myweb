@@ -3732,6 +3732,9 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 /* 第一欄的左邊畫一條線，讓「從這裡開始是推估」有個明確的起點。
    這條線掛在自己的類別上，不用欄位序號：序號會在左半邊加減欄位時默默錯位。 */
 .ocq-table th.ocq-e1, .ocq-table td.ocq-e1 { border-left: 1px solid var(--border-strong); }
+/* 圓點欄加了排序箭頭：20px 放不下箭頭，會被壓到換行。只放寬這張表，
+   其他表的圓點欄沒有排序，維持原寬。 */
+.ocq-table th.live-dot-cell { width: 28px; padding-right: 4px !important; }
 /* ── 衛星 ETF 評比（V2）────────────────────────────────────────────── */
 /* 表格寬度上限 min(1800, 視窗) − 56：使用者 75% 顯示，可用寬約 1650。 */
 .sat-head { margin: 8px 0 10px; font-size: 13px; color: var(--text2); }
