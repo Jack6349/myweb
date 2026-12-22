@@ -4018,7 +4018,6 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swev-dvb { text-align: left; }
 .swev-dbar { position: relative; height: 13px; background: var(--bg3); border-radius: 3px;
   padding: 0 !important; margin: 3px 5px; }
-.swev-dhead .swev-dbar { background: none; }
 .swev-dbar > i { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 1px; }
 .swev-dbl > i { right: 0; background: var(--accent3); }
 .swev-dbr > i { left: 0; background: var(--accent); }

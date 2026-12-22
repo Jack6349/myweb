@@ -270,20 +270,25 @@ function _swevBars(rows, opt) {
 // rows 每筆 {lab, sub, a, b, atxt, btxt, right（右側附加欄的 HTML）, off}
 function _swevDiv(rows, max, la, lb, rhead) {
   if (!(max > 0)) max = 1;
-  var w = function (v) { return (v == null ? 0 : v / max * 100).toFixed(2); };
+  // 權重是 null 代表這一類根本沒買，不畫長條。
+  // 畫一條寬度 0 的會被 min-width 擐成 1px，看起來像「有但很少」。
+  var bar = function (v) {
+    return (v == null || v <= 0) ? '' :
+      '<i style="width:' + (v / max * 100).toFixed(2) + '%"></i>';
+  };
   var h = '<div class="swev-div">';
   h += '<div class="swev-drow swev-dhead">' +
-    '<div class="swev-dva">' + la + '</div><div class="swev-dbar"></div>' +
-    '<div class="swev-dlab">類股</div><div class="swev-dbar"></div>' +
+    '<div class="swev-dva">' + la + '</div><div></div>' +
+    '<div class="swev-dlab">類股</div><div></div>' +
     '<div class="swev-dvb">' + lb + '</div>' +
     '<div class="swev-dx">' + (rhead || '') + '</div></div>';
   rows.forEach(function (r) {
     h += '<div class="swev-drow' + (r.off ? ' swev-doff' : '') + '">' +
       '<div class="swev-dva">' + r.atxt + '</div>' +
-      '<div class="swev-dbar swev-dbl"><i style="width:' + w(r.a) + '%"></i></div>' +
+      '<div class="swev-dbar swev-dbl">' + bar(r.a) + '</div>' +
       '<div class="swev-dlab">' + r.lab +
       (r.sub ? '<span class="swev-sub">　' + r.sub + '</span>' : '') + '</div>' +
-      '<div class="swev-dbar swev-dbr"><i style="width:' + w(r.b) + '%"></i></div>' +
+      '<div class="swev-dbar swev-dbr">' + bar(r.b) + '</div>' +
       '<div class="swev-dvb">' + r.btxt + '</div>' +
       '<div class="swev-dx">' + (r.right || '') + '</div></div>';
   });
