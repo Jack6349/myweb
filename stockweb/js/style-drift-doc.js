@@ -12,6 +12,16 @@
 // 用它當「有沒有變成市值型」的尺：同一張揭露表、同一種算法，才比得過去。
 var SD_REF_0 = { code: '006208', name: '富邦台50', n: 50, bench: 56.70, top5: 71.91 };
 
+// 方向一律依正負決定，不寫死一個方向再套絕對值。
+// 寫死的話，數字一轉正號整句就印反，而且不會報錯：
+// 「領先 2.76 個百分點」會變成「落後 2.76 個百分點」，看起來完全正常。
+function _sdGap(v, up, dn, same) {
+  if (v == null) return null;
+  if (v > 0) return up + ' ' + v.toFixed(2) + ' 個百分點';
+  if (v < 0) return dn + ' ' + Math.abs(v).toFixed(2) + ' 個百分點';
+  return same || '跟大盤同步';
+}
+
 function _sdStat(f, k) {
   var ser = f[k] || [], vals = [], firstI = -1, lastI = -1;
   ser.forEach(function (v, i) {
@@ -275,15 +285,17 @@ function sdOptionsHtml(f) {
     // 先講你的成績再講基金的：對你而言你的成績才是結論，
     // 基金自掛牌的數字是背景——你 6/10 才進場，掛牌後那段跌幅沒有參與到。
     var my = sdMyExcess(_sdFund);
-    h += '<div class="sd-ob">' + (my != null
-      ? '它唯一可驗證的那一條是「追求長期優於台股大盤」。以你的建倉成本算，目前落後 ' +
-        Math.abs(my).toFixed(2) + ' 個百分點。'
-      : '它唯一可驗證的那一條，目前這段沒做到。') + '</div>';
+    var myTxt = _sdGap(my, '領先', '落後');
+    h += '<div class="sd-ob">' + (myTxt
+      ? '它唯一可驗證的那一條是「追求長期優於台股大盤」。以你的建倉成本算，目前' + myTxt + '。'
+      : '它唯一可驗證的那一條，你的建倉成本算不出對照的大盤報酬（缺進場日的大盤資料），'
+        + '這一段判斷不了。') + '</div>';
     h += '<div class="detail-note">基金自己的成績是另一個數字：掛牌 ' + ex.from + ' 至 ' + ex.to +
       ' 共 ' + ex.days + ' 個交易日，' + (ex.fund >= 0 ? '+' : '') + ex.fund.toFixed(2) + '%，' +
-      ex.label + ' ' + (ex.bm >= 0 ? '+' : '') + ex.bm.toFixed(2) + '%，落後 ' +
-      Math.abs(ex.ex).toFixed(2) + ' 個百分點' +
-      (my != null ? '；差距來自進場時點，不是算法' : '') + '。</div>';
+      ex.label + ' ' + (ex.bm >= 0 ? '+' : '') + ex.bm.toFixed(2) + '%，' +
+      (_sdGap(ex.ex, '領先', '落後') || '超額報酬算不出來') +
+      ((my != null && Math.abs(my - ex.ex) >= 0.01) ?
+        '；跟上面那個數字的差距來自進場時點，不是算法' : '') + '。</div>';
     h += '<div class="detail-note">說明書寫的是「長期」，' + ex.days +
       ' 個交易日判斷不了，但這是它存在的全部時間。' +
       '集中度上升、換股頻繁都是它寫明的做法（聚焦龍頭、依市況動態調整），不構成警訊。</div>';
@@ -314,13 +326,30 @@ function sdOptionsHtml(f) {
 
   h += '<div class="sd-oh">可選方案</div><div class="sd-ov">';
   var mine = sdMyExcess(_sdFund);
+  // 代價要看超額報酬的正負。落後時代價是「波動拿了、報酬沒拿到」；
+  // 領先或同步時那句話不成立，代價剩下集中度本身。
+  var gap = (mine != null) ? mine : (ex ? ex.ex : null);
+  var who = (mine != null) ? '以你的建倉成本算' : '這檔自掛牌起算';
+  var conc = '代價：集中度本身。押在同一批名字上，那批一起回檔時沒有別的部位頂著。';
+  var costA;
+  if (gap == null) {
+    costA = '對大盤的超額報酬算不出來，報酬這一面這一頁給不出數字。' + conc;
+  } else if (gap < 0) {
+    costA = '代價：' + who + '，目前落後大盤 ' + Math.abs(gap).toFixed(2) +
+      ' 個百分點，等於承擔了集中的波動，還沒拿到它承諾的報酬。';
+  } else if (gap > 0) {
+    costA = who + '，目前領先大盤 ' + gap.toFixed(2) + ' 個百分點，承諾的那一條有做到。' + conc;
+  } else {
+    costA = who + '，目前跟大盤同步。' + conc;
+  }
   h += '<div class="sd-o"><b>A　維持不動</b>　把它當集中型的 Alpha 部位持有，分散改由組合裡其他部位承擔。' +
-    '代價：' + (mine != null
-      ? '以你的建倉成本算，目前落後大盤 ' + Math.abs(mine).toFixed(2) + ' 個百分點'
-      : (ex ? '這檔自掛牌起落後大盤 ' + Math.abs(ex.ex).toFixed(2) + ' 個百分點' : '')) +
-    '，等於承擔了集中的波動，還沒拿到它承諾的報酬。</div>';
+    costA + '</div>';
   h += '<div class="sd-o"><b>B　減碼轉出</b>　把原本指望它分散的那部分資金移到真正分散的標的。代價：' +
-    (pr ? '目前折價 ' + Math.abs(pr.now).toFixed(2) + '%，賣出等於用低於淨值的價格出場；' : '') +
+    // 負值＝折價。溢價時賣出拿得到高於淨值的價格，那不是代價，不能也寫成折價。
+    (!pr || pr.now == null ? '' :
+      (pr.now < 0 ? '目前折價 ' + Math.abs(pr.now).toFixed(2) + '%，賣出等於用低於淨值的價格出場；' :
+       (pr.now > 0 ? '目前溢價 ' + pr.now.toFixed(2) + '%，賣出拿得到高於淨值的價格，這一項不構成代價；' :
+        '目前貼著淨值，折溢價這一項不構成代價；'))) +
     '同時放棄它後續可能兌現的 Alpha。</div>';
   h += '<div class="sd-o"><b>C　再觀察</b>　前提：' + t.total +
     ' 個交易日不足以判斷說明書講的「長期」，主動式基金的超額報酬需要更長的區間才看得出來。</div>';
