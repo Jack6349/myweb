@@ -510,37 +510,69 @@ function _swevEv3(a, b) {
 // 每條路要放棄什麼，用算出來的數字寫，不寫推薦也不寫傾向。
 // 代價跟風險是兩回事：代價是選了這條路放棄的東西，不是某一檔會跌多少。
 
-function _swevOptionsHtml(a, b, e1, e3) {
+function _swevOptionsHtml(a, b, e1, e2, e3) {
   var P = e3.P, M = e3.M;
-  var pa = P[a], pb = P[b];
   var ok = function (p) { return p && !p.short; };
-  var row = function (title, cost, pre) {
+  // 代價一律從算出來的數字推。
+  // 原本是照欄位順序寫死的：第一格固定「放棄另一檔多出來的預估配息」、
+  // 第二格固定「放棄分散」。那預設了第一格是配息高的、第二格是分散用的，
+  // 兩檔對調就整段反過來。而且這一頁的資料檔沒有任何配息欄位，
+  // 那句話指不到來源，是憑印象寫的。
+  var top3 = function (X) {
+    return X ? X.rows.slice(0, 3).reduce(function (s, r) { return s + r.w; }, 0) : null;
+  };
+  var side = [
+    { c: a, ov: e1.rows[0].avg, t3: top3(e2.A), p: P[a] },
+    { c: b, ov: e1.rows[1].avg, t3: top3(e2.B), p: P[b] }
+  ];
+  var mul = function (v) { return (M && M.dn) ? (v / M.dn).toFixed(1) : '—'; };
+
+  // 代價＝跟另一個選項比，這條路放棄了什麼。只列真的比較差的面向；
+  // 比較好的面向不是代價，不硬湊一句。
+  function costOf(me, other) {
+    var out = [];
+    if (me.ov != null && other.ov != null && me.ov > other.ov) {
+      out.push('<b>分散度</b>　跟現有持股的平均重疊 ' + me.ov.toFixed(1) + '%，比 ' + other.c +
+        ' 高 ' + (me.ov - other.ov).toFixed(1) + ' 個百分點。加進去之後，整體還是同一批股票。');
+    }
+    if (me.t3 != null && other.t3 != null && me.t3 > other.t3) {
+      out.push('<b>類股集中</b>　前三大類股合計 ' + me.t3.toFixed(1) + '%，比 ' + other.c +
+        ' 多 ' + (me.t3 - other.t3).toFixed(1) + ' 個百分點。那幾類一起退潮時，沒有別的部位頂著。');
+    }
+    if (ok(me.p) && ok(other.p) && me.p.dn < other.p.dn) {
+      out.push('<b>回檔幅度</b>　非多頭的下跌日平均跌 ' + Math.abs(me.p.dn).toFixed(2) +
+        '%，是大盤的 ' + mul(me.p.dn) + ' 倍；' + other.c + ' 跌 ' +
+        Math.abs(other.p.dn).toFixed(2) + '%，' + mul(other.p.dn) + ' 倍。' +
+        '下一次回檔時，整體帳面會難看這個幅度。');
+    }
+    if (!out.length) {
+      out.push('這一頁量得到的三個面向（重疊度、類股集中、下跌幅度），這檔沒有一項比 ' +
+        other.c + ' 差。它的代價不在這一頁：配息、費用率、規模、流動性都沒有進這份資料，' +
+        '要另外查才算得出來。');
+    }
+    return out;
+  }
+
+  function preOf(me) {
+    if (ok(me.p)) return null;
+    return '這檔的非多頭樣本只有 ' + (me.p ? me.p.n : 0) + ' 天，下跌時的表現還沒驗證過，' +
+      '上面的回檔幅度不能當結論用。';
+  }
+
+  var row = function (title, costs, pre) {
     return '<div class="swev-opt"><div class="swev-opt-t">' + title + '</div>' +
-      '<div class="swev-opt-c"><b>代價</b>　' + cost + '</div>' +
+      '<div class="swev-opt-c"><b>代價</b></div><ul class="swev-opt-l">' +
+      costs.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' +
       (pre ? '<div class="swev-opt-c"><b>前提</b>　' + pre + '</div>' : '') + '</div>';
   };
-  var r0 = e1.rows[0], r1 = e1.rows[1];
-  var ovTxt = function (r, other) {
-    if (r.avg == null || other.avg == null) return '重疊度算不出來';
-    var d = r.avg - other.avg;
-    return '跟現有持股的平均重疊 ' + r.avg.toFixed(1) + '%，比另一檔' +
-      (d >= 0 ? '高 ' : '低 ') + Math.abs(d).toFixed(1) + ' 個百分點';
-  };
-  var dnTxt = function (p, c) {
-    if (!ok(p)) return '沒有足夠的非多頭樣本，下跌時的實際表現不明';
-    return '非多頭的下跌日平均跌 ' + Math.abs(p.dn).toFixed(2) + '%，大盤同期是 ' +
-      Math.abs(M.dn).toFixed(2) + '%（樣本 ' + p.n + ' 天）';
-  };
+
   var h = '<div class="swev-opts">';
-  h += row('加碼 ' + a,
-    '放棄 ' + b + ' 多出來的那段預估配息。' + ovTxt(r0, r1) + '。' + dnTxt(pa, a) + '。',
-    ok(pa) ? null : '這檔的非多頭樣本只有 ' + (pa ? pa.n : 0) + ' 天，下跌時的表現還沒驗證過');
-  h += row('加碼 ' + b,
-    '放棄分散。' + ovTxt(r1, r0) + '，重疊越高代表加進去之後，整體還是同一批股票。' + dnTxt(pb, b) + '。',
-    ok(pb) ? null : '這檔的非多頭樣本只有 ' + (pb ? pb.n : 0) + ' 天，下跌時的表現還沒驗證過');
-  h += row('兩檔都不加，先留現金或加既有部位',
-    '放棄這段期間的配息現金流。市況如果沒有照預期盤整，等於用機會成本換一個沒有發生的風險。',
-    null);
+  h += row('加碼 ' + a, costOf(side[0], side[1]), preOf(side[0]));
+  h += row('加碼 ' + b, costOf(side[1], side[0]), preOf(side[1]));
+  h += row('兩檔都不加，先留現金或加既有部位', [
+    '這一頁只量重疊度、類股分布與非多頭的實際表現，量不到持有現金的代價。' +
+    '少掉的那段配息、少掉的部位都不在這份資料裡，這個選項的代價要另外查配息與費用率才算得出來。'
+  ], null);
   h += '</div>';
   return h;
 }
@@ -560,7 +592,7 @@ function _swevDecHtml(a, b) {
   var e3 = _swevEv3(a, b);
   var h = '';
   // 選項放最上面：那是結論。三段依據是支持它的材料，材料排在結論後面。
-  h += '<div class="sub-title">選項</div>' + _swevOptionsHtml(a, b, e1, e3);
+  h += '<div class="sub-title">選項</div>' + _swevOptionsHtml(a, b, e1, e2, e3);
   h += '<div class="sub-title">一　成份股重疊度</div>' + e1.html;
   h += '<div class="sub-title">二　類股分布與走勢</div>' + e2.html;
   h += '<div class="sub-title">三　非多頭實際表現</div>' + e3.html;
@@ -620,8 +652,9 @@ function _swevAnaHtml(a, b) {
     '所以兩檔即使重疊度低，只要壓在同一個類股，輪動到那一類時還是會一起走。' +
     '反過來說，權重分散在多個類股的標的，單一類股退潮時被拖累的幅度比較小。');
   h += _swevField('行動含義',
-    '看權重最高那兩三類最近的方向。如果候選檔壓最重的類股近期落後，' +
-    '那段預估配息要用這個折價去看，不是照帳面數字算。');
+    '看權重最高那兩三類最近的方向。候選檔壓最重的類股近期落後時，' +
+    '要把它當成「這筆錢進去之後會跟著那一類走」，而不是獨立的一檔。' +
+    '配息與費用不在這一頁的資料裡，要判斷那一面要另外查。');
   h += _swevField('不能告訴你',
     '等權報酬會放大小型股的影響，跟市值加權的官方類股指數不同，不能拿來跟新聞上的類股指數對照。' +
     '另外近 20 日只是近期方向，不代表趨勢；要配上近 60 日一起看，' +

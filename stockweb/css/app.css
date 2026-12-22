@@ -4052,3 +4052,7 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
   vector-effect: non-scaling-stroke; }
 .swev-spkl { fill: none; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 
+/* 選項的代價可能有幾項，每項一行，不擠成一段 */
+.swev-opt-l { margin: 2px 0 0; padding-left: 18px; }
+.swev-opt-l li { font-size: 13px; color: var(--text); line-height: 1.8; margin-bottom: 2px; }
+.swev-opt-l li b { color: var(--text2); font-weight: 600; }
