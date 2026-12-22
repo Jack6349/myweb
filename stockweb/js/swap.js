@@ -438,6 +438,98 @@ function swapBuyLotsInput(code, el) {
   _swapSave();
   swapUpdate();
 }
+// ── 指定代碼的建議清單 ──
+// 原本是純文字框，要先知道代碼才打得出來，打錯只會得到「查無代碼」。
+// 資料用關注股票那份全市場合約索引（_wtEnsureContracts，當日快取在 localStorage），
+// 樣式沿用它的搜尋建議（.wt-sug）。行為自己寫：那邊的動作是加入自選清單，
+// 這裡是加進試算的買入標的，不是同一件事。
+var _swapSug = [], _swapSugI = -1;
+
+function swapCodeSug(el) {
+  var q = String(el.value || '').trim().toUpperCase();
+  // 索引還沒載入就先去載，載完再跑一次。載入要抓好幾頁合約，
+  // 不能讓它擋住輸入，所以不 await，回來再重畫。
+  if (typeof _wtIdx === 'undefined' || !_wtIdx || !_wtIdx.length) {
+    if (typeof _wtEnsureContracts === 'function') {
+      var box0 = document.getElementById('swap-code-sug');
+      if (box0 && q) {
+        box0.innerHTML = '<div class="wt-sug-item swap-sug-none">清單載入中…</div>';
+        box0.style.display = '';
+      }
+      _wtEnsureContracts().then(function () {
+        var cur = document.getElementById('swap-code-inp');
+        if (cur && document.activeElement === cur) swapCodeSug(cur);
+      });
+    }
+    return;
+  }
+  var idx = _wtIdx, byCode = [], byName = [];
+  for (var i = 0; i < idx.length && byCode.length + byName.length < 60; i++) {
+    var x = idx[i];
+    if (!q) { byCode.push(x); continue; }
+    if (x.c.toUpperCase().indexOf(q) === 0) byCode.push(x);
+    else if (x.n && x.n.toUpperCase().indexOf(q) >= 0) byName.push(x);
+  }
+  _swapSug = byCode.concat(byName).slice(0, 20);
+  _swapSugI = -1;
+  _swapRenderSug();
+}
+
+function _swapRenderSug() {
+  var box = document.getElementById('swap-code-sug');
+  if (!box) return;
+  if (!_swapSug.length) {
+    box.innerHTML = '<div class="wt-sug-item swap-sug-none">沒有符合的標的</div>';
+    box.style.display = '';
+    return;
+  }
+  // 已經在買入清單或已持有的照樣列出來，但標示清楚，點了不會重複加
+  var have = {};
+  (_swapState.buyCodes || []).forEach(function (c) { have[c] = '已加入'; });
+  box.innerHTML = _swapSug.map(function (x, i) {
+    var tag = have[x.c] || '';
+    return '<div class="wt-sug-item' + (tag ? ' added' : '') + (i === _swapSugI ? ' on' : '') + '"' +
+      (tag ? '' : ' onmousedown="swapPickCode(\'' + x.c + '\')"') + '>' +
+      '<span class="wt-sug-c">' + x.c + '</span>' +
+      '<span class="wt-sug-n">' + (x.n || '') + '</span>' +
+      '<span class="wt-sug-a">' + (tag || '＋ 加入') + '</span></div>';
+  }).join('');
+  box.style.display = '';
+}
+
+// 上下鍵選、Enter 加入。直接打完整代碼再按 Enter 的舊用法要留著，
+// 所以沒有選中任何一列時，Enter 照原本的走。
+function swapCodeKey(e) {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!_swapSug.length) return;
+    e.preventDefault();
+    _swapSugI += (e.key === 'ArrowDown' ? 1 : -1);
+    if (_swapSugI < -1) _swapSugI = _swapSug.length - 1;
+    if (_swapSugI >= _swapSug.length) _swapSugI = -1;
+    _swapRenderSug();
+    return;
+  }
+  if (e.key === 'Escape') { swapCodeSugHide(); return; }
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  if (_swapSugI >= 0 && _swapSug[_swapSugI]) swapPickCode(_swapSug[_swapSugI].c);
+  else swapAddCode();
+}
+
+function swapPickCode(code) {
+  var inp = document.getElementById('swap-code-inp');
+  if (inp) inp.value = code;
+  swapCodeSugHide();
+  swapAddCode();
+}
+
+// 點選用 onmousedown，它比 blur 早一步，所以 blur 直接關就好
+function swapCodeSugHide() {
+  _swapSug = []; _swapSugI = -1;
+  var box = document.getElementById('swap-code-sug');
+  if (box) box.style.display = 'none';
+}
+
 async function swapAddCode() {
   var inp = document.getElementById('swap-code-inp');
   if (!inp) return;
@@ -449,6 +541,7 @@ async function swapAddCode() {
   var ok = await _swapEnsureCode(code);
   if (!ok) { _swapNote = '查無代碼 ' + code; renderSwap(); return; }
   _swapState.buyCodes.push(code);
+  if (inp) inp.value = '';   // 加完清空，不然下一檔要先自己刪掉上一個
   _swapClearBuyLots();
   var recs = _divRecMap[code];
   _swapNote = (recs && recs.length) ? '' : code + '（' + (_swapName(code) || '—') + '）查無配息紀錄，將以 0 計';
@@ -586,8 +679,12 @@ function _swapBuyHtml() {
 
   // 指定代碼（手動加入）
   h += '<div class="swap-sec-lb">加入其他標的</div>' +
-    '<div class="swap-opts"><input id="swap-code-inp" class="sbl-inp swap-code-inp" type="text" placeholder="股票代碼" ' +
-    'onkeydown="if(event.key===\'Enter\')swapAddCode()">' +
+    '<div class="swap-opts"><span class="swap-code-wrap">' +
+    '<input id="swap-code-inp" class="sbl-inp swap-code-inp" type="text" autocomplete="off"' +
+    ' placeholder="輸入代碼或名稱，例 009、台積電"' +
+    ' oninput="swapCodeSug(this)" onfocus="swapCodeSug(this)" onblur="swapCodeSugHide()"' +
+    ' onkeydown="swapCodeKey(event)">' +
+    '<div class="wt-sug swap-code-sug" id="swap-code-sug" style="display:none"></div></span>' +
     '<button class="btn-query" onclick="swapAddCode()">＋ 加入</button>' +
     (_swapNote ? '<span class="swap-warn">' + _swapNote + '</span>' : '') + '</div>';
   if ((_swapState.buyCodes || []).length) {

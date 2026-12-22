@@ -1084,7 +1084,9 @@ a.news-title:hover { color: var(--accent2); text-decoration: underline; }
 /* 那句說明跟著合計列，但它是註解不是數字，所以不跟著加粗 */
 .swap-table tfoot .swap-tnote { font-weight: 400; font-size: 12px; color: var(--text3); }
 .swap-inp { width: 88px; }
-.swap-code-inp { width: 110px; text-align: left; }
+/* 原本 110px 只放得下「股票代碼」四個字。改成可搜尋之後提示文字變長，
+   而且建議清單也靠它定寬，110 會讓提示被截掉一半。 */
+.swap-code-inp { width: 230px; text-align: left; }
 .swap-mini { background: transparent; border: 1px solid var(--border); color: var(--text2); font-size: 11px; padding: 3px 9px; border-radius: 6px; cursor: pointer; font-family: var(--font); }
 .swap-mini:hover { border-color: rgba(240,204,122,.5); color: var(--accent2); }
 .swap-warn { color: var(--accent2); font-size: 12px; }
@@ -3938,3 +3940,12 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
   color: var(--text3); font-size: 11px; font-weight: 400; }
 .num-sub { display: block; font-size: 11px; color: var(--text3);
   font-weight: 400; line-height: 1.4; text-align: right; }
+
+/* 換股試算「加入其他標的」的建議清單。
+   .wt-sug 是絕對定位，外層要 position:relative 當定位基準。
+   .swap-opts 本身是 flex，所以包一層 span 而不是直接把 relative 給它。 */
+.swap-code-wrap { position: relative; display: inline-block; }
+.swap-code-sug { width: 360px; }
+.swap-code-sug .wt-sug-item.on { background: var(--bg3); }
+.swap-sug-none { color: var(--text3); cursor: default; }
+.swap-sug-none:hover { background: none; }
