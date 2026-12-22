@@ -3869,12 +3869,21 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
    所以不沿用，改用 margin-left:auto 把它推到右邊。 */
 .swev-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
 .swev-tabs { margin-left: auto; display: inline-flex; gap: 4px; }
-.swev-sel { background: var(--bg3); border: 1px solid var(--border); color: var(--text);
-  border-radius: 6px; padding: 5px 8px; font-size: 13px; max-width: 320px; }
+/* 可輸入過濾的選單。.wt-sug 是絕對定位，所以外層要 position:relative 當定位基準。 */
+.swev-pick { position: relative; }
+.swev-inp { background: var(--bg3); border: 1px solid var(--border); color: var(--text);
+  border-radius: 6px; padding: 6px 10px; font-size: 13px; width: 260px; }
+.swev-inp:focus { outline: none; border-color: var(--accent); }
+.swev-sug { width: 300px; }
+.swev-sug-none { color: var(--text3); cursor: default; }
+.swev-sug-none:hover { background: none; }
 
 /* 三段證據的表格。欄寬不固定：第一欄是類股或項目名稱，長度差很多，
    固定寬度會讓「電腦及週邊設備業」換行。 */
-.swev-tb { margin: 0 0 6px; }
+/* 不撐滿全頁。.detail-table 本體是 width:100%，欄位只有三五個時會被拉到整頁寬，
+   欄與欄之間出現大片空白，同一列的兩個數字要跨越空白才連得起來。
+   改成跟著內容走，需要時才頂到可用寬（min(1800,視窗) − 56）。 */
+.swev-tb { margin: 0 0 6px; width: auto; max-width: 100%; }
 .swev-tb td, .swev-tb th { white-space: nowrap; }
 .swev-tb td:first-child, .swev-tb th:first-child { white-space: normal; }
 /* 大盤那一列是對照基準，用底色跟候選檔分開，不用紅綠（紅綠在這裡一律是漲跌） */
@@ -3882,6 +3891,11 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 /* 名單外那一列不是類股，用虛線上框跟類股分開 */
 .swev-tb tr.swev-off td { border-top: 1px dashed var(--border); color: var(--text2); }
 .swev-sub { font-size: 12px; color: var(--text3); font-weight: 400; }
+/* 數字前面的代號前綴。固定寬度，否則代號長度不一（00929 五碼、00406A 六碼）
+   會把右對齊的數字推成鋸齒，整欄沒辦法一眼掃出大小。 */
+.swev-pre { display: inline-block; width: 62px; text-align: left; margin-right: 6px;
+  font-size: 12px; color: var(--text3); font-weight: 400;
+  font-variant-numeric: tabular-nums; }
 .swev-sub2 { font-size: 13px; color: var(--text2); margin: 8px 0 4px; font-weight: 600; }
 
 /* 逐檔重疊明細：做成小方塊，一列塞得下比較多檔 */

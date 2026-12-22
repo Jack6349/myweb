@@ -165,15 +165,54 @@ function _swevOptions() {
   return out;
 }
 
+// 選單做成可打字過濾，不是純下拉。
+// 候選有五十幾檔，純下拉只能用捲的找，打三個字比捲快得多。
+// 樣式沿用關注股票搜尋框那一組（.wt-sug / .wt-sug-item），行為自己寫：
+// 那一組的動作是「加入自選清單」，這裡是「選一檔來比較」，不是同一件事。
 function _swevSelHtml(i, cur) {
-  var opts = _swevOptions();
-  return '<select class="swev-sel" onchange="swevSetPick(' + i + ', this.value)">' +
-    '<option value="">' + (i === 0 ? '選第一檔' : '選第二檔') + '</option>' +
-    opts.map(function (o) {
-      var nm = _swevName(o.c);
-      return '<option value="' + o.c + '"' + (o.c === cur ? ' selected' : '') + '>' +
-        o.c + (nm ? '　' + nm : '') + (o.hasPerf ? '' : '（無實際表現）') + '</option>';
-    }).join('') + '</select>';
+  var nm = cur ? _swevName(cur) : '';
+  return '<div class="swev-pick" id="swev-pick-' + i + '">' +
+    '<input class="swev-inp" id="swev-inp-' + i + '" type="text" autocomplete="off"' +
+    ' placeholder="' + (i === 0 ? '第一檔' : '第二檔') + '：輸入代碼或名稱，例 009"' +
+    ' value="' + (cur ? cur + (nm ? '　' + nm : '') : '') + '"' +
+    ' oninput="swevFilter(' + i + ', this)"' +
+    ' onfocus="this.select(); swevFilter(' + i + ', this)"' +
+    ' onblur="swevBlur(' + i + ')">' +
+    '<div class="wt-sug swev-sug" id="swev-sug-' + i + '" style="display:none"></div></div>';
+}
+
+// 輸入時過濾。空字串就把全部列出來，讓它也能當一般下拉用。
+function swevFilter(i, el) {
+  var q = String(el.value || '').trim().toUpperCase();
+  // 已經選好的那檔，框裡是「代號　名稱」，一聚焦就全選，
+  // 所以這裡把分隔符後面的部分切掉，不然搜尋字串會帶著名稱永遠對不到。
+  q = q.split('\u3000')[0];
+  var opts = _swevOptions(), hit = [];
+  for (var k = 0; k < opts.length; k++) {
+    var o = opts[k], nm = _swevName(o.c);
+    if (!q || o.c.toUpperCase().indexOf(q) === 0 ||
+        (nm && nm.toUpperCase().indexOf(q) >= 0)) hit.push(o);
+  }
+  var box = document.getElementById('swev-sug-' + i);
+  if (!box) return;
+  if (!hit.length) {
+    box.innerHTML = '<div class="wt-sug-item swev-sug-none">沒有符合的標的</div>';
+    box.style.display = '';
+    return;
+  }
+  box.innerHTML = hit.map(function (o) {
+    return '<div class="wt-sug-item" onmousedown="swevSetPick(' + i + ', \'' + o.c + '\')">' +
+      '<span class="wt-sug-c">' + o.c + '</span>' +
+      '<span class="wt-sug-n">' + (_swevName(o.c) || '') + '</span>' +
+      '<span class="wt-sug-a">' + (o.hasPerf ? (o.n + ' 天') : '無實際表現') + '</span></div>';
+  }).join('');
+  box.style.display = '';
+}
+
+// 點選用 onmousedown，它比 blur 早一步，所以 blur 直接關就好。
+function swevBlur(i) {
+  var box = document.getElementById('swev-sug-' + i);
+  if (box) box.style.display = 'none';
 }
 
 
@@ -194,8 +233,12 @@ function _swevEv1(a, b, held, cuts) {
   h += '<tr><td>跟持股的平均重疊</td>' + rows.map(function (r) {
     return '<td class="num">' + (r.avg == null ? '—' : r.avg.toFixed(1) + '%') + '</td>';
   }).join('') + '</tr>';
+  // 代號放前面當固定寬前綴，百分比收在最右邊。
+  // 反過來寫（數字在前、代號在後）會讓右對齊的數字被長度不一的代號往左推，
+  // 上下幾列的小數點就對不起來，整欄沒辦法一眼掃。
   h += '<tr><td>最高那一檔</td>' + rows.map(function (r) {
-    return '<td class="num">' + (r.top ? r.top.ov.toFixed(1) + '%<span class="swev-sub">　' + r.top.c + '</span>' : '—') + '</td>';
+    return '<td class="num">' + (r.top ?
+      '<span class="swev-pre">' + r.top.c + '</span>' + r.top.ov.toFixed(1) + '%' : '—') + '</td>';
   }).join('') + '</tr>';
   h += '<tr><td>超過第 90 百分位（' + cuts.p90.toFixed(1) + '%）的檔數</td>' + rows.map(function (r) {
     return '<td class="num">' + r.hi.length + ' / ' + r.list.length + '</td>';
@@ -351,10 +394,11 @@ function _swevDecHtml(a, b) {
   var e2 = _swevEv2(a, b);
   var e3 = _swevEv3(a, b);
   var h = '';
-  h += '<div class="sub-title">一　跟現有持股的重疊度</div>' + e1.html;
-  h += '<div class="sub-title">二　類股壓在哪，那些類股近期怎麼走</div>' + e2.html;
-  h += '<div class="sub-title">三　非多頭的日子，實際表現</div>' + e3.html;
+  // 選項放最上面：那是結論。三段依據是支持它的材料，材料排在結論後面。
   h += '<div class="sub-title">選項</div>' + _swevOptionsHtml(a, b, e1, e3);
+  h += '<div class="sub-title">一　成份股重疊度</div>' + e1.html;
+  h += '<div class="sub-title">二　類股分布與走勢</div>' + e2.html;
+  h += '<div class="sub-title">三　非多頭實際表現</div>' + e3.html;
   return h;
 }
 
@@ -370,7 +414,7 @@ function _swevAnaHtml(a, b) {
   var r = _swevData.regime;
   var h = '<div class="sub-title">說明</div>';
 
-  h += '<div class="swev-card"><div class="swev-card-t">重疊度</div><dl class="detail-note nb">';
+  h += '<div class="swev-card"><div class="swev-card-t">成份股重疊度</div><dl class="detail-note nb">';
   h += _swevField('定義',
     '兩檔成份股權重取較小值相加。A 持有台積電 9%、B 持有 5%，這一檔就貢獻 5%。' +
     '全部加總就是「這兩檔實際上買到同一批股票的比例」。成份股名單來自 MoneyDJ 與 CMoney，每日更新。');
@@ -396,7 +440,7 @@ function _swevAnaHtml(a, b) {
     '要配上下面的類股分布一起看，才知道名單外那塊有多大。');
   h += '</dl></div>';
 
-  h += '<div class="swev-card"><div class="swev-card-t">類股分布與類股走勢</div><dl class="detail-note nb">';
+  h += '<div class="swev-card"><div class="swev-card-t">類股分布與走勢</div><dl class="detail-note nb">';
   h += _swevField('定義',
     '把成份股依證交所產業別歸類，權重相加。類股走勢是該類股所有成份股的等權日報酬累計，' +
     '不是證交所的市值加權類股指數，兩者數字不會一樣。目前涵蓋 ' +
@@ -419,7 +463,7 @@ function _swevAnaHtml(a, b) {
     '兩個期間方向不一致時，代表這一類正在轉向，單看哪一個都會誤判。');
   h += '</dl></div>';
 
-  h += '<div class="swev-card"><div class="swev-card-t">非多頭的實際表現</div><dl class="detail-note nb">';
+  h += '<div class="swev-card"><div class="swev-card-t">非多頭實際表現</div><dl class="detail-note nb">';
   h += _swevField('定義',
     '用各檔的還原收盤算逐日報酬，只留非多頭的日子，再分成大盤上漲與大盤下跌兩組，' +
     '各算平均。最慘十天是大盤跌最深的十個交易日，把這檔同一天的報酬加起來。' +
@@ -475,9 +519,9 @@ function renderSwapEv() {
   var view = _swevViewSel();
   var h = '';
   // 頁面層級的說明只放這一次，不穿插在證據之間
-  h += '<div class="nv-note">這一頁比的是<b>非多頭市況下</b>，兩檔候選跟你現有持股的關係。' +
-    '三個證據並排：成份股重不重疊、類股壓在哪、下跌時實際跌多少。' +
-    '前兩個講未來會不會一起跌，第三個講過去確實一起跌了沒。' +
+  h += '<div class="nv-note"><b>非多頭市況下</b>，兩檔候選與現有持股的關係。' +
+    '三項依據並排：<b>成份股重疊度</b>、<b>類股分布與走勢</b>、<b>非多頭實際表現</b>。' +
+    '前兩項是結構，指向未來會不會一起跌；第三項是已實現，記錄過去確實一起跌了沒。' +
     '資料日 ' + _swevData.saved + '。</div>';
   h += '<div class="swev-bar">' + _swevSelHtml(0, a) + _swevSelHtml(1, b) +
     '<span class="swev-tabs">' +
