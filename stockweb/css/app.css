@@ -3949,3 +3949,28 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swap-code-sug .wt-sug-item.on { background: var(--bg3); }
 .swap-sug-none { color: var(--text3); cursor: default; }
 .swap-sug-none:hover { background: none; }
+
+/* ══════════ 表格不撐滿（2026-12-22 實測後逐張處理）══════════ */
+/* .inv-table 與 .detail-table 本體是 width:100%，欄位相對於 1629px 容器偏少的時候，
+   欄與欄之間會被拉開，同一列的兩個數字要跨越大片空白才連得起來。
+   37 張表實測每欄留白，中位數 69px，第 75 百分位 100px；下面五張超過門檻。
+   門檻取自這份分布，不是自訂數字。只改這五張，其他 28 張不動。 */
+
+/* 年度損益 6 欄，每欄留白 218px（全站最高的撐滿表） */
+.yp-table { width: auto; }
+
+/* 加減碼報告的類別表 8 欄，157px。它本來就是 width:auto，
+   但 min-width:100% 把它頂回整頁寬，等於沒有 auto。 */
+.rs-cat-table { min-width: 0; }
+
+/* 加減碼報告的明細表 7 欄，154px。同一個 class 另外兩張是 69 與 91px，
+   沒超過門檻，但它們一起縮到內容寬只會更緊湊，不會變差。 */
+.rs-b-table { width: auto; }
+
+/* 趨勢評估 9 欄，139px */
+.trend-table { width: auto; }
+
+/* 持股評比 10 欄，127px。限定在它自己的容器裡：
+   .wt-table 這個 class 重疊矩陣也在用，那張是 16 欄的矩陣，
+   欄寬一致是它的重點，縮掉會變參差，所以不碰。 */
+#wt-hold-wrap .wt-table { width: auto; }
