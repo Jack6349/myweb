@@ -216,6 +216,108 @@ function swevBlur(i) {
 }
 
 
+// ── 小圖 ──
+//
+// 為什麼要圖：數字少也還是要經過一次換算才比得出高低。「下跌日跌 3.11%、大盤 1.07%」
+// 要在腦子裡除一次才知道是三倍，橫條的長度本身就是那個倍率，不必換算。
+//
+// 三段都用橫條，但每一組的軸各自獨立。跨組共用一個軸會把短的那幾根壓成一條線：
+// 單日平均落在正負三之間，最慘十天合計到負八十，差了二十幾倍。
+// 同一組之內才比長度，跨組只比方向。
+//
+// 顏色：報酬與走勢線用漲跌色（紅漲綠跌，與全站一致）。權重、重疊度、占比不是漲跌，
+// 一律用中性色，超過門檻的改用琥珀色，不借用紅綠。
+//
+// 純 CSS 橫條加純 SVG 走勢線，不引外部繪圖套件。
+
+// 一組同軸橫條。rows 每筆 {lab, sub, v, txt, col, base}
+// opt：lo／hi 軸範圍（不給就從資料取）；org 長條從哪個值長出來，預設 0；
+//      ref 參考線的值；refLab 參考線的說明文字。
+function _swevBars(rows, opt) {
+  opt = opt || {};
+  var vs = [];
+  rows.forEach(function (r) { if (r.v != null) vs.push(r.v); });
+  if (opt.ref != null) vs.push(opt.ref);
+  var org = (opt.org == null) ? 0 : opt.org;
+  vs.push(org);
+  var lo = (opt.lo != null) ? opt.lo : Math.min.apply(null, vs);
+  var hi = (opt.hi != null) ? opt.hi : Math.max.apply(null, vs);
+  if (!(hi > lo)) hi = lo + 1;
+  var pos = function (v) { return (v - lo) / (hi - lo) * 100; };
+  var p0 = pos(org);
+  var h = '<div class="swev-bars">';
+  rows.forEach(function (r) {
+    var p = (r.v == null) ? null : pos(r.v);
+    var l = (p == null) ? 0 : Math.min(p, p0);
+    var w = (p == null) ? 0 : Math.abs(p - p0);
+    h += '<div class="swev-brow' + (r.base ? ' swev-bbase' : '') + '">' +
+      '<div class="swev-blab">' + r.lab +
+      (r.sub ? '<span class="swev-sub">　' + r.sub + '</span>' : '') + '</div>' +
+      '<div class="swev-btrk">' +
+      ((opt.ref != null) ? '<i class="swev-bref" style="left:' + pos(opt.ref).toFixed(2) + '%"></i>' : '') +
+      ((p == null) ? '' : '<i class="swev-bfill" style="left:' + l.toFixed(2) +
+        '%;width:' + w.toFixed(2) + '%;background:' + (r.col || 'var(--text2)') + '"></i>') +
+      '</div>' +
+      '<div class="swev-bval">' + ((r.txt == null) ? '—' : r.txt) + '</div></div>';
+  });
+  h += '</div>';
+  if (opt.refLab) h += '<div class="swev-bnote">' + opt.refLab + '</div>';
+  return h;
+}
+
+// 左右對稱橫條。一個類股一列，左邊是第一檔的權重、右邊是第二檔的，
+// 兩邊共用同一個軸（取兩邊的最大值），所以左右長度可以直接對比。
+// rows 每筆 {lab, sub, a, b, atxt, btxt, right（右側附加欄的 HTML）, off}
+function _swevDiv(rows, max, la, lb, rhead) {
+  if (!(max > 0)) max = 1;
+  var w = function (v) { return (v == null ? 0 : v / max * 100).toFixed(2); };
+  var h = '<div class="swev-div">';
+  h += '<div class="swev-drow swev-dhead">' +
+    '<div class="swev-dva">' + la + '</div><div class="swev-dbar"></div>' +
+    '<div class="swev-dlab">類股</div><div class="swev-dbar"></div>' +
+    '<div class="swev-dvb">' + lb + '</div>' +
+    '<div class="swev-dx">' + (rhead || '') + '</div></div>';
+  rows.forEach(function (r) {
+    h += '<div class="swev-drow' + (r.off ? ' swev-doff' : '') + '">' +
+      '<div class="swev-dva">' + r.atxt + '</div>' +
+      '<div class="swev-dbar swev-dbl"><i style="width:' + w(r.a) + '%"></i></div>' +
+      '<div class="swev-dlab">' + r.lab +
+      (r.sub ? '<span class="swev-sub">　' + r.sub + '</span>' : '') + '</div>' +
+      '<div class="swev-dbar swev-dbr"><i style="width:' + w(r.b) + '%"></i></div>' +
+      '<div class="swev-dvb">' + r.btxt + '</div>' +
+      '<div class="swev-dx">' + (r.right || '') + '</div></div>';
+  });
+  h += '</div>';
+  return h;
+}
+
+// 一條走勢線。把日報酬由左到右累計，零軸畫一條細線。
+// 線色照終點相對起點的方向，跟同一列的累計百分比是同一件事，不會互相矛盾。
+function _swevSpark(k, days) {
+  var S = _swevData.sectors[k];
+  if (!S || !S.r) return '';
+  var r = S.r.slice(-days), cum = 1, pts = [], lo = 1, hi = 1, i;
+  for (i = 0; i < r.length; i++) {
+    if (r[i] != null) cum *= 1 + r[i] / 10000;
+    pts.push(cum);
+    if (cum < lo) lo = cum;
+    if (cum > hi) hi = cum;
+  }
+  if (pts.length < 2) return '';
+  var W = 72, H = 20, pad = 2;
+  if (!(hi > lo)) hi = lo + 1e-6;
+  var x = function (j) { return j / (pts.length - 1) * W; };
+  var y = function (v) { return pad + (hi - v) / (hi - lo) * (H - pad * 2); };
+  var d = pts.map(function (v, j) { return x(j).toFixed(1) + ',' + y(v).toFixed(1); }).join(' ');
+  var end = pts[pts.length - 1];
+  var col = (end > 1) ? 'var(--up)' : ((end < 1) ? 'var(--down)' : 'var(--text2)');
+  var y0 = y(1);
+  return '<svg class="swev-spk" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+    '<line class="swev-spk0" x1="0" y1="' + y0.toFixed(1) + '" x2="' + W + '" y2="' + y0.toFixed(1) + '"/>' +
+    '<polyline class="swev-spkl" points="' + d + '" style="stroke:' + col + '"/></svg>';
+}
+
+
 // ── 證據一：跟現有持股的重疊度 ──
 
 function _swevEv1(a, b, held, cuts) {
@@ -244,28 +346,37 @@ function _swevEv1(a, b, held, cuts) {
     return '<td class="num">' + r.hi.length + ' / ' + r.list.length + '</td>';
   }).join('') + '</tr>';
   h += '</tbody></table>';
-  // 逐檔明細收起來：決策時看的是平均與最高，逐檔是追蹤用的
+  // 主表維持表格：三列的單位各不相同（平均百分比、單一檔百分比、檔數比），
+  // 不同單位放同一個軸上會變成硬比，比表格更難讀。
+  // 逐檔明細相反，那是一整排同單位的百分比，改成橫條才一眼看得出誰凸出來。
+  var top = Math.max(cuts.p90, rows[0].top ? rows[0].top.ov : 0, rows[1].top ? rows[1].top.ov : 0);
   h += '<details class="swev-det"><summary>逐檔重疊明細</summary><div class="swev-detbody">';
+  h += '<div class="swev-vnote">兩檔共用同一個軸（0 到 ' + (top * 1.05).toFixed(1) +
+    '%），所以上下兩組的長度可以直接比。虛線是第 90 百分位 ' + cuts.p90.toFixed(1) +
+    '%，超過的用琥珀色標出來。</div>';
   rows.forEach(function (r) {
-    h += '<div class="swev-sub2">' + r.c + '</div><div class="swev-chips">' +
-      r.list.map(function (x) {
-        var on = x.ov >= cuts.p90;
-        return '<span class="swev-chip' + (on ? ' swev-chip-hi' : '') + '">' +
-          x.c + '　' + x.ov.toFixed(1) + '%<span class="swev-sub">（共同 ' + x.n + ' 檔）</span></span>';
-      }).join('') + '</div>';
+    h += '<div class="swev-sub2">' + r.c + '　' + (_swevName(r.c) || '') + '</div>';
+    if (!r.list.length) { h += '<div class="set-hint">沒有可比的持股</div>'; return; }
+    h += _swevBars(r.list.map(function (x) {
+      return {
+        lab: x.c, sub: _swevName(x.c), v: x.ov,
+        txt: x.ov.toFixed(1) + '%<span class="swev-sub">（共同 ' + x.n + ' 檔）</span>',
+        col: (x.ov >= cuts.p90) ? 'var(--accent)' : 'var(--text2)'
+      };
+    }), { lo: 0, hi: top * 1.05, ref: cuts.p90 });
   });
   h += '</div></details>';
   return { html: h, rows: rows };
 }
 
 
-// ── 證據二：類股壓在哪，那些類股近期怎麼走 ──
+// ── 證據二：類股分布與走勢 ──
 
 function _swevEv2(a, b) {
   var A = _swevSecMix(a), B = _swevSecMix(b);
   if (!A || !B) return { html: '<div class="set-hint">缺成份股名單，這一段算不出來</div>', A: A, B: B };
   // 兩檔的類股聯集，照兩邊合計權重由大到小
-  var keys = {}, i;
+  var keys = {};
   A.rows.forEach(function (r) { keys[r.k] = (keys[r.k] || 0) + r.w; });
   B.rows.forEach(function (r) { keys[r.k] = (keys[r.k] || 0) + r.w; });
   var ks = Object.keys(keys).sort(function (x, y) { return keys[y] - keys[x]; }).slice(0, SWEV_TOPSEC);
@@ -273,26 +384,41 @@ function _swevEv2(a, b) {
   // 0.0% 會被讀成「有但很少」，跟「這一類根本沒買」是兩件事。
   var wOf = function (M, k) {
     var f = M.rows.filter(function (r) { return r.k === k; })[0];
-    return (f && f.w > 0) ? f.w.toFixed(1) + '%' : '—';
+    return (f && f.w > 0) ? f.w : null;
   };
-  var h = '<table class="detail-table swev-tb"><thead><tr><th>類股</th>' +
-    '<th class="num">' + a + '</th><th class="num">' + b + '</th>' +
-    '<th class="num">近 20 日</th><th class="num">近 60 日</th></tr></thead><tbody>';
-  ks.forEach(function (k) {
-    var c20 = _swevSecCum(k, 20), c60 = _swevSecCum(k, 60);
+  var fmt = function (v) { return (v == null) ? '—' : v.toFixed(1) + '%'; };
+  var rows = ks.map(function (k) {
     var S = _swevData.sectors[k];
-    h += '<tr><td>' + ((S && S.name) || ('類別 ' + k)) +
-      '<span class="swev-sub">　' + ((S && S.n) || 0) + ' 檔</span></td>' +
-      '<td class="num">' + wOf(A, k) + '</td>' +
-      '<td class="num">' + wOf(B, k) + '</td>' +
-      '<td class="num" style="color:' + _swevCol(c20 && c20.cum) + '">' + _swevPct(c20 && c20.cum, 1) + '</td>' +
-      '<td class="num" style="color:' + _swevCol(c60 && c60.cum) + '">' + _swevPct(c60 && c60.cum, 1) + '</td></tr>';
+    var c20 = _swevSecCum(k, 20), c60 = _swevSecCum(k, 60);
+    var wa = wOf(A, k), wb = wOf(B, k);
+    var cell = function (c) {
+      return '<span class="swev-dnum" style="color:' + _swevCol(c && c.cum) + '">' +
+        _swevPct(c && c.cum, 1) + '</span>';
+    };
+    return {
+      k: k, lab: (S && S.name) || ('類別 ' + k),
+      sub: ((S && S.n) || 0) + ' 檔',
+      a: wa, b: wb, atxt: fmt(wa), btxt: fmt(wb),
+      right: _swevSpark(k, 60) + cell(c20) + cell(c60)
+    };
   });
-  h += '<tr class="swev-off"><td>名單外（期貨、選擇權、現金）</td>' +
-    '<td class="num">' + A.off.toFixed(1) + '%</td>' +
-    '<td class="num">' + B.off.toFixed(1) + '%</td>' +
-    '<td class="num">—</td><td class="num">—</td></tr>';
-  h += '</tbody></table>';
+  var maxW = 0;
+  rows.forEach(function (r) {
+    if (r.a > maxW) maxW = r.a;
+    if (r.b > maxW) maxW = r.b;
+  });
+  if (A.off > maxW) maxW = A.off;
+  if (B.off > maxW) maxW = B.off;
+  rows.push({
+    lab: '名單外（期貨、選擇權、現金）', sub: '',
+    a: A.off, b: B.off, atxt: A.off.toFixed(1) + '%', btxt: B.off.toFixed(1) + '%',
+    right: '', off: 1
+  });
+  var h = _swevDiv(rows, maxW, a, b,
+    '<span class="swev-dnum">走勢</span><span class="swev-dnum">近 20 日</span>' +
+    '<span class="swev-dnum">近 60 日</span>');
+  h += '<div class="swev-bnote">左右共用同一個軸（0 到 ' + maxW.toFixed(1) +
+    '%），長度可以直接對比。走勢線是近 60 日的等權累計，零軸是 60 日前的起點。</div>';
   return { html: h, A: A, B: B, keys: ks };
 }
 
@@ -302,37 +428,44 @@ function _swevEv2(a, b) {
 function _swevEv3(a, b) {
   var P = _swevData.perf, M = P._market;
   var cols = [
-    { k: 'up', t: '反彈日跟到', tip: '大盤上漲的那幾天，這檔平均漲多少', d: 2 },
-    { k: 'dn', t: '下跌日跌', tip: '大盤下跌的那幾天，這檔平均跌多少', d: 2 },
-    { k: 'worst', t: '最慘十天合計', tip: '大盤跌最深的十天，這檔合計跌多少', d: 1 },
-    { k: 'same', t: '同跌比例', tip: '大盤下跌的日子裡，這檔也跌的占幾成', d: 0 }
+    { k: 'up', t: '反彈日跟到', tip: '大盤上漲的那幾天，這檔平均漲多少', d: 2, ret: 1 },
+    { k: 'dn', t: '下跌日跌', tip: '大盤下跌的那幾天，這檔平均跌多少', d: 2, ret: 1 },
+    { k: 'worst', t: '最慘十天合計', tip: '大盤跌最深的十天，這檔合計跌多少', d: 1, ret: 1 },
+    { k: 'same', t: '同跌比例', tip: '大盤下跌的日子裡，這檔也跌的占幾成', d: 0, ret: 0 }
   ];
   var list = [{ c: '大盤', p: M, base: 1 }, { c: a, p: P[a] }, { c: b, p: P[b] }];
-  var h = '<table class="detail-table swev-tb"><thead><tr><th>代號</th>' +
-    cols.map(function (c) { return '<th class="num" title="' + c.tip + '">' + c.t + '</th>'; }).join('') +
-    '<th class="num" title="算這幾個數字用了幾個交易日。天數差很多時，兩個數字的可信度不一樣">樣本天數</th>' +
-    '</tr></thead><tbody>';
-  list.forEach(function (x) {
-    if (!x.p) {
-      h += '<tr><td>' + x.c + '</td><td class="num" colspan="5">沒有日線，算不出來</td></tr>';
-      return;
-    }
-    if (x.p.short) {
-      h += '<tr><td>' + x.c + '</td><td class="num" colspan="5">樣本不足（只有 ' + x.p.n + ' 天）</td></tr>';
-      return;
-    }
-    h += '<tr' + (x.base ? ' class="swev-base"' : '') + '><td>' + x.c +
-      (x.base ? '' : '<span class="swev-sub">　' + _swevName(x.c) + '</span>') + '</td>' +
-      cols.map(function (c) {
-        var v = x.p[c.k];
-        // 同跌比例不是漲跌，不上漲跌色
-        var st = (c.k === 'same') ? '' : ' style="color:' + _swevCol(v) + '"';
-        var txt = (c.k === 'same') ? v.toFixed(0) + '%' : _swevPct(v, c.d);
-        return '<td class="num"' + st + '>' + txt + '</td>';
-      }).join('') +
-      '<td class="num">' + x.p.n + '</td></tr>';
+  // 四個指標的尺度差到二十幾倍（單日平均在正負三之間，最慘十天合計到負八十），
+  // 放同一個軸上會把短的那幾根全部壓成一條線。所以四組各自一個軸，
+  // 每組之內跟大盤比長度，跨組只比方向。
+  var h = '<div class="swev-g4">';
+  cols.forEach(function (c) {
+    var brs = list.map(function (x) {
+      if (!x.p) return { lab: x.c, v: null, txt: '沒有日線', base: x.base };
+      if (x.p.short) return { lab: x.c, v: null, txt: '樣本不足', base: x.base };
+      var v = x.p[c.k];
+      return {
+        lab: x.c, sub: x.base ? '' : _swevName(x.c), v: v, base: x.base,
+        txt: c.ret ? _swevPct(v, c.d) : v.toFixed(0) + '%',
+        col: c.ret ? _swevCol(v) : 'var(--text2)'
+      };
+    });
+    var opt = { ref: (M && !M.short) ? M[c.k] : null };
+    if (!c.ret) { opt.lo = 0; opt.hi = 100; }
+    h += '<div class="swev-g1"><div class="swev-g1t" title="' + c.tip + '">' + c.t + '</div>' +
+      _swevBars(brs, opt) + '</div>';
   });
-  h += '</tbody></table>';
+  h += '</div>';
+  h += '<div class="swev-bnote">每一組自己一個軸，虛線是大盤。' +
+    '同一組之內比長度（長一倍就是跌一倍），不要跨組比長度。</div>';
+  h += '<details class="swev-det"><summary>樣本天數</summary><div class="swev-detbody">';
+  h += '<div class="swev-vnote">天數差很多的兩檔不能直接比，那幾個平均的可信度不一樣。</div>';
+  h += _swevBars(list.map(function (x) {
+    return {
+      lab: x.c, sub: x.base ? '' : _swevName(x.c), base: x.base,
+      v: x.p ? x.p.n : null, txt: x.p ? x.p.n + ' 天' : '—'
+    };
+  }), { lo: 0 });
+  h += '</div></details>';
   var r = _swevData.regime;
   h += '<div class="set-hint">只算非多頭的日子。多頭的判斷是大盤 ' + r.win +
     ' 日報酬排進最高的三分之一（門檻 ' + _swevPct(r.cut, 1) +
