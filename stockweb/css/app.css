@@ -3925,3 +3925,16 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swev-opt-t { font-size: 14px; font-weight: 600; color: var(--text); margin: 0 0 6px; }
 .swev-opt-c { font-size: 13px; line-height: 1.75; color: var(--text2); margin: 2px 0; }
 .swev-opt-c b { color: var(--text); font-weight: 600; margin-right: 2px; }
+
+/* ══════════ 數字欄的標記與備註（全站共用）══════════ */
+/* 數字後面直接接文字，只有部分列有的時候，那幾列的數字會被往左推，
+   整欄右緣變鋸齒，就沒辦法一眼掃出大小。兩種解法，依備註長度選：
+
+   .num-mk   一兩個字的標記（*、≠）。固定寬度而且每一列都輸出，
+             沒有標記的列輸出空的，寬度照樣佔住，數字右緣才不會動。
+   .num-sub  比較長的括號註記或第二個數字。另起一行放在數字下方，
+             數字那一行完全不受影響。 */
+.num-mk { display: inline-block; width: 1.1em; text-align: left;
+  color: var(--text3); font-size: 11px; font-weight: 400; }
+.num-sub { display: block; font-size: 11px; color: var(--text3);
+  font-weight: 400; line-height: 1.4; text-align: right; }

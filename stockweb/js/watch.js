@@ -1002,7 +1002,7 @@ function renderWatchBond() {
       '<td class="num swap-yield">' + r.mY.toFixed(2) + '%</td>' +
       '<td class="num swap-yield" title="' + (r.guessed ? '僅 1 筆配息紀錄，頻率推定為月配（新上市債券 ETF 慣例），待累積紀錄後自動修正'
         : '依 ' + r.n + ' 筆除息間隔推得年 ' + r.freq + ' 次') + '"><b>' + r.yY.toFixed(2) + '%</b>' +
-        (r.guessed ? '<span class="wt-guess"> *推定</span>' : '') + '</td>' +
+        (r.guessed ? '<span class="num-sub">*推定</span>' : '') + '</td>' +
       '<td class="num">' + ((typeof esCostCell === 'function') ? esCostCell(r.code, r.yY, r.px) : '—') + '</td>' +
       '<td>' + md(r.exDate) + '</td>' +
       '<td>' + md(r.payDate) + '</td>' +

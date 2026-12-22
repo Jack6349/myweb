@@ -1895,20 +1895,22 @@ function _divExMonthHtml(stocks, money, md) {
       '<td class="num">' + md(it.payDate) + '</td>' +
       '<td class="num">' + (it.cost != null ? it.cost.toFixed(2) : '<span style="color:var(--text3)">—</span>') + '</td>' +
       '<td class="num dexm-yld"' + (it.yldGuess && it.yld != null ? ' title="本次金額待公告，以最近一次已知配息估算"' : '') + '>' +
-        (it.yld != null ? it.yld.toFixed(2) + '%' + (it.yldGuess ? '<span class="dexm-lent">*</span>' : '') : '<span style="color:var(--text3)">—</span>') + '</td>' +
+        (it.yld != null ? it.yld.toFixed(2) + '%' : '<span style="color:var(--text3)">—</span>') +
+        '<span class="num-mk">' + (it.yld != null && it.yldGuess ? '*' : '') + '</span></td>' +
       // 成本殖利率相對預估年殖利率：高→紅、低→綠、相同→白（依畫面顯示的兩位小數比較，看起來一樣就算相同）
       '<td class="num dexm-cyld" style="color:' + (function () {
         if (it.cyld == null || it.yld == null) return 'var(--text3)';
         var d = +it.cyld.toFixed(2) - +it.yld.toFixed(2);
         return d > 0 ? 'var(--up)' : (d < 0 ? 'var(--down)' : 'var(--text)');
       })() + '"' + (it.yldGuess && it.cyld != null ? ' title="本次金額待公告，以最近一次已知配息估算"' : '') + '>' +
-        (it.cyld != null ? it.cyld.toFixed(2) + '%' + (it.yldGuess ? '<span class="dexm-lent">*</span>' : '') : '<span style="color:var(--text3)">—</span>') + '</td>' +
+        (it.cyld != null ? it.cyld.toFixed(2) + '%' : '<span style="color:var(--text3)">—</span>') +
+        '<span class="num-mk">' + (it.cyld != null && it.yldGuess ? '*' : '') + '</span></td>' +
       '<td class="num">' + (it.shares / 1000).toLocaleString('zh-TW') +
-        (it.after ? ' <span class="dexm-lent">(除息後買進)</span>' : '') +
+        (it.after ? '<span class="num-sub">除息後買進</span>' : '') +
         (it.mo.lentShares > 0 ? _divLentBtn(it.code, it.mo) : '') + '</td>' +
       // 持有張數：目前庫存；與除息張數不同時（除息後有買賣）變色提示；出借註記跟著目前持有走
       '<td class="num' + (it.held !== it.shares ? ' dexm-diff' : '') + '">' + (it.held / 1000).toLocaleString('zh-TW') +
-        (it.lent ? ' <span class="dexm-lent">(借出 ' + (it.lent / 1000).toLocaleString('zh-TW') + ' 張)</span>' : '') + '</td>' +
+        (it.lent ? '<span class="num-sub">借出 ' + (it.lent / 1000).toLocaleString('zh-TW') + ' 張</span>' : '') + '</td>' +
       '<td class="num">' + (it.perShare ? it.perShare.toFixed(3) : '<span style="color:var(--text3)">待公告</span>') + '</td>' +
       '<td class="num dstat-tot">' + (it.perShare ? money(it.total) : '<span style="color:var(--text3)">—</span>') + '</td></tr>';
     if (it.mo.lentShares > 0 && _divLentOpen[it.code + '|' + it.exDate]) {

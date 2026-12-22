@@ -764,7 +764,7 @@ function _rfMonthPayHtml() {
       costCellHtml(cost, px) +
       '<td class="num swap-yield">' + (yCost != null ? yCost.toFixed(2) + '%' : '—') + '</td>' +
       '<td class="num"' + (e.partial ? ' title="除息日當天（含）之後買進的批次領不到；已賣出但除息時仍持有的照算"' : '') +
-        '>' + _swapLots(sh) + (e.partial ? ' <span class="dexm-lent">(可領)</span>' : '') + '</td>' +
+        '>' + _swapLots(sh) + (e.partial ? '<span class="num-sub">可領</span>' : '') + '</td>' +
       '<td class="num">' + (get != null ? fmtMoney(get) : '—') + '</td>' +
     '</tr>';
     if (lentSh) {
@@ -811,8 +811,8 @@ function _rfCalHtml() {
       '<td class="inv-code"><span class="code-link" title="看線圖" onclick="openChartPop(\'' + e.code + '\')">' + e.code + '</span></td>' +
       '<td class="inv-name">' + (e.name || '') + '</td>' +
       '<td class="num' + (amt == null ? ' swap-warn' : '') + '">' + (amt != null ? amt.toFixed(3) : '待公告') +
-        (e.diff ? '<span class="rf-cal-diff" title="' + e.diff.src + '先前為 ' + e.diff.amount.toFixed(3) +
-          '，已改用官方公告值">≠</span>' : '') + '</td>' +
+        '<span class="num-mk rf-cal-diff"' + (e.diff ? ' title="' + e.diff.src + '先前為 ' + e.diff.amount.toFixed(3) +
+          '，已改用官方公告值"' : '') + '>' + (e.diff ? '≠' : '') + '</span></td>' +
       '<td' + (e.payDate ? '' : ' class="swap-warn"') + '>' + (e.payDate || '待公告') + '</td>' +
       '<td class="num">' + _swapLots(sh) + '</td>' +
       '<td class="num">' + (get != null ? fmtMoney(get) : '—') + '</td>' +

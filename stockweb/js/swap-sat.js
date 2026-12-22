@@ -167,9 +167,9 @@ function _swsHtml(c) {
   var pb = zb && zb.full ? zb.core / zb.full * 100 : null;
   h += '<tr><td title="近十二個月的股利所得＋利息所得占全年實際配息。分母是實際配出去的總額，不是有申報組成的那部分">股利＋利息占比</td>' +
     '<td class="num">' + num(pa, 2, '%') +
-    (za ? '<span class="swap-dim"> 涵蓋 ' + num(za.cover, 1, '%') + '</span>' : '') + '</td>' +
+    (za ? '<span class="num-sub">涵蓋 ' + num(za.cover, 1, '%') + '</span>' : '') + '</td>' +
     '<td class="num">' + num(pb, 2, '%') +
-    (zb ? '<span class="swap-dim"> 涵蓋 ' + num(zb.cover, 1, '%') + '</span>' : '') + '</td>' +
+    (zb ? '<span class="num-sub">涵蓋 ' + num(zb.cover, 1, '%') + '</span>' : '') + '</td>' +
     '<td class="num">' + diff(pa, pb, 2, 'pp', true) + '</td></tr>';
 
   // 資本利得歸零情境：涵蓋率不足 100% 的給區間
@@ -219,8 +219,8 @@ function _swsHtml(c) {
       '<td class="num"><span class="swap-dim">—</span></td></tr>';
     h += '<tr><td title="有申報來源組成的配息金額占期間實際配息的比率">' +
       '　來源涵蓋率</td>' +
-      '<td class="num">' + num(ka.cover, 1, '%') + '<span class="swap-dim"> ' + ka.lab + '</span></td>' +
-      '<td class="num">' + num(kb.cover, 1, '%') + '<span class="swap-dim"> ' + kb.lab + '</span></td>' +
+      '<td class="num">' + num(ka.cover, 1, '%') + '<span class="num-sub">' + ka.lab + '</span></td>' +
+      '<td class="num">' + num(kb.cover, 1, '%') + '<span class="num-sub">' + kb.lab + '</span></td>' +
       '<td class="num"><span class="swap-dim">—</span></td></tr>';
   }
 
