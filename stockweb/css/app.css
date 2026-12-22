@@ -3974,3 +3974,11 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
    .wt-table 這個 class 重疊矩陣也在用，那張是 16 欄的矩陣，
    欄寬一致是它的重點，縮掉會變參差，所以不碰。 */
 #wt-hold-wrap .wt-table { width: auto; }
+
+/* ══════ 換股評估分析視圖的六欄 ══════ */
+/* 六欄是這個視圖的主內容，不走 note.js 的收合（已標 nb-keep）。 */
+.swev-dl { margin: 0; }
+.swev-dl dt { color: var(--text2); font-weight: 600; font-size: 12px;
+  letter-spacing: .5px; margin: 12px 0 2px; }
+.swev-dl dt:first-child { margin-top: 0; }
+.swev-dl dd { margin: 0; }

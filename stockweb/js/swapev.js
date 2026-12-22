@@ -414,7 +414,7 @@ function _swevAnaHtml(a, b) {
   var r = _swevData.regime;
   var h = '<div class="sub-title">說明</div>';
 
-  h += '<div class="swev-card"><div class="swev-card-t">成份股重疊度</div><dl class="detail-note nb">';
+  h += '<div class="swev-card"><div class="swev-card-t">成份股重疊度</div><dl class="detail-note nb-keep swev-dl">';
   h += _swevField('定義',
     '兩檔成份股權重取較小值相加。A 持有台積電 9%、B 持有 5%，這一檔就貢獻 5%。' +
     '全部加總就是「這兩檔實際上買到同一批股票的比例」。成份股名單來自 MoneyDJ 與 CMoney，每日更新。');
@@ -440,7 +440,7 @@ function _swevAnaHtml(a, b) {
     '要配上下面的類股分布一起看，才知道名單外那塊有多大。');
   h += '</dl></div>';
 
-  h += '<div class="swev-card"><div class="swev-card-t">類股分布與走勢</div><dl class="detail-note nb">';
+  h += '<div class="swev-card"><div class="swev-card-t">類股分布與走勢</div><dl class="detail-note nb-keep swev-dl">';
   h += _swevField('定義',
     '把成份股依證交所產業別歸類，權重相加。類股走勢是該類股所有成份股的等權日報酬累計，' +
     '不是證交所的市值加權類股指數，兩者數字不會一樣。目前涵蓋 ' +
@@ -463,7 +463,7 @@ function _swevAnaHtml(a, b) {
     '兩個期間方向不一致時，代表這一類正在轉向，單看哪一個都會誤判。');
   h += '</dl></div>';
 
-  h += '<div class="swev-card"><div class="swev-card-t">非多頭實際表現</div><dl class="detail-note nb">';
+  h += '<div class="swev-card"><div class="swev-card-t">非多頭實際表現</div><dl class="detail-note nb-keep swev-dl">';
   h += _swevField('定義',
     '用各檔的還原收盤算逐日報酬，只留非多頭的日子，再分成大盤上漲與大盤下跌兩組，' +
     '各算平均。最慘十天是大盤跌最深的十個交易日，把這檔同一天的報酬加起來。' +
