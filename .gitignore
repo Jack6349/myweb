@@ -13,3 +13,6 @@ _proto-*.html
 
 # 衛星評比資料：每日產生，含核心持股欄位，不進版本控制
 stockweb/data/sat-rank.json
+
+# 換股評估資料：每日產生，帶持股的成份股名單，不進版本控制
+stockweb/data/sector-hist.json

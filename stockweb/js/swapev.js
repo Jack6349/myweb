@@ -1,0 +1,514 @@
+// 換股評估。非多頭市況下，比較兩檔候選跟現有持股的關係。
+//
+// 這一頁要回答什麼
+//   手上已經有一組持股，現在要加碼，兩檔候選選哪一檔。預估年配高的那檔不一定比較好：
+//   如果它的成份股跟現有持股高度重疊，加了等於把同一批股票再買一次，分散沒有增加。
+//
+// 為什麼只看非多頭
+//   這一頁是給大盤盤整或下跌時用的。真正多頭時的選法不同，那時預估年配的權重會拉高，
+//   所以這一頁的每個數字都只用非多頭的日子算，不把多頭混進來稀釋。
+//
+// 資料來源
+//   data/sector-hist.json，由 sector-hist.py 每日產生。裡面有各 ETF 的成份股權重、
+//   各檔股票的產業別、各類股的等權日報酬序列，以及各 ETF 在非多頭日子的實際表現。
+//
+// 這一頁不做什麼
+//   不給推薦，不給傾向。三個證據攤開，選項與各自的代價列清楚，選擇是使用者的事。
+
+var SWEV_URL = 'data/sector-hist.json';
+var SWEV_VIEW_LS = 'swapev_view_v1';   // 決策／分析視圖
+var SWEV_PICK_LS = 'swapev_pick_v1';   // 上次比的兩檔
+var SWEV_TOPSEC = 6;                   // 類股分布列幾項
+
+var _swevData = null, _swevErr = '', _swevBusy = false;
+
+
+// ── 資料 ──
+
+async function swevLoad(force) {
+  if (_swevData && !force) return _swevData;
+  try {
+    var r = await fetch(SWEV_URL + '?v=' + Date.now());
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    _swevData = await r.json();
+    _swevErr = '';
+  } catch (e) {
+    _swevErr = String(e && e.message || e);
+    _swevData = null;
+  }
+  return _swevData;
+}
+
+// 兩檔的權重重疊。跟持股評比用同一個算法（取兩邊權重的較小值相加），
+// 換算法會讓這一頁跟重疊矩陣對不起來。
+function _swevOv(a, b) {
+  var A = _swevData.mix[a], B = _swevData.mix[b];
+  if (!A || !B) return null;
+  var s = 0, n = 0;
+  for (var k in A.tw) {
+    if (B.tw[k] != null) { s += Math.min(A.tw[k], B.tw[k]); n++; }
+  }
+  return { ov: s, n: n };
+}
+
+// 一檔對一組持股的重疊，由高到低
+function _swevOvList(code, against) {
+  var out = [];
+  against.forEach(function (c) {
+    if (c === code) return;
+    var o = _swevOv(code, c);
+    if (o) out.push({ c: c, ov: o.ov, n: o.n });
+  });
+  out.sort(function (x, y) { return y.ov - x.ov; });
+  return out;
+}
+
+// 門檻取自資料：把所有有名單的 ETF 兩兩重疊算一遍，取分位數。
+// 不自訂「40% 算高」這種數字，那是憑印象。
+function _swevOvCuts() {
+  var codes = Object.keys(_swevData.mix).sort(), vals = [];
+  for (var i = 0; i < codes.length; i++) {
+    for (var j = i + 1; j < codes.length; j++) {
+      var o = _swevOv(codes[i], codes[j]);
+      if (o) vals.push(o.ov);
+    }
+  }
+  vals.sort(function (a, b) { return a - b; });
+  var q = function (p) { return vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * p))] : null; };
+  return { n: vals.length, p50: q(0.5), p75: q(0.75), p90: q(0.9) };
+}
+
+// 一檔的類股分布。回已排序的切片，末尾固定補上「名單外」那一塊。
+// 名單外不歸一化：主動式的期貨與選擇權部位是真的不在成份股名單上，
+// 把 82% 當成 100% 會讓它的半導體權重看起來比實際高。
+function _swevSecMix(code) {
+  var m = _swevData.mix[code];
+  if (!m) return null;
+  var agg = {}, cat = _swevData.cat, S = _swevData.sectors;
+  for (var s in m.tw) {
+    var k = cat[s] || '';
+    agg[k] = (agg[k] || 0) + m.tw[s];
+  }
+  var rows = [];
+  for (var k2 in agg) {
+    rows.push({ k: k2, name: (S[k2] && S[k2].name) || ('類別 ' + k2), w: agg[k2] });
+  }
+  rows.sort(function (a, b) { return b.w - a.w; });
+  return { rows: rows, listed: m.listed, off: 100 - m.listed, n: Object.keys(m.tw).length };
+}
+
+// 一個類股近 N 個交易日的累計報酬。序列存的是萬分之一，所以要除回來。
+function _swevSecCum(k, days) {
+  var S = _swevData.sectors[k];
+  if (!S) return null;
+  var r = S.r.slice(-days), cum = 1, hit = 0;
+  for (var i = 0; i < r.length; i++) {
+    if (r[i] == null) continue;
+    cum *= 1 + r[i] / 10000;
+    hit++;
+  }
+  return hit ? { cum: (cum - 1) * 100, n: hit } : null;
+}
+
+
+// ── 共用小工具 ──
+
+function _swevPct(v, d) {
+  if (v == null) return '—';
+  return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d == null ? 2 : d) + '%';
+}
+// 漲跌色只給報酬用。這一頁的狀態標記不用紅綠，紅綠在這個網站一律是漲跌。
+function _swevCol(v) {
+  return v == null ? 'var(--text3)' : (v > 0 ? 'var(--up)' : (v < 0 ? 'var(--down)' : 'var(--text)'));
+}
+function _swevName(c) {
+  return (typeof _esNameOf === 'function') ? (_esNameOf(c) || '') : '';
+}
+function _swevHeld() {
+  return (typeof hdHoldings === 'function') ? hdHoldings() : [];
+}
+
+// 比較中的兩檔。預設取使用者上次選的，沒有就留空等他選。
+function _swevPick() {
+  try {
+    var v = JSON.parse(localStorage.getItem(SWEV_PICK_LS) || 'null');
+    if (v && v.length === 2) return v;
+  } catch (e) {}
+  return ['', ''];
+}
+function swevSetPick(i, code) {
+  var p = _swevPick();
+  p[i] = code;
+  try { localStorage.setItem(SWEV_PICK_LS, JSON.stringify(p)); } catch (e) {}
+  renderSwapEv();
+}
+function _swevViewSel() {
+  try {
+    if (localStorage.getItem(SWEV_VIEW_LS) === 'ana') return 'ana';
+  } catch (e) {}
+  return 'dec';
+}
+function swevView(v) {
+  try { localStorage.setItem(SWEV_VIEW_LS, v); } catch (e) {}
+  renderSwapEv();
+}
+
+// 可以選的標的：有成份股名單的都能比較類股與重疊，
+// 有非多頭指標的才有實際表現。兩種都列，沒有指標的在選單上標出來。
+function _swevOptions() {
+  var mix = _swevData.mix, perf = _swevData.perf, out = [];
+  for (var c in mix) {
+    var p = perf[c];
+    out.push({ c: c, hasPerf: !!(p && !p.short), n: p ? p.n : 0 });
+  }
+  out.sort(function (a, b) { return a.c < b.c ? -1 : 1; });
+  return out;
+}
+
+function _swevSelHtml(i, cur) {
+  var opts = _swevOptions();
+  return '<select class="swev-sel" onchange="swevSetPick(' + i + ', this.value)">' +
+    '<option value="">' + (i === 0 ? '選第一檔' : '選第二檔') + '</option>' +
+    opts.map(function (o) {
+      var nm = _swevName(o.c);
+      return '<option value="' + o.c + '"' + (o.c === cur ? ' selected' : '') + '>' +
+        o.c + (nm ? '　' + nm : '') + (o.hasPerf ? '' : '（無實際表現）') + '</option>';
+    }).join('') + '</select>';
+}
+
+
+// ── 證據一：跟現有持股的重疊度 ──
+
+function _swevEv1(a, b, held, cuts) {
+  var rows = [a, b].map(function (c) {
+    var L = _swevOvList(c, held);
+    var hi = L.filter(function (x) { return x.ov >= cuts.p90; });
+    var top = L[0] || null;
+    var avg = L.length ? L.reduce(function (s, x) { return s + x.ov; }, 0) / L.length : null;
+    return { c: c, list: L, hi: hi, top: top, avg: avg };
+  });
+  var h = '<table class="detail-table swev-tb"><thead><tr>' +
+    '<th>項目</th>' + rows.map(function (r) {
+      return '<th class="num">' + r.c + '</th>';
+    }).join('') + '</tr></thead><tbody>';
+  h += '<tr><td>跟持股的平均重疊</td>' + rows.map(function (r) {
+    return '<td class="num">' + (r.avg == null ? '—' : r.avg.toFixed(1) + '%') + '</td>';
+  }).join('') + '</tr>';
+  h += '<tr><td>最高那一檔</td>' + rows.map(function (r) {
+    return '<td class="num">' + (r.top ? r.top.ov.toFixed(1) + '%<span class="swev-sub">　' + r.top.c + '</span>' : '—') + '</td>';
+  }).join('') + '</tr>';
+  h += '<tr><td>超過第 90 百分位（' + cuts.p90.toFixed(1) + '%）的檔數</td>' + rows.map(function (r) {
+    return '<td class="num">' + r.hi.length + ' / ' + r.list.length + '</td>';
+  }).join('') + '</tr>';
+  h += '</tbody></table>';
+  // 逐檔明細收起來：決策時看的是平均與最高，逐檔是追蹤用的
+  h += '<details class="swev-det"><summary>逐檔重疊明細</summary><div class="swev-detbody">';
+  rows.forEach(function (r) {
+    h += '<div class="swev-sub2">' + r.c + '</div><div class="swev-chips">' +
+      r.list.map(function (x) {
+        var on = x.ov >= cuts.p90;
+        return '<span class="swev-chip' + (on ? ' swev-chip-hi' : '') + '">' +
+          x.c + '　' + x.ov.toFixed(1) + '%<span class="swev-sub">（共同 ' + x.n + ' 檔）</span></span>';
+      }).join('') + '</div>';
+  });
+  h += '</div></details>';
+  return { html: h, rows: rows };
+}
+
+
+// ── 證據二：類股壓在哪，那些類股近期怎麼走 ──
+
+function _swevEv2(a, b) {
+  var A = _swevSecMix(a), B = _swevSecMix(b);
+  if (!A || !B) return { html: '<div class="set-hint">缺成份股名單，這一段算不出來</div>', A: A, B: B };
+  // 兩檔的類股聯集，照兩邊合計權重由大到小
+  var keys = {}, i;
+  A.rows.forEach(function (r) { keys[r.k] = (keys[r.k] || 0) + r.w; });
+  B.rows.forEach(function (r) { keys[r.k] = (keys[r.k] || 0) + r.w; });
+  var ks = Object.keys(keys).sort(function (x, y) { return keys[y] - keys[x]; }).slice(0, SWEV_TOPSEC);
+  var wOf = function (M, k) {
+    var f = M.rows.filter(function (r) { return r.k === k; })[0];
+    return f ? f.w : 0;
+  };
+  var h = '<table class="detail-table swev-tb"><thead><tr><th>類股</th>' +
+    '<th class="num">' + a + '</th><th class="num">' + b + '</th>' +
+    '<th class="num">近 20 日</th><th class="num">近 60 日</th></tr></thead><tbody>';
+  ks.forEach(function (k) {
+    var c20 = _swevSecCum(k, 20), c60 = _swevSecCum(k, 60);
+    var S = _swevData.sectors[k];
+    h += '<tr><td>' + ((S && S.name) || ('類別 ' + k)) +
+      '<span class="swev-sub">　' + ((S && S.n) || 0) + ' 檔</span></td>' +
+      '<td class="num">' + wOf(A, k).toFixed(1) + '%</td>' +
+      '<td class="num">' + wOf(B, k).toFixed(1) + '%</td>' +
+      '<td class="num" style="color:' + _swevCol(c20 && c20.cum) + '">' + _swevPct(c20 && c20.cum, 1) + '</td>' +
+      '<td class="num" style="color:' + _swevCol(c60 && c60.cum) + '">' + _swevPct(c60 && c60.cum, 1) + '</td></tr>';
+  });
+  h += '<tr class="swev-off"><td>名單外（期貨、選擇權、現金）</td>' +
+    '<td class="num">' + A.off.toFixed(1) + '%</td>' +
+    '<td class="num">' + B.off.toFixed(1) + '%</td>' +
+    '<td class="num">—</td><td class="num">—</td></tr>';
+  h += '</tbody></table>';
+  return { html: h, A: A, B: B, keys: ks };
+}
+
+
+// ── 證據三：非多頭的日子，實際表現 ──
+
+function _swevEv3(a, b) {
+  var P = _swevData.perf, M = P._market;
+  var cols = [
+    { k: 'up', t: '反彈日跟到', tip: '大盤上漲的那幾天，這檔平均漲多少', d: 2 },
+    { k: 'dn', t: '下跌日跌', tip: '大盤下跌的那幾天，這檔平均跌多少', d: 2 },
+    { k: 'worst', t: '最慘十天合計', tip: '大盤跌最深的十天，這檔合計跌多少', d: 1 },
+    { k: 'same', t: '同跌比例', tip: '大盤下跌的日子裡，這檔也跌的占幾成', d: 0 }
+  ];
+  var list = [{ c: '大盤', p: M, base: 1 }, { c: a, p: P[a] }, { c: b, p: P[b] }];
+  var h = '<table class="detail-table swev-tb"><thead><tr><th>代號</th>' +
+    cols.map(function (c) { return '<th class="num" title="' + c.tip + '">' + c.t + '</th>'; }).join('') +
+    '<th class="num" title="算這幾個數字用了幾個交易日。天數差很多時，兩個數字的可信度不一樣">樣本天數</th>' +
+    '</tr></thead><tbody>';
+  list.forEach(function (x) {
+    if (!x.p) {
+      h += '<tr><td>' + x.c + '</td><td class="num" colspan="5">沒有日線，算不出來</td></tr>';
+      return;
+    }
+    if (x.p.short) {
+      h += '<tr><td>' + x.c + '</td><td class="num" colspan="5">樣本不足（只有 ' + x.p.n + ' 天）</td></tr>';
+      return;
+    }
+    h += '<tr' + (x.base ? ' class="swev-base"' : '') + '><td>' + x.c +
+      (x.base ? '' : '<span class="swev-sub">　' + _swevName(x.c) + '</span>') + '</td>' +
+      cols.map(function (c) {
+        var v = x.p[c.k];
+        // 同跌比例不是漲跌，不上漲跌色
+        var st = (c.k === 'same') ? '' : ' style="color:' + _swevCol(v) + '"';
+        var txt = (c.k === 'same') ? v.toFixed(0) + '%' : _swevPct(v, c.d);
+        return '<td class="num"' + st + '>' + txt + '</td>';
+      }).join('') +
+      '<td class="num">' + x.p.n + '</td></tr>';
+  });
+  h += '</tbody></table>';
+  var r = _swevData.regime;
+  h += '<div class="set-hint">只算非多頭的日子。多頭的判斷是大盤 ' + r.win +
+    ' 日報酬排進最高的三分之一（門檻 ' + _swevPct(r.cut, 1) + '，由 ' +
+    '歷史資料切出來，不是自訂）。</div>';
+  return { html: h, P: P, M: M };
+}
+
+
+// ── 選項與代價 ──
+// 每條路要放棄什麼，用算出來的數字寫，不寫推薦也不寫傾向。
+// 代價跟風險是兩回事：代價是選了這條路放棄的東西，不是某一檔會跌多少。
+
+function _swevOptionsHtml(a, b, e1, e3) {
+  var P = e3.P, M = e3.M;
+  var pa = P[a], pb = P[b];
+  var ok = function (p) { return p && !p.short; };
+  var row = function (title, cost, pre) {
+    return '<div class="swev-opt"><div class="swev-opt-t">' + title + '</div>' +
+      '<div class="swev-opt-c"><b>代價</b>　' + cost + '</div>' +
+      (pre ? '<div class="swev-opt-c"><b>前提</b>　' + pre + '</div>' : '') + '</div>';
+  };
+  var r0 = e1.rows[0], r1 = e1.rows[1];
+  var ovTxt = function (r, other) {
+    if (r.avg == null || other.avg == null) return '重疊度算不出來';
+    var d = r.avg - other.avg;
+    return '跟現有持股的平均重疊 ' + r.avg.toFixed(1) + '%，比另一檔' +
+      (d >= 0 ? '高 ' : '低 ') + Math.abs(d).toFixed(1) + ' 個百分點';
+  };
+  var dnTxt = function (p, c) {
+    if (!ok(p)) return '沒有足夠的非多頭樣本，下跌時的實際表現不明';
+    return '非多頭的下跌日平均跌 ' + Math.abs(p.dn).toFixed(2) + '%，大盤同期是 ' +
+      Math.abs(M.dn).toFixed(2) + '%（樣本 ' + p.n + ' 天）';
+  };
+  var h = '<div class="swev-opts">';
+  h += row('加碼 ' + a,
+    '放棄 ' + b + ' 多出來的那段預估配息。' + ovTxt(r0, r1) + '。' + dnTxt(pa, a) + '。',
+    ok(pa) ? null : '這檔的非多頭樣本只有 ' + (pa ? pa.n : 0) + ' 天，下跌時的表現還沒驗證過');
+  h += row('加碼 ' + b,
+    '放棄分散。' + ovTxt(r1, r0) + '，重疊越高代表加進去之後，整體還是同一批股票。' + dnTxt(pb, b) + '。',
+    ok(pb) ? null : '這檔的非多頭樣本只有 ' + (pb ? pb.n : 0) + ' 天，下跌時的表現還沒驗證過');
+  h += row('兩檔都不加，先留現金或加既有部位',
+    '放棄這段期間的配息現金流。市況如果沒有照預期盤整，等於用機會成本換一個沒有發生的風險。',
+    null);
+  h += '</div>';
+  return h;
+}
+
+
+// ── 決策視圖 ──
+
+function _swevDecHtml(a, b) {
+  var held = _swevHeld();
+  if (!held.length) {
+    return '<div class="set-hint">讀不到持股，重疊度要跟現有持股比才有意義。' +
+      '先到持股庫存讓它載入一次再回來。</div>';
+  }
+  var cuts = _swevOvCuts();
+  var e1 = _swevEv1(a, b, held, cuts);
+  var e2 = _swevEv2(a, b);
+  var e3 = _swevEv3(a, b);
+  var h = '';
+  h += '<div class="sub-title">一　跟現有持股的重疊度</div>' + e1.html;
+  h += '<div class="sub-title">二　類股壓在哪，那些類股近期怎麼走</div>' + e2.html;
+  h += '<div class="sub-title">三　非多頭的日子，實際表現</div>' + e3.html;
+  h += '<div class="sub-title">選項</div>' + _swevOptionsHtml(a, b, e1, e3);
+  return h;
+}
+
+
+// ── 分析視圖：六欄推理鏈 ──
+
+function _swevField(t, v) {
+  return '<dt>' + t + '</dt><dd>' + v + '</dd>';
+}
+
+function _swevAnaHtml(a, b) {
+  var cuts = _swevOvCuts();
+  var r = _swevData.regime;
+  var h = '<div class="sub-title">說明</div>';
+
+  h += '<div class="swev-card"><div class="swev-card-t">重疊度</div><dl class="detail-note nb">';
+  h += _swevField('定義',
+    '兩檔成份股權重取較小值相加。A 持有台積電 9%、B 持有 5%，這一檔就貢獻 5%。' +
+    '全部加總就是「這兩檔實際上買到同一批股票的比例」。成份股名單來自 MoneyDJ 與 CMoney，每日更新。');
+  h += _swevField('比較基準',
+    '不是跟 40% 這種印象數字比。把所有有名單的 ETF 兩兩算一遍，共 ' + cuts.n +
+    ' 組，取分位數當門檻：第 50 百分位 ' + cuts.p50.toFixed(1) + '%、第 75 百分位 ' +
+    cuts.p75.toFixed(1) + '%、第 90 百分位 ' + cuts.p90.toFixed(1) +
+    '%。上面標成高重疊的，是超過第 90 百分位的那些。');
+  h += _swevField('白話意義',
+    '重疊 50% 代表把這檔加進去，有一半的錢是在買你已經有的東西。' +
+    '分散沒有增加，但手續費與稅照付。');
+  h += _swevField('機制',
+    'ETF 的淨值是成份股加權而來。兩檔若壓在同一批股票上，同一則利空會同時打到兩邊的淨值，' +
+    '而不是一邊跌一邊撐。這跟「同一個類股」還不一樣：同類股至少是不同公司，' +
+    '重疊是連公司都一樣。所以重疊度講的是「未來會不會一起跌」的結構原因，' +
+    '不是過去有沒有一起跌。');
+  h += _swevField('行動含義',
+    '重疊高的那檔，加碼之後要重算整體的單一持股上限。原本分散在兩檔的部位，' +
+    '可能合起來讓某一檔個股超過你能接受的比重。');
+  h += _swevField('不能告訴你',
+    '只看得到名單上的股票。期貨與選擇權部位不在名單裡，而多方台指期等於持有整個大盤，' +
+    '跟每一檔台股部位都重疊。所以名單外占比高的標的，這個數字是低估的。' +
+    '要配上下面的類股分布一起看，才知道名單外那塊有多大。');
+  h += '</dl></div>';
+
+  h += '<div class="swev-card"><div class="swev-card-t">類股分布與類股走勢</div><dl class="detail-note nb">';
+  h += _swevField('定義',
+    '把成份股依證交所產業別歸類，權重相加。類股走勢是該類股所有成份股的等權日報酬累計，' +
+    '不是證交所的市值加權類股指數，兩者數字不會一樣。目前涵蓋 ' +
+    Object.keys(_swevData.sectors).length + ' 類、' + _swevData.days.length + ' 個交易日。');
+  h += _swevField('比較基準',
+    '兩檔同一張表並排，直接比同一個類股的權重差距。類股走勢則是跟其他類股比同期間的累計。');
+  h += _swevField('白話意義',
+    '這檔的錢實際壓在哪幾種生意上。權重最高的兩三類如果近期都走弱，' +
+    '它的淨值就很難獨自撐住。');
+  h += _swevField('機制',
+    '台股有類股輪動：資金在半導體、金融、傳產之間移動，不是全市場齊漲齊跌。' +
+    '所以兩檔即使重疊度低，只要壓在同一個類股，輪動到那一類時還是會一起走。' +
+    '反過來說，權重分散在多個類股的標的，單一類股退潮時被拖累的幅度比較小。');
+  h += _swevField('行動含義',
+    '看權重最高那兩三類最近的方向。如果候選檔壓最重的類股近期落後，' +
+    '那段預估配息要用這個折價去看，不是照帳面數字算。');
+  h += _swevField('不能告訴你',
+    '等權報酬會放大小型股的影響，跟市值加權的官方類股指數不同，不能拿來跟新聞上的類股指數對照。' +
+    '另外近 20 日只是近期方向，不代表趨勢；要配上近 60 日一起看，' +
+    '兩個期間方向不一致時，代表這一類正在轉向，單看哪一個都會誤判。');
+  h += '</dl></div>';
+
+  h += '<div class="swev-card"><div class="swev-card-t">非多頭的實際表現</div><dl class="detail-note nb">';
+  h += _swevField('定義',
+    '用各檔的還原收盤算逐日報酬，只留非多頭的日子，再分成大盤上漲與大盤下跌兩組，' +
+    '各算平均。最慘十天是大盤跌最深的十個交易日，把這檔同一天的報酬加起來。' +
+    '同跌比例是大盤下跌的日子裡，這檔也收黑的天數占比。');
+  h += _swevField('比較基準',
+    '表上第一列固定是大盤，所有數字都跟它對照。跟大盤比才看得出是跟著走、放大走，' +
+    '還是走自己的。');
+  h += _swevField('白話意義',
+    '「下跌日跌 2.85%、大盤跌 1.07%」就是大盤跌一塊錢的時候，這檔跌快三塊。' +
+    '不用換算，就是這個意思。');
+  h += _swevField('機制',
+    '為什麼放大：高權重集中在少數股票，加上成份股彼此相關，同族群一起跌，' +
+    '所以淨值的波動比大盤大。主動式還多一層，經理人的持股集中度通常比被動指數高。' +
+    '為什麼有的檔跌得少：權重分散在多個類股，或持股是防禦性類股，' +
+    '資金從電子撤出時不一定會同時撤出它們。');
+  h += _swevField('行動含義',
+    '這組數字決定「加碼之後，下一次大盤回檔時整體帳面會難看到什麼程度」。' +
+    '它不決定要不要加碼，只決定加多少才在你能看的範圍內。');
+  h += _swevField('不能告訴你',
+    '樣本天數差很多的兩檔不能直接比。新上市的標的只有不到一百天，' +
+    '而且那一百天剛好是同一段行情，換一段市況數字可能完全不同。' +
+    '平均也藏不住極端：平均跌 2% 可以是天天跌 2%，也可以是大部分小跌、少數幾天崩掉。' +
+    '要配上最慘十天合計才看得出是哪一種。');
+  h += '</dl></div>';
+
+  h += '<details class="swev-det"><summary>驗證過程</summary><div class="swev-detbody">';
+  h += '<div class="swev-vnote">市況門檻怎麼來的：把大盤還原報酬指數的 ' + r.win +
+    ' 日報酬排序，取三分位。最高那三分之一算多頭，門檻 ' + _swevPct(r.cut, 2) +
+    '。門檻是資料切出來的，不是挑一個好看的數字。</div>';
+  var g = _swevData.gaps || {};
+  h += '<div class="swev-vnote">涵蓋範圍：成份股名單 ' + Object.keys(_swevData.mix).length +
+    ' 檔 ETF，聯集 ' + Object.keys(_swevData.cat).length + ' 檔台股，' +
+    '全部查到產業別與日線。' + ((g.noDayk && g.noDayk.length) ?
+      '另有 ' + g.noDayk.length + ' 檔 ETF 網站沒有存日線，算不出實際表現，選單上已標示。' : '') +
+    '資料日 ' + _swevData.saved + '。</div>';
+  h += '</div></details>';
+  return h;
+}
+
+
+// ── 畫面 ──
+
+function renderSwapEv() {
+  var wrap = document.getElementById('wt-swev-wrap');
+  if (!wrap) return;
+  if (!_swevData) {
+    wrap.innerHTML = '<div class="set-hint">' +
+      (_swevErr ? ('讀不到換股評估資料（' + _swevErr + '）。資料由每日排程產生，' +
+        '如果剛部署過，重新整理一次再看。') : '載入中…') + '</div>';
+    return;
+  }
+  var pick = _swevPick(), a = pick[0], b = pick[1];
+  var view = _swevViewSel();
+  var h = '';
+  // 頁面層級的說明只放這一次，不穿插在證據之間
+  h += '<div class="nv-note">這一頁比的是<b>非多頭市況下</b>，兩檔候選跟你現有持股的關係。' +
+    '三個證據並排：成份股重不重疊、類股壓在哪、下跌時實際跌多少。' +
+    '前兩個講未來會不會一起跌，第三個講過去確實一起跌了沒。' +
+    '資料日 ' + _swevData.saved + '。</div>';
+  h += '<div class="swev-bar">' + _swevSelHtml(0, a) + _swevSelHtml(1, b) +
+    '<span class="swev-tabs">' +
+    '<button class="pv-tab' + (view === 'dec' ? ' on' : '') + '" onclick="swevView(\'dec\')">決策</button>' +
+    '<button class="pv-tab' + (view === 'ana' ? ' on' : '') + '" onclick="swevView(\'ana\')">分析</button>' +
+    '</span></div>';
+  if (!a || !b) {
+    h += '<div class="set-hint">選兩檔要比較的標的。' +
+      '選單裡是有成份股名單的標的，標了「無實際表現」的代表網站沒有存它的日線，' +
+      '重疊度與類股分布照樣算得出來，只有第三段的實際表現會缺。</div>';
+  } else if (a === b) {
+    h += '<div class="set-hint">兩邊選到同一檔，換一檔再比。</div>';
+  } else {
+    h += (view === 'ana') ? _swevAnaHtml(a, b) : _swevDecHtml(a, b);
+  }
+  wrap.innerHTML = h;
+}
+
+async function startSwapEv(force) {
+  if (_swevBusy) return;
+  _swevBusy = true;
+  try {
+    // 重疊度要跟現有持股比，所以先確保持股已經載入過
+    if (typeof hdHoldings === 'function' && !_swevHeld().length &&
+        typeof hdRoleLoad === 'function') {
+      try { await hdRoleLoad(); } catch (e) {}
+    }
+    if (!_swevData || force) {
+      renderSwapEv();
+      await swevLoad(force);
+    }
+    renderSwapEv();
+  } finally {
+    _swevBusy = false;
+  }
+}

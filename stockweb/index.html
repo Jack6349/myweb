@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=563">
+<link rel="stylesheet" href="css/app.css?v=564">
 </head>
 <body>
 
@@ -299,6 +299,7 @@
       <button id="wt-subtab-sat" class="tx-subtab" onclick="wtShowTab('sat')">衛星評比</button>
       <button id="wt-subtab-hold" class="tx-subtab" onclick="wtShowTab('hold')">持股評比</button>
       <button id="wt-subtab-ovm" class="tx-subtab" onclick="wtShowTab('ovm')">重疊矩陣</button>
+      <button id="wt-subtab-swev" class="tx-subtab" onclick="wtShowTab('swev')" title="非多頭市況下，比較兩檔候選跟現有持股的重疊、類股分布與下跌時的實際表現">換股評估</button>
       <button id="wt-subtab-ovchg" class="tx-subtab" onclick="wtShowTab('ovchg')" title="把現價換成夜推的掛賣參考，重算一次持股的漲跌與含息">夜推漲跌</button>
     </div>
     <div id="wt-search-bar" class="tr-toolbar wt-toolbar">
@@ -319,6 +320,7 @@
     <div id="wt-screen-wrap" style="display:none"></div>
     <div id="wt-sat-wrap" style="display:none"></div>
     <div id="wt-new-wrap" style="display:none"></div>
+    <div id="wt-swev-wrap" style="display:none"></div>
     <div id="wt-ovchg-wrap" style="display:none"></div>
   </div>
 
@@ -548,6 +550,7 @@
 <script src="js/factor.js?v=3"></script>
 <script src="js/holdings.js?v=17"></script>
 <script src="js/overlap.js?v=6"></script>
+<script src="js/swapev.js?v=1"></script>
 <script src="js/watch-sig.js?v=4"></script>
 <script src="js/watch-near.js?v=7"></script>
 <script src="js/etf-screen.js?v=82"></script>

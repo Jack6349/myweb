@@ -555,7 +555,7 @@ function wtRestoreTab() {
 function wtShowTab(tab) {
   _wtTab = tab;
   try { localStorage.setItem(WT_TAB_LS, tab); } catch (e) {}
-  ['list', 'near', 'bond', 'act', 'screen', 'new', 'sat', 'hold', 'ovm', 'ovchg'].forEach(function (t) {
+  ['list', 'near', 'bond', 'act', 'screen', 'new', 'sat', 'hold', 'ovm', 'swev', 'ovchg'].forEach(function (t) {
     var b = document.getElementById('wt-subtab-' + t);
     if (b) b.classList.toggle('active', t === tab);
   });
@@ -576,6 +576,8 @@ function wtShowTab(tab) {
   if (ow) ow.style.display = (tab === 'ovm') ? '' : 'none';
   var cw = document.getElementById('wt-ovchg-wrap');
   if (cw) cw.style.display = (tab === 'ovchg') ? '' : 'none';
+  var ew = document.getElementById('wt-swev-wrap');
+  if (ew) ew.style.display = (tab === 'swev') ? '' : 'none';
   if (tab === 'near') { if (typeof startWatchNear === 'function') startWatchNear().catch(function (e) { hush('watch', e); }); }
   else if (tab === 'new') { if (typeof startEtfNew === 'function') startEtfNew(false); }
   else if (tab === 'screen') { if (typeof startEtfScreen === 'function') { renderEtfScreen(); startEtfScreen(false); } }
@@ -590,6 +592,8 @@ function wtShowTab(tab) {
   else if (tab === 'ovm') { if (typeof startOvMatrix === 'function') startOvMatrix(false); }
   // 夜推漲跌：要夜盤與各檔日線，第一次進頁要等，所以同樣只在切過來時才跑
   else if (tab === 'ovchg') { if (typeof startOvChg === 'function') startOvChg(false); }
+  // 換股評估：資料是靜態檔（data/sector-hist.json），一次抓完不走代理，進頁就讀
+  else if (tab === 'swev') { if (typeof startSwapEv === 'function') startSwapEv(false); }
   else renderWatch();
 }
 

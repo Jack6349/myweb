@@ -3863,3 +3863,51 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
    同一列右邊就是報酬數字，用紅綠標狀態會跟它打架 */
 .sat-dv-up, .sat-dv-dn, .sat-dv-flat { color: var(--text2); }
 .sat-dv-dn { font-weight: 600; }
+
+/* ══════════ 換股評估（swapev.js）══════════ */
+/* 選單與視圖切換同一行。.pv-tabs 是 float:right，在這裡會浮到表格外面，
+   所以不沿用，改用 margin-left:auto 把它推到右邊。 */
+.swev-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.swev-tabs { margin-left: auto; display: inline-flex; gap: 4px; }
+.swev-sel { background: var(--bg3); border: 1px solid var(--border); color: var(--text);
+  border-radius: 6px; padding: 5px 8px; font-size: 13px; max-width: 320px; }
+
+/* 三段證據的表格。欄寬不固定：第一欄是類股或項目名稱，長度差很多，
+   固定寬度會讓「電腦及週邊設備業」換行。 */
+.swev-tb { margin: 0 0 6px; }
+.swev-tb td, .swev-tb th { white-space: nowrap; }
+.swev-tb td:first-child, .swev-tb th:first-child { white-space: normal; }
+/* 大盤那一列是對照基準，用底色跟候選檔分開，不用紅綠（紅綠在這裡一律是漲跌） */
+.swev-tb tr.swev-base td { background: var(--bg3); font-weight: 600; }
+/* 名單外那一列不是類股，用虛線上框跟類股分開 */
+.swev-tb tr.swev-off td { border-top: 1px dashed var(--border); color: var(--text2); }
+.swev-sub { font-size: 12px; color: var(--text3); font-weight: 400; }
+.swev-sub2 { font-size: 13px; color: var(--text2); margin: 8px 0 4px; font-weight: 600; }
+
+/* 逐檔重疊明細：做成小方塊，一列塞得下比較多檔 */
+.swev-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.swev-chip { background: var(--bg3); border: 1px solid var(--border); border-radius: 6px;
+  padding: 3px 8px; font-size: 12.5px; color: var(--text2); }
+/* 超過第 90 百分位的標出來。用邊框與字重，不用紅色。 */
+.swev-chip-hi { border-color: var(--accent); color: var(--text); font-weight: 600; }
+
+/* 收合區塊：驗證過程與逐檔明細預設收起，不跟主要說明並排在同一條動線上 */
+.swev-det { margin: 4px 0 14px; }
+.swev-det > summary { cursor: pointer; font-size: 13px; color: var(--text2);
+  padding: 4px 0; user-select: none; }
+.swev-det > summary:hover { color: var(--text); }
+.swev-detbody { padding: 6px 0 2px; }
+.swev-vnote { font-size: 12.5px; line-height: 1.75; color: var(--text2); margin: 0 0 8px; }
+
+/* 分析視圖的六欄卡片 */
+.swev-card { border: 1px solid var(--border); border-radius: 10px; background: var(--bg2);
+  padding: 12px 14px; margin: 0 0 12px; }
+.swev-card-t { font-size: 14px; font-weight: 600; color: var(--text); margin: 0 0 8px; }
+
+/* 選項：每條路一塊，代價與前提各自一行 */
+.swev-opts { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; }
+.swev-opt { border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 8px; background: var(--bg2); padding: 10px 14px; }
+.swev-opt-t { font-size: 14px; font-weight: 600; color: var(--text); margin: 0 0 6px; }
+.swev-opt-c { font-size: 13px; line-height: 1.75; color: var(--text2); margin: 2px 0; }
+.swev-opt-c b { color: var(--text); font-weight: 600; margin-right: 2px; }
