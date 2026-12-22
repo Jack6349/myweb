@@ -4028,6 +4028,9 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swev-dnum { display: inline-block; width: 62px; text-align: right;
   font-size: 12px; font-variant-numeric: tabular-nums; }
 .swev-dhead .swev-dnum { color: var(--th); }
+/* 表頭第一格是「走勢」，資料列那一格是 72px 的走勢線；
+   寬度不一致會把後面兩個數字欄推歪 10px。 */
+.swev-dhead .swev-dnum:first-child { width: 72px; }
 
 /* 走勢線 */
 .swev-spk { width: 72px; height: 20px; display: block; }
@@ -4036,7 +4039,7 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swev-spkl { fill: none; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 
 /* 四組小橫條並排，每組自己一個軸 */
-.swev-g4 { display: flex; flex-wrap: wrap; gap: 18px 26px; }
+.swev-g4 { display: inline-flex; flex-wrap: wrap; gap: 18px 26px; }
 .swev-g1 { flex: 0 0 auto; }
 .swev-g1t { font-size: 11.5px; font-weight: 600; color: var(--th);
   background: var(--thbg); border-radius: 4px; padding: 2px 8px; margin-bottom: 5px; }
