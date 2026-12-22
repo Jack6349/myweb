@@ -4001,36 +4001,51 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swev-bbase .swev-blab { color: var(--text2); font-weight: 600; }
 .swev-bnote { font-size: 11px; color: var(--text3); margin: 6px 0 2px; line-height: 1.7; }
 
-/* 左右對稱橫條：值A｜條A｜類股｜條B｜值B｜右側附加 */
-.swev-div { display: inline-block; }
-.swev-drow { display: grid; align-items: center;
-  grid-template-columns: 56px 150px max-content 150px 56px max-content;
-  column-gap: 8px; padding: 2px 0; }
-.swev-dhead { font-size: 11.5px; font-weight: 600; color: var(--th);
-  background: var(--thbg); border-radius: 4px; margin-bottom: 3px; }
-.swev-dlab { font-size: 12px; color: var(--text); white-space: nowrap;
-  text-align: center; padding: 0 4px; }
+/* 左右對稱橫條：值A｜條A｜類股｜條B｜值B｜右側附加
+   整塊是一個格線，每一列用 display:contents 掃進來。
+   改成每列自己一個格線的話，max-content 只在列內生效，欄位就對不起來。
+   欄距不用 column-gap 而用 cell 內邊距，不然表頭的帶狀底色會被欄距切成一段一段。 */
+.swev-div { display: inline-grid; align-items: center;
+  grid-template-columns: max-content 150px max-content 150px max-content max-content; }
+.swev-drow { display: contents; }
+.swev-drow > div { padding: 3px 5px; }
+.swev-dhead > div { font-size: 11.5px; font-weight: 600; color: var(--th);
+  background: var(--thbg); padding-top: 4px; padding-bottom: 4px; }
+.swev-dlab { font-size: 12px; color: var(--text); white-space: nowrap; text-align: center; }
 .swev-dva, .swev-dvb { font-size: 12px; color: var(--text);
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 .swev-dva { text-align: right; }
 .swev-dvb { text-align: left; }
-.swev-dhead .swev-dva { text-align: right; }
-.swev-dhead .swev-dvb { text-align: left; }
-.swev-dbar { position: relative; height: 13px; background: var(--bg3); border-radius: 3px; }
+.swev-dbar { position: relative; height: 13px; background: var(--bg3); border-radius: 3px;
+  padding: 0 !important; margin: 3px 5px; }
 .swev-dhead .swev-dbar { background: none; }
 .swev-dbar > i { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 1px; }
 .swev-dbl > i { right: 0; background: var(--accent3); }
 .swev-dbr > i { left: 0; background: var(--accent); }
-.swev-doff { border-top: 1px dashed var(--border); margin-top: 3px; padding-top: 5px; }
+.swev-doff > div { border-top: 1px dashed var(--border); padding-top: 6px; }
 .swev-doff .swev-dlab, .swev-doff .swev-dva, .swev-doff .swev-dvb { color: var(--text2); }
 .swev-doff .swev-dbl > i, .swev-doff .swev-dbr > i { opacity: .55; }
-.swev-dx { display: flex; align-items: center; gap: 8px; padding-left: 10px; }
+.swev-dx { display: flex; align-items: center; gap: 8px; padding-left: 12px !important; }
 .swev-dnum { display: inline-block; width: 62px; text-align: right;
   font-size: 12px; font-variant-numeric: tabular-nums; }
 .swev-dhead .swev-dnum { color: var(--th); }
-/* 表頭第一格是「走勢」，資料列那一格是 72px 的走勢線；
-   寬度不一致會把後面兩個數字欄推歪 10px。 */
+/* 表頭第一格是「走勢」，資料列那一格是 72px 的走勢線。 */
 .swev-dhead .swev-dnum:first-child { width: 72px; }
+
+/* 非多頭實際表現：一個格線，標的只寫一次，
+   四個指標各佔一欄，每格是一根小橫條加數字。每欄自己一個軸。 */
+.swev-pf { display: inline-grid; align-items: center;
+  grid-template-columns: max-content repeat(4, max-content); }
+.swev-pfr { display: contents; }
+.swev-pfr > div { padding: 4px 6px; }
+.swev-pfh > div { font-size: 11.5px; font-weight: 600; color: var(--th);
+  background: var(--thbg); text-align: center; }
+.swev-pflab { font-size: 12px; color: var(--text); white-space: nowrap; }
+.swev-pfbase .swev-pflab { color: var(--text2); font-weight: 600; }
+.swev-pfc { display: flex; align-items: center; gap: 8px; }
+.swev-pfc .swev-btrk { width: 96px; }
+.swev-pfv { width: 60px; text-align: right; font-size: 12px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* 走勢線 */
 .swev-spk { width: 72px; height: 20px; display: block; }
@@ -4038,10 +4053,3 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
   vector-effect: non-scaling-stroke; }
 .swev-spkl { fill: none; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 
-/* 四組小橫條並排，每組自己一個軸 */
-.swev-g4 { display: inline-flex; flex-wrap: wrap; gap: 18px 26px; }
-.swev-g1 { flex: 0 0 auto; }
-.swev-g1t { font-size: 11.5px; font-weight: 600; color: var(--th);
-  background: var(--thbg); border-radius: 4px; padding: 2px 8px; margin-bottom: 5px; }
-.swev-g1 .swev-btrk { width: 130px; }
-.swev-g1 .swev-bval { padding-left: 8px; }

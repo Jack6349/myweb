@@ -423,6 +423,24 @@ function _swevEv2(a, b) {
 }
 
 
+// 一格小橫條。axis 給 {lo, hi, org, ref}，每一欄自己一個軸。
+function _swevMini(v, txt, col, axis) {
+  var lo = axis.lo, hi = axis.hi;
+  if (!(hi > lo)) hi = lo + 1;
+  var pos = function (x) { return (x - lo) / (hi - lo) * 100; };
+  var p0 = pos(axis.org == null ? 0 : axis.org);
+  var h = '<div class="swev-pfc"><div class="swev-btrk">';
+  if (axis.ref != null) h += '<i class="swev-bref" style="left:' + pos(axis.ref).toFixed(2) + '%"></i>';
+  if (v != null) {
+    var p = pos(v);
+    h += '<i class="swev-bfill" style="left:' + Math.min(p, p0).toFixed(2) +
+      '%;width:' + Math.abs(p - p0).toFixed(2) + '%;background:' + (col || 'var(--text2)') + '"></i>';
+  }
+  h += '</div><div class="swev-pfv">' + txt + '</div></div>';
+  return h;
+}
+
+
 // ── 證據三：非多頭的日子，實際表現 ──
 
 function _swevEv3(a, b) {
@@ -435,28 +453,37 @@ function _swevEv3(a, b) {
   ];
   var list = [{ c: '大盤', p: M, base: 1 }, { c: a, p: P[a] }, { c: b, p: P[b] }];
   // 四個指標的尺度差到二十幾倍（單日平均在正負三之間，最慘十天合計到負八十），
-  // 放同一個軸上會把短的那幾根全部壓成一條線。所以四組各自一個軸，
-  // 每組之內跟大盤比長度，跨組只比方向。
-  var h = '<div class="swev-g4">';
+  // 放同一個軸上會把短的那幾根全部壓成一條線。所以每一欄各自一個軸，
+  // 同一欄之內跟大盤比長度，跨欄只比方向。
   cols.forEach(function (c) {
-    var brs = list.map(function (x) {
-      if (!x.p) return { lab: x.c, v: null, txt: '沒有日線', base: x.base };
-      if (x.p.short) return { lab: x.c, v: null, txt: '樣本不足', base: x.base };
+    var vs = [0];
+    list.forEach(function (x) { if (x.p && !x.p.short) vs.push(x.p[c.k]); });
+    c.axis = c.ret ?
+      { lo: Math.min.apply(null, vs), hi: Math.max.apply(null, vs), org: 0,
+        ref: (M && !M.short) ? M[c.k] : null } :
+      { lo: 0, hi: 100, org: 0, ref: (M && !M.short) ? M[c.k] : null };
+  });
+  var h = '<div class="swev-pf"><div class="swev-pfr swev-pfh"><div></div>' +
+    cols.map(function (c) {
+      return '<div title="' + c.tip + '">' + c.t + '</div>';
+    }).join('') + '</div>';
+  list.forEach(function (x) {
+    h += '<div class="swev-pfr' + (x.base ? ' swev-pfbase' : '') + '">' +
+      '<div class="swev-pflab">' + x.c +
+      (x.base ? '' : '<span class="swev-sub">　' + _swevName(x.c) + '</span>') + '</div>';
+    h += cols.map(function (c) {
+      if (!x.p) return '<div>' + _swevMini(null, '沒有日線', null, c.axis) + '</div>';
+      if (x.p.short) return '<div>' + _swevMini(null, '樣本不足', null, c.axis) + '</div>';
       var v = x.p[c.k];
-      return {
-        lab: x.c, sub: x.base ? '' : _swevName(x.c), v: v, base: x.base,
-        txt: c.ret ? _swevPct(v, c.d) : v.toFixed(0) + '%',
-        col: c.ret ? _swevCol(v) : 'var(--text2)'
-      };
-    });
-    var opt = { ref: (M && !M.short) ? M[c.k] : null };
-    if (!c.ret) { opt.lo = 0; opt.hi = 100; }
-    h += '<div class="swev-g1"><div class="swev-g1t" title="' + c.tip + '">' + c.t + '</div>' +
-      _swevBars(brs, opt) + '</div>';
+      // 同跌比例是占比，不是漲跌，不上漲跌色
+      return '<div>' + _swevMini(v, c.ret ? _swevPct(v, c.d) : v.toFixed(0) + '%',
+        c.ret ? _swevCol(v) : 'var(--text2)', c.axis) + '</div>';
+    }).join('');
+    h += '</div>';
   });
   h += '</div>';
-  h += '<div class="swev-bnote">每一組自己一個軸，虛線是大盤。' +
-    '同一組之內比長度（長一倍就是跌一倍），不要跨組比長度。</div>';
+  h += '<div class="swev-bnote">每一欄自己一個軸，虛線是大盤那一列的位置。' +
+    '同一欄之內比長度（長一倍就是跌一倍），不要跨欄比長度。</div>';
   h += '<details class="swev-det"><summary>樣本天數</summary><div class="swev-detbody">';
   h += '<div class="swev-vnote">天數差很多的兩檔不能直接比，那幾個平均的可信度不一樣。</div>';
   h += _swevBars(list.map(function (x) {
