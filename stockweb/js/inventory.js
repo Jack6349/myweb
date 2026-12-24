@@ -398,9 +398,11 @@ function invValRow(p) {
 //      （預估月若無除息日，以發放日往前推 28 天回推，與 _divDerivePay 同一組規則）。
 // 配息政策標註（名稱後面的括號）
 //   月配 → (月配)；其餘有配息 → 標出實際的除息月份，例 (3,6,9,12月)；查無配息紀錄 → (無)
-// 月份取自實際除息紀錄，不是用頻率反推：季配不一定落在 3/6/9/12，
-// 00918 實測是 3/6/9/12 以外的月份也有，照它自己的紀錄列才不會騙人。
+// 月份取自實際除息紀錄，不是用頻率反推成 3/6/9/12 那種固定格子：
+// 季配不一定落在 3/6/9/12，00918 實測是 3/6/9/12 以外的月份也有，照它自己的紀錄列才不會騙人。
 // 取近 24 個月的除息月去重；紀錄還沒載入時回空字串，不要把「還沒載到」顯示成「不配息」。
+// 但紀錄不滿一輪時（新上市只除息過一次）只列那一個月，等於宣告「一年只配一次」，
+// 那也是假的。這種情況以最近一次實際除息為錨點往後推滿一輪，推估的月份不加粗以示區別。
 function _invFreqWord(step) {
   return step === 1 ? '月配' : (step === 2 ? '雙月配' : (step === 3 ? '季配'
     : (step === 6 ? '半年配' : (step === 12 ? '年配' : '每 ' + step + ' 月'))));
@@ -437,6 +439,26 @@ function _invFreqTag(code) {
   // 有紀錄但都超過兩年 → 列不出月份，退回頻率詞，不要說「無」
   if (!list.length) return '<span class="inv-freq" title="近兩年無除息紀錄">(' +
     _invFreqWord(step) + '·近兩年無)</span>';
+
+  // 紀錄還不滿一輪（新上市）：只列已發生的月份會變成假的結論。
+  // 00996A 2026-10-19 才第一次除息，MoneyDJ 的頻率表寫季配，只標「(10月)」
+  // 會讓人以為它一年只配一次，實際上接下來 1、4、7 月都有。
+  // 錨點取「最近一次實際除息」往後推，不是 3/6/9/12 那種固定格子：
+  // 季配不一定落在 3/6/9/12（00918 實測就不是），用固定格子會編出一組沒發生過的月份。
+  // 已發生的月份加粗，推估的維持原本的淡色，兩者不混為一談。
+  if (step && 12 % step === 0 && list.length < 12 / step) {
+    var lastM = +asc[asc.length - 1].exDate.slice(5, 7);
+    var seen = {};
+    list.forEach(function (m) { seen[m] = true; });
+    var all = {};
+    for (var k = 0; k < 12 / step; k++) all[((lastM - 1 + k * step) % 12) + 1] = true;
+    var parts = Object.keys(all).map(Number).sort(function (a, b) { return a - b; })
+      .map(function (m) { return seen[m] ? '<b>' + m + '</b>' : String(m); });
+    return '<span class="inv-freq" title="' + _invFreqWord(step) + '：' + list.join('、') +
+      ' 月是實際除息紀錄（最近一次 ' + asc[asc.length - 1].exDate +
+      '），其餘是依頻率往後推滿一輪的推估月份，尚未發生">(' + parts.join(',') + '月)</span>';
+  }
+
   return '<span class="inv-freq" title="近兩年實際除息月份">(' + list.join(',') + '月)</span>';
 }
 

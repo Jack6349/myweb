@@ -1951,6 +1951,8 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .sum-nopx { font-size: 11px; color: var(--accent2); margin-left: 4px; font-weight: 400; }
 /* 持股庫存名稱後的配息政策標註 */
 .inv-freq { color: var(--text3); font-size: 11px; margin-left: 4px; }
+/* 實際除息過的月份加粗，推估的維持淡色：一眼分得出哪個發生過、哪個是推的 */
+.inv-freq b { color: var(--text2); font-weight: 700; }
 
 
 /* ── 新上市 ETF（關注股票子頁籤）── */
