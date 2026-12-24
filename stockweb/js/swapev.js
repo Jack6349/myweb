@@ -620,9 +620,10 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
     var pos = function (x) { return Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100)); };
     var h = '<div class="swev-ob"><b>' + lab + '</b>' +
       '<div class="swev-btrk swev-obtrk">';
-    if (axis.ref != null) h += '<i class="swev-bref" style="left:' + pos(axis.ref).toFixed(2) + '%"></i>';
+    // 填充先畫，兩條標記後畫：基準線常常落在填充範圍內，先畫會被蓋掉看不見。
     if (v != null) h += '<i class="swev-bfill" style="left:0;width:' + pos(v).toFixed(2) +
       '%;background:var(--accent)"></i>';
+    if (axis.ref != null) h += '<i class="swev-bref" style="left:' + pos(axis.ref).toFixed(2) + '%"></i>';
     if (ov != null) h += '<i class="swev-obo" style="left:' + pos(ov).toFixed(2) + '%"></i>';
     h += '</div><span class="swev-obv">' + vtxt + '</span></div>' +
       '<div class="swev-obs">' + sent + '</div>';
