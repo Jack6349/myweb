@@ -57,17 +57,47 @@ var _newsItems = []; // {source, title, link, time(Date)}
 var _macroSnap = []; // {name, price, changePct, fmt}
 var _nightFut = null; // 台指夜盤 {price, changePct, time}
 
+// 某一天的真實收盤，從 5 分線取。
+// 日K整根缺值時用它補，不用 meta 的漲跌幅反推：那個欄位會壞，而且壞掉不報錯。
+// 5 分線是實際成交資料，range=5d 足夠涵蓋「最新那一根的前一個交易日」。
+// 少於 3 根不算一盤，那是零星的掛單紀錄（匯率週六就只有十幾根），不採用。
+async function fetchYahoo5mClose(sym, day) {
+  try {
+    var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' +
+      encodeURIComponent(sym) + '?interval=5m&range=5d';
+    var j = await (await fetch(NEWS_GAS_URL + '?url=' + encodeURIComponent(url))).json();
+    var res = j.chart && j.chart.result && j.chart.result[0];
+    if (!res) return null;
+    var ts = res.timestamp || [];
+    var cl = (res.indicators && res.indicators.quote && res.indicators.quote[0] &&
+              res.indicators.quote[0].close) || [];
+    var last = null, k = 0;
+    for (var i = 0; i < ts.length; i++) {
+      if (cl[i] == null || ts[i] == null) continue;
+      if (new Date(ts[i] * 1000).toISOString().slice(0, 10) !== day) continue;
+      last = cl[i]; k++;
+    }
+    return (last != null && k >= 3) ? { c: last, n: k } : null;
+  } catch (e) { console.warn('[y5m]', sym, e); return null; }
+}
+
 // 抓單一 Yahoo 指數/匯率：取最新報價，並配對「正確的前一交易日收盤」當變化基準。
-// 兩個基準陷阱都要避開：
+// 三個基準陷阱都要避開：
 //   ① chartPreviousClose 是區間起點（range=5d 時為 5 天前），拿它算會虛增漲跌幅。
 //   ② 最新價（regularMarketPrice）與日K序列可能不同步：盤前時最新價已跨到新的一天，
 //      但當日 bar 尚未產生，若固定取 closes[n-2] 當基準就會錯抓到「前前一日」。
+//      故以報價時間與最後一根日K的日期比對，決定基準該取哪一根。
 //   ③ 日K偶爾整根缺值：2026-12-22 這天 ^SOX ^IXIC ^GSPC ^VIX ^TNX HYG DX-Y.NYB 七個標的
 //      的日線收盤全是 null，但同一天的 5 分線有完整 78 根，確實有開盤。空值被濾掉之後
 //      往回數就跳到再前一天，印出一個看起來很正常的錯誤漲跌幅（費半當天顯示 −4.26%，
-//      實際是 +0.31%），不會報錯也沒有任何跡象。
-// 故基準優先取 meta 自帶的漲跌幅反推，它與最新價同源，三個陷阱都繞得開；
-// 取不到時才退回「報價時間與最後一根日K的日期比對」那套。
+//      實際是 +0.31%），不會報錯也沒有任何跡象。缺的那一根改抓 5 分線補回來。
+//
+// 不要用 meta.regularMarketChangePercent 當預設。那個欄位會壞：2026-12-24 盤後 ^VIX
+// 回報 −52.528%，反推前收 33.03，但同一包回應的日線白紙黑字寫著前一交易日收 17.35，
+// 真正的漲跌幅是 −9.63%。fulldayChangePercent 給的是同一個壞值，沒有第二個欄位可對。
+// 日K在的時候前收本來就查得到，不需要那個欄位；日K缺的時候也該去拿真實成交資料，
+// 不是拿一個沒辦法交叉驗證的彙整值。
+//
 // range 用 1mo 不用 5d：警示要算「台股上次收盤以來的累計」，農曆年台股可連休 9 天，
 // 這段期間美股會開 6～7 盤，5 天的日K 不夠回推基準。多抓的資料不影響原本的前收判定。
 async function fetchYahooQuote(t) {
@@ -90,32 +120,34 @@ async function fetchYahooQuote(t) {
   var asOf = (m.regularMarketTime != null) ? m.regularMarketTime * 1000 : bars[n - 1].t * 1000;
   var day = function (ms) { return new Date(ms).toISOString().slice(0, 10); };
   var sameDay = (n >= 1 && day(asOf) === day(bars[n - 1].t * 1000));
-  // meta 自帶的漲跌幅跟 regularMarketPrice 是同一組報價配對來的，不經過日K序列，
-  // 上面三個陷阱一個都踩不到。它在就以它為準，反推回來的值即為正確的前一交易日收盤。
-  var mPct = (typeof m.regularMarketChangePercent === 'number' &&
-              isFinite(m.regularMarketChangePercent)) ? m.regularMarketChangePercent : null;
-  var mPrev = (mPct != null && price != null && (1 + mPct / 100) !== 0)
-    ? price / (1 + mPct / 100) : null;
-  var prev, pct;
-  if (mPct != null && mPrev != null) { pct = mPct; prev = mPrev; }
-  else {
-    if (n >= 2 && sameDay) prev = bars[n - 2].c;   // 最新價仍屬最後一根日K當天
-    else prev = bars[n - 1].c;                     // 最新價已跨日（盤前）
-    pct = (price != null && prev) ? (price - prev) / prev * 100 : null;
-  }
-  // 日K缺的那一根用 mPrev 補回去。不補的話累計的「起點」會整個跳掉：
-  // 台股 12/23 收盤後的累計本該從美股 12/22 起算，12/22 缺值被濾掉就退到 12/21，
-  // 費半因此算成 −4.24%，實際是 +0.35%。
-  // 只補最新那一根的前一格，而且必須是平日：匯率的日K本來就有週末空列（週六固定沒值），
-  // 看到空值就補會補出一盤不存在的週末行情。mPrev 也只講得出這一天的收盤，再往前補不了。
-  var fill = null;
-  if (mPrev != null && n >= 2 && sameDay) {
+  // 缺口偵測：最新那一根的前一格是空的，而且是平日。
+  // 匯率的日K本來就有週末空列（週六只有十幾根 5 分線），看到空值就補會補出
+  // 一盤不存在的週末行情，所以只認平日，而且只認緊鄰最新那一根的那一格
+  // ——再往前的缺口影響不到前收，累計的起點也落不到那裡。
+  var gapDay = null;
+  if (n >= 2 && sameDay) {
     var gi = bars[n - 1].i - 1;
     if (gi > bars[n - 2].i && ts[gi] != null) {
       var wd = new Date(ts[gi] * 1000).getUTCDay();
-      if (wd >= 1 && wd <= 5) fill = { t: ts[gi], c: mPrev, est: true };
+      if (wd >= 1 && wd <= 5) gapDay = { t: ts[gi], d: day(ts[gi] * 1000) };
     }
   }
+  var fill = null;
+  if (gapDay) {
+    var got = await fetchYahoo5mClose(t.sym, gapDay.d);
+    if (got) fill = { t: gapDay.t, c: got.c, est: true, bars5: got.n };
+  }
+  var prev, pct;
+  if (fill) {
+    prev = fill.c;                                 // 缺的那一天，5 分線的真實收盤
+  } else if (gapDay) {
+    prev = null;                                   // 缺口補不回來：寧可不印，也不印錯一天
+  } else if (n >= 2 && sameDay) {
+    prev = bars[n - 2].c;                          // 最新價仍屬最後一根日K當天
+  } else {
+    prev = bars[n - 1].c;                          // 最新價已跨日（盤前）
+  }
+  pct = (price != null && prev) ? (price - prev) / prev * 100 : null;
   // bars 供警示計算累計用（日期取美東當地日，與 Yahoo 的日K 標記一致）
   var all = fill ? bars.concat([fill]).sort(function (a, b) { return a.t - b.t; }) : bars;
   var days = all.map(function (b) {
@@ -123,7 +155,9 @@ async function fetchYahooQuote(t) {
   });
   return { name: t.name, sym: t.sym, price: price, changePct: pct, prev: prev,
            fmt: t.fmt, asOf: asOf, bars: days,
-           estDay: fill ? new Date(fill.t * 1000).toISOString().slice(0, 10) : null };
+           estDay: fill ? fill.d || gapDay.d : null,
+           estBars: fill ? fill.bars5 : null,
+           gapDay: (gapDay && !fill) ? gapDay.d : null };
 }
 
 // 台股最後一個已收盤的交易日。盤中看這排指標時，基準要用「昨天的收盤」，
@@ -1764,9 +1798,12 @@ async function loadTxfIntra(ref) {
 function _macroCellHtml(m, intra) {
   {
     var tip = m.asOf ? '報價時間 ' + _asOfTxt(m.asOf) + '（台北）　' + _agoTxt(m.asOf) : '';
-    // 補值要講出來：累計的起點是推算的，不是 Yahoo 給的收盤。
+    // 補值要講出來：那一天的收盤是從 5 分線取的，不是 Yahoo 的日線收盤。
     if (m.estDay) tip += (tip ? '\n' : '') + 'Yahoo 的 ' + m.estDay +
-      ' 日線缺收盤，該日收盤由當前報價與漲跌幅反推補上（累計以此為起點）。';
+      ' 日線缺收盤，該日收盤改取同日 5 分線最後一根（' + (m.estBars || '—') +
+      ' 根），漲跌與累計都以此為基準。';
+    if (m.gapDay) tip += (tip ? '\n' : '') + 'Yahoo 的 ' + m.gapDay +
+      ' 日線與 5 分線都沒有資料，前一交易日的收盤取不到，漲跌幅不顯示。';
     var icon = '', tag = '';
     if (m.alert) {
       var a = m.alert, c = a.cfg;
