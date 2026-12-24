@@ -4056,5 +4056,17 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swev-opt-l { margin: 2px 0 0; padding-left: 18px; }
 /* 一張卡現在有「取得」「代價」兩組，清單後面接下一個標題時要分得開 */
 .swev-opt-l + .swev-opt-c { margin-top: 9px; }
+/* bullet 裡嵌的小橫條：標籤、條、數字一行，句子換行接在下面。
+   四條的標籤與條寬固定，四個面向才對得齊、掃得動。 */
+.swev-ob { display: flex; align-items: center; gap: 9px; margin: 1px 0 2px; }
+.swev-ob > b { width: 60px; flex: none; color: var(--text2); font-weight: 600; font-size: 12.5px; }
+.swev-obtrk { width: 150px; flex: none; height: 12px; }
+.swev-obv { width: 58px; flex: none; text-align: right; font-size: 12.5px;
+  color: var(--text); font-variant-numeric: tabular-nums; }
+/* 另一檔的位置。虛線已經給基準用了，這裡用實線加色才分得開 */
+.swev-obo { position: absolute; top: -2px; bottom: -2px; width: 0;
+  border-left: 2px solid var(--accent3); }
+.swev-obs { color: var(--text); line-height: 1.75; }
+.swev-opt-l li { margin-bottom: 7px; }
 .swev-opt-l li { font-size: 13px; color: var(--text); line-height: 1.8; margin-bottom: 2px; }
 .swev-opt-l li b { color: var(--text2); font-weight: 600; }

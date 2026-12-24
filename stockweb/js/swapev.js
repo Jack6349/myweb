@@ -31,6 +31,7 @@ async function swevLoad(force) {
     var r = await fetch(SWEV_URL + '?v=' + Date.now());
     if (!r.ok) throw new Error('HTTP ' + r.status);
     _swevData = await r.json();
+    _swevSecCutsCache = null;   // 換了一份資料，分位數要重算
     _swevErr = '';
   } catch (e) {
     _swevErr = String(e && e.message || e);
@@ -95,6 +96,54 @@ function _swevSecMix(code) {
   }
   rows.sort(function (a, b) { return b.w - a.w; });
   return { rows: rows, listed: m.listed, off: 100 - m.listed, n: Object.keys(m.tw).length };
+}
+
+// 一檔的前三大類股合計。選項卡用它當「類股集中」的數字，跟證據二同一個來源。
+function _swevSecTop3(code) {
+  var m = _swevSecMix(code);
+  if (!m || !m.rows.length) return null;
+  return m.rows.slice(0, 3).reduce(function (t, r) { return t + r.w; }, 0);
+}
+
+// 類股集中的門檻，跟重疊度一樣取自資料，不自訂「六成算高」這種數字。
+//
+// 比較對象要先篩：這份 mix 裡有全球型 ETF，它們的台股名單只有個位數趴
+// （00737 的 listed 是 1.3%），前三大類股合計自然趨近 0，混進來會把中位數
+// 整個拉低，拿那條線去看一檔台股 ETF 等於拿錯尺。
+// 篩的門檻不自己訂：把 listed 排序後找最大的一道斷層，從斷層上緣起算。
+// 目前那道斷層在 21.9% 與 55.1% 之間，寬 33 個百分點，是第二大的 1.7 倍，
+// 位置明確不需要人為介入。斷層會隨資料變，所以每次重算，不寫死。
+var _swevSecCutsCache = null;
+function _swevSecCuts() {
+  if (_swevSecCutsCache) return _swevSecCutsCache;
+  var codes = Object.keys(_swevData.mix);
+  var ls = codes.map(function (c) { return _swevData.mix[c].listed; })
+    .sort(function (a, b) { return a - b; });
+  var cut = 0, big = -1;
+  for (var i = 0; i < ls.length - 1; i++) {
+    var g = ls[i + 1] - ls[i];
+    if (g > big) { big = g; cut = ls[i + 1]; }
+  }
+  var vals = [];
+  codes.forEach(function (c) {
+    if (_swevData.mix[c].listed < cut) return;
+    var t = _swevSecTop3(c);
+    if (t != null) vals.push(t);
+  });
+  vals.sort(function (a, b) { return a - b; });
+  var q = function (p) {
+    return vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * p))] : null;
+  };
+  // rank：一個值落在這份分布的第幾百分位
+  var rank = function (v) {
+    if (!vals.length || v == null) return null;
+    var k = 0;
+    for (var i = 0; i < vals.length; i++) if (vals[i] <= v) k++;
+    return k / vals.length * 100;
+  };
+  _swevSecCutsCache = { n: vals.length, all: codes.length, listedCut: cut, gap: big,
+    p25: q(0.25), p50: q(0.5), p75: q(0.75), p90: q(0.9), rank: rank };
+  return _swevSecCutsCache;
 }
 
 // 一個類股近 N 個交易日的累計報酬。序列存的是萬分之一，所以要除回來。
@@ -533,10 +582,41 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
   var upShare = (M && M.n) ? (M.nUp / M.n * 100) : null;
   var dnShare = (M && M.n) ? (M.nDn / M.n * 100) : null;   // 只給留現金那張卡
 
-  // 四個面向，兩檔各自算一次。cmp 回傳 1 代表這一檔在這個面向比較好。
+  var ovc = _swevOvCuts(), sec = _swevSecCuts();
+
+  // 一條 bullet 前面的小橫條。數字只出現一次（條旁邊），句子接在下一行。
+  // 另外加一塊圖會讓同一組數字在同一頁出現兩次，所以嵌進來不另開區塊。
+  //
+  // 四條各自一個軸，不共用：23.6 個百分點的「持股重疊」跟 2.03 個百分點的
+  // 「單日跌幅」不是同一把尺，壓在同一條軸上，分散度那條會是其他三條的十倍長，
+  // 看起來像它重要十倍。要壓成同一軸就得自己訂一套換算，那是憑空發明數字。
+  // 所以同一條之內比長度，跨條只比方向。
+  function oBar(lab, v, ov, axis, vtxt, sent) {
+    var lo = axis.lo, hi = axis.hi;
+    if (!(hi > lo)) hi = lo + 1;
+    var pos = function (x) { return Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100)); };
+    var h = '<div class="swev-ob"><b>' + lab + '</b>' +
+      '<div class="swev-btrk swev-obtrk">';
+    if (axis.ref != null) h += '<i class="swev-bref" style="left:' + pos(axis.ref).toFixed(2) + '%"></i>';
+    if (v != null) h += '<i class="swev-bfill" style="left:0;width:' + pos(v).toFixed(2) +
+      '%;background:var(--accent)"></i>';
+    if (ov != null) h += '<i class="swev-obo" style="left:' + pos(ov).toFixed(2) + '%"></i>';
+    h += '</div><span class="swev-obv">' + vtxt + '</span></div>' +
+      '<div class="swev-obs">' + sent + '</div>';
+    return h;
+  }
+  var pad = function (v) { return v * 1.15; };
+
+  // 四個面向，兩檔各自算一次。
   // 方向寫在資料裡，不在句子裡：low 代表數字小的好，high 代表大的好。
+  // val 是畫出來的長度（回檔取絕對值，條長代表跌多深），d 一律用原值算差距。
   var AX = [
     { k: 'ov', dir: 'low', src: 'ov', lab: '分散度',
+      val: function (v) { return v; },
+      vtxt: function (v) { return v.toFixed(1) + '%'; },
+      axis: function (mv, ov) {
+        return { lo: 0, hi: pad(Math.max(mv, ov, ovc.p50 || 0)), org: 0, ref: ovc.p50 };
+      },
       say: function (me, ot, d) {
         return '跟現有持股的平均重疊 ' + me.toFixed(1) + '%，比 ' + ot.c + ' ' +
           (d < 0 ? '低 ' : '高 ') + Math.abs(d).toFixed(1) + ' 個百分點。' +
@@ -544,19 +624,37 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
                  : '加進去之後，整體還是同一批股票。');
       } },
     { k: 't3', dir: 'low', src: 't3', lab: '類股集中',
+      val: function (v) { return v; },
+      vtxt: function (v) { return v.toFixed(1) + '%'; },
+      axis: function () { return { lo: 0, hi: 100, org: 0, ref: sec.p50 }; },
       say: function (me, ot, d) {
+        var r = sec.rank(me);
         return '前三大類股合計 ' + me.toFixed(1) + '%，比 ' + ot.c + ' ' +
           (d < 0 ? '少 ' : '多 ') + Math.abs(d).toFixed(1) + ' 個百分點。' +
-          (d < 0 ? '那幾類一起退潮時，受傷的部位比較小。'
-                 : '那幾類一起退潮時，沒有別的部位頂著。');
+          (r != null ? '兩檔都在全體的中位數 ' + sec.p50.toFixed(1) + '% 以' +
+            (me <= sec.p50 ? '下' : '上') + '（這檔第 ' + r.toFixed(0) + ' 百分位），' +
+            '這 ' + Math.abs(d).toFixed(1) + ' 個百分點的差距在分布裡不算大。' : '');
       } },
     { k: 'dn', dir: 'high', src: 'p', lab: '回檔幅度',
+      val: function (v) { return Math.abs(v); },
+      vtxt: function (v) { return Math.abs(v).toFixed(2) + '%'; },
+      axis: function (mv, ov) {
+        var mk = (M && M.dn != null) ? Math.abs(M.dn) : 0;
+        return { lo: 0, hi: pad(Math.max(Math.abs(mv), Math.abs(ov), mk)), org: 0,
+                 ref: mk || null };
+      },
       say: function (me, ot, d, meP, otP) {
         return '非多頭的下跌日平均跌 ' + Math.abs(meP).toFixed(2) + '%，是大盤的 ' +
           mul(meP, M && M.dn) + ' 倍；' + ot.c + ' 跌 ' + Math.abs(otP).toFixed(2) +
           '%，' + mul(otP, M && M.dn) + ' 倍。';
       } },
     { k: 'up', dir: 'high', src: 'p', lab: '反彈跟進',
+      val: function (v) { return v; },
+      vtxt: function (v) { return _swevPct(v, 2); },
+      axis: function (mv, ov) {
+        var mk = (M && M.up != null) ? M.up : 0;
+        return { lo: 0, hi: pad(Math.max(mv, ov, mk)), org: 0, ref: mk || null };
+      },
       say: function (me, ot, d, meP, otP) {
         return '大盤上漲的日子平均跟到 ' + _swevPct(meP, 2) + '，是大盤的 ' +
           mul(meP, M && M.up) + ' 倍；' + ot.c + ' 跟到 ' + _swevPct(otP, 2) + '，' +
@@ -582,7 +680,8 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
       var d = mv - ov;
       if (Math.abs(d) < 0.005) return;              // 兩檔實質持平，不硬分邊
       var better = (x.dir === 'low') ? (d < 0) : (d > 0);
-      var txt = '<b>' + x.lab + '</b>　' + x.say(mv, ot, d, mv, ov);
+      var txt = oBar(x.lab, x.val(mv), x.val(ov), x.axis(mv, ov),
+        x.vtxt(mv), x.say(mv, ot, d, mv, ov));
       (better ? g : c).push(txt);
     });
     return { gain: g, cost: c };
@@ -655,7 +754,14 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
   h += row('兩檔都不加，先留現金', cashG, cashC, cashPre);
   h += '</div>';
   // 不在這一頁的面向只講一次，不在每張卡重複（重複等於把頁面層級的話塞進指標層級）。
-  h += '<div class="set-hint">三張卡都只用這一頁量得到的四個面向。' +
+  h += '<div class="set-hint">橫條是這張卡那一檔，藍線是另一檔，虛線是基準：' +
+    '分散度與類股集中的基準是全體 ETF 的中位數（' + (ovc.p50 != null ? ovc.p50.toFixed(1) : '—') +
+    '%、' + (sec.p50 != null ? sec.p50.toFixed(1) : '—') + '%），回檔幅度與反彈跟進的基準是大盤。' +
+    '類股集中的中位數取自 ' + sec.n + ' 檔台股部位為主的 ETF（全部 ' + sec.all +
+    ' 檔裡，台股名單占比低於 ' + sec.listedCut.toFixed(1) +
+    '% 的全球型不納入，那條界線是 listed 排序後最大的一道斷層，不是自訂）。' +
+    '每一條各自一個軸，同一條之內比長度，跨條只比方向。<br>' +
+    '三張卡都只用這一頁量得到的四個面向。' +
     '配息、費用率、規模、流動性沒有進這份資料，' +
     '留現金少掉的那段配息也一樣，要另外查才算得出來。</div>';
   return h;
