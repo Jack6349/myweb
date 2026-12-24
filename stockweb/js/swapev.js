@@ -507,17 +507,19 @@ function _swevEv3(a, b) {
 
 
 // ── 選項與代價 ──
-// 每條路要放棄什麼，用算出來的數字寫，不寫推薦也不寫傾向。
+// 每條路的輪廓要畫完整，取得與代價都要有數字，不寫推薦也不寫傾向。
 // 代價跟風險是兩回事：代價是選了這條路放棄的東西，不是某一檔會跌多少。
+//
+// 原本只寫「代價」，而且代價定義成「比另一個選項差的面向」。
+// 於是量得到的面向全贏的那一檔，差的面向是空集合，整張卡退回一句罐頭話
+// （「它的代價不在這一頁」），把判斷工作整個丟回去給使用者。
+// 更嚴重的是，那句話蓋掉了真正量得出來的代價：抗跌的那一檔反彈也跟不上，
+// 00929 反彈日只跟到 0.71%，00406A 跟到 2.10%，而非多頭的日子裡過半是上漲日。
+// 所以改成四個面向兩個方向都寫：贏的進「取得」，輸的進「代價」。
 
 function _swevOptionsHtml(a, b, e1, e2, e3) {
   var P = e3.P, M = e3.M;
   var ok = function (p) { return p && !p.short; };
-  // 代價一律從算出來的數字推。
-  // 原本是照欄位順序寫死的：第一格固定「放棄另一檔多出來的預估配息」、
-  // 第二格固定「放棄分散」。那預設了第一格是配息高的、第二格是分散用的，
-  // 兩檔對調就整段反過來。而且這一頁的資料檔沒有任何配息欄位，
-  // 那句話指不到來源，是憑印象寫的。
   var top3 = function (X) {
     return X ? X.rows.slice(0, 3).reduce(function (s, r) { return s + r.w; }, 0) : null;
   };
@@ -525,55 +527,137 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
     { c: a, ov: e1.rows[0].avg, t3: top3(e2.A), p: P[a] },
     { c: b, ov: e1.rows[1].avg, t3: top3(e2.B), p: P[b] }
   ];
-  var mul = function (v) { return (M && M.dn) ? (v / M.dn).toFixed(1) : '—'; };
+  // 幾倍：跟大盤同一天的平均比。大盤那一列是 1 倍。
+  var mul = function (v, base) { return (base) ? (v / base).toFixed(1) : '—'; };
+  // 非多頭裡上漲日佔幾成。反彈跟不跟得上值不值得在意，看的就是這個比例。
+  var upShare = (M && M.n) ? (M.nUp / M.n * 100) : null;
+  var dnShare = (M && M.n) ? (M.nDn / M.n * 100) : null;   // 只給留現金那張卡
 
-  // 代價＝跟另一個選項比，這條路放棄了什麼。只列真的比較差的面向；
-  // 比較好的面向不是代價，不硬湊一句。
-  function costOf(me, other) {
-    var out = [];
-    if (me.ov != null && other.ov != null && me.ov > other.ov) {
-      out.push('<b>分散度</b>　跟現有持股的平均重疊 ' + me.ov.toFixed(1) + '%，比 ' + other.c +
-        ' 高 ' + (me.ov - other.ov).toFixed(1) + ' 個百分點。加進去之後，整體還是同一批股票。');
-    }
-    if (me.t3 != null && other.t3 != null && me.t3 > other.t3) {
-      out.push('<b>類股集中</b>　前三大類股合計 ' + me.t3.toFixed(1) + '%，比 ' + other.c +
-        ' 多 ' + (me.t3 - other.t3).toFixed(1) + ' 個百分點。那幾類一起退潮時，沒有別的部位頂著。');
-    }
-    if (ok(me.p) && ok(other.p) && me.p.dn < other.p.dn) {
-      out.push('<b>回檔幅度</b>　非多頭的下跌日平均跌 ' + Math.abs(me.p.dn).toFixed(2) +
-        '%，是大盤的 ' + mul(me.p.dn) + ' 倍；' + other.c + ' 跌 ' +
-        Math.abs(other.p.dn).toFixed(2) + '%，' + mul(other.p.dn) + ' 倍。' +
-        '下一次回檔時，整體帳面會難看這個幅度。');
-    }
-    if (!out.length) {
-      out.push('這一頁量得到的三個面向（重疊度、類股集中、下跌幅度），這檔沒有一項比 ' +
-        other.c + ' 差。它的代價不在這一頁：配息、費用率、規模、流動性都沒有進這份資料，' +
-        '要另外查才算得出來。');
-    }
-    return out;
+  // 四個面向，兩檔各自算一次。cmp 回傳 1 代表這一檔在這個面向比較好。
+  // 方向寫在資料裡，不在句子裡：low 代表數字小的好，high 代表大的好。
+  var AX = [
+    { k: 'ov', dir: 'low', src: 'ov', lab: '分散度',
+      say: function (me, ot, d) {
+        return '跟現有持股的平均重疊 ' + me.toFixed(1) + '%，比 ' + ot.c + ' ' +
+          (d < 0 ? '低 ' : '高 ') + Math.abs(d).toFixed(1) + ' 個百分點。' +
+          (d < 0 ? '加進去之後，整體才不是同一批股票。'
+                 : '加進去之後，整體還是同一批股票。');
+      } },
+    { k: 't3', dir: 'low', src: 't3', lab: '類股集中',
+      say: function (me, ot, d) {
+        return '前三大類股合計 ' + me.toFixed(1) + '%，比 ' + ot.c + ' ' +
+          (d < 0 ? '少 ' : '多 ') + Math.abs(d).toFixed(1) + ' 個百分點。' +
+          (d < 0 ? '那幾類一起退潮時，受傷的部位比較小。'
+                 : '那幾類一起退潮時，沒有別的部位頂著。');
+      } },
+    { k: 'dn', dir: 'high', src: 'p', lab: '回檔幅度',
+      say: function (me, ot, d, meP, otP) {
+        return '非多頭的下跌日平均跌 ' + Math.abs(meP).toFixed(2) + '%，是大盤的 ' +
+          mul(meP, M && M.dn) + ' 倍；' + ot.c + ' 跌 ' + Math.abs(otP).toFixed(2) +
+          '%，' + mul(otP, M && M.dn) + ' 倍。';
+      } },
+    { k: 'up', dir: 'high', src: 'p', lab: '反彈跟進',
+      say: function (me, ot, d, meP, otP) {
+        return '大盤上漲的日子平均跟到 ' + _swevPct(meP, 2) + '，是大盤的 ' +
+          mul(meP, M && M.up) + ' 倍；' + ot.c + ' 跟到 ' + _swevPct(otP, 2) + '，' +
+          mul(otP, M && M.up) + ' 倍。' +
+          (upShare != null ? '非多頭的 ' + M.n + ' 天裡有 ' + M.nUp + ' 天上漲，佔 ' +
+            upShare.toFixed(0) + '%，每一個上漲日差 ' + Math.abs(d).toFixed(2) +
+            ' 個百分點。' : '');
+      } }
+  ];
+
+  // 回傳 {gain:[], cost:[]}：同一個面向只會落在其中一邊，兩檔持平就兩邊都不寫。
+  function split(me, ot) {
+    var g = [], c = [];
+    AX.forEach(function (x) {
+      var mv, ov;
+      if (x.src === 'p') {
+        if (!ok(me.p) || !ok(ot.p)) return;
+        mv = me.p[x.k]; ov = ot.p[x.k];
+      } else {
+        mv = me[x.src]; ov = ot[x.src];
+        if (mv == null || ov == null) return;
+      }
+      var d = mv - ov;
+      if (Math.abs(d) < 0.005) return;              // 兩檔實質持平，不硬分邊
+      var better = (x.dir === 'low') ? (d < 0) : (d > 0);
+      var txt = '<b>' + x.lab + '</b>　' + x.say(mv, ot, d, mv, ov);
+      (better ? g : c).push(txt);
+    });
+    return { gain: g, cost: c };
   }
 
-  function preOf(me) {
-    if (ok(me.p)) return null;
-    return '這檔的非多頭樣本只有 ' + (me.p ? me.p.n : 0) + ' 天，下跌時的表現還沒驗證過，' +
-      '上面的回檔幅度不能當結論用。';
+  // 底線：任何一欄都不准只印文字。印不出數字就指名缺的是哪一個數字、為什麼缺。
+  function fallback(me, ot, which) {
+    var miss = [];
+    if (me.ov == null || ot.ov == null) miss.push('重疊度（成份股名單沒抓到）');
+    if (me.t3 == null || ot.t3 == null) miss.push('類股分布（類股對照沒抓到）');
+    if (!ok(me.p)) miss.push('非多頭表現（' + me.c + ' 的樣本' +
+      (me.p ? '只有 ' + me.p.n + ' 天' : '沒有日線') + '）');
+    else if (!ok(ot.p)) miss.push('非多頭表現（' + ot.c + ' 的樣本' +
+      (ot.p ? '只有 ' + ot.p.n + ' 天' : '沒有日線') + '）');
+    if (miss.length) {
+      return '這一欄算不出來，缺的是：' + miss.join('、') + '。補到資料才排得出' +
+        (which === 'gain' ? '取得' : '代價') + '。';
+    }
+    return '四個面向（重疊度、類股集中、回檔幅度、反彈跟進）兩檔算出來一樣，' +
+      '這一欄沒有東西可排。';
   }
 
-  var row = function (title, costs, pre) {
+  // 前提：樣本天數。兩檔的平均不是同一個可信度，少的那一檔要先講。
+  function preOf(me, ot) {
+    if (!me.p) return me.c + ' 沒有日線，第三段那幾個平均算不出來。';
+    if (me.p.short) return me.c + ' 的非多頭樣本只有 ' + me.p.n +
+      ' 天，第三段的平均還不能當結論用。';
+    if (ok(ot.p) && me.p.n < ot.p.n) {
+      return '非多頭樣本只有 ' + me.p.n + ' 天，' + ot.c + ' 有 ' + ot.p.n +
+        ' 天，大盤 ' + (M ? M.n : '—') + ' 天。上面的回檔幅度與反彈跟進還不穩，' +
+        '不能跟另一張卡的同一欄等重看待。';
+    }
+    return null;
+  }
+
+  var row = function (title, gain, cost, pre) {
+    var li = function (arr) {
+      return '<ul class="swev-opt-l">' +
+        arr.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>';
+    };
     return '<div class="swev-opt"><div class="swev-opt-t">' + title + '</div>' +
-      '<div class="swev-opt-c"><b>代價</b></div><ul class="swev-opt-l">' +
-      costs.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' +
+      '<div class="swev-opt-c"><b>取得</b></div>' + li(gain) +
+      '<div class="swev-opt-c"><b>代價</b></div>' + li(cost) +
       (pre ? '<div class="swev-opt-c"><b>前提</b>　' + pre + '</div>' : '') + '</div>';
   };
 
   var h = '<div class="swev-opts">';
-  h += row('加碼 ' + a, costOf(side[0], side[1]), preOf(side[0]));
-  h += row('加碼 ' + b, costOf(side[1], side[0]), preOf(side[1]));
-  h += row('兩檔都不加，先留現金或加既有部位', [
-    '這一頁只量重疊度、類股分布與非多頭的實際表現，量不到持有現金的代價。' +
-    '少掉的那段配息、少掉的部位都不在這份資料裡，這個選項的代價要另外查配息與費用率才算得出來。'
-  ], null);
+  [[0, 1], [1, 0]].forEach(function (ix) {
+    var me = side[ix[0]], ot = side[ix[1]];
+    var sp = split(me, ot);
+    h += row('加碼 ' + me.c,
+      sp.gain.length ? sp.gain : [fallback(me, ot, 'gain')],
+      sp.cost.length ? sp.cost : [fallback(me, ot, 'cost')],
+      preOf(me, ot));
+  });
+
+  // 留現金：取得與代價一樣要有數字，來源是大盤那一列。
+  // 標題不掛「或加既有部位」：那要用合併後的表現才算得出來，這一頁沒有那份資料。
+  var cashG, cashC, cashPre = null;
+  if (M && M.n && M.nDn != null && M.dn != null) {
+    cashG = ['非多頭的 ' + M.n + ' 天裡有 ' + M.nDn + ' 天下跌（佔 ' + dnShare.toFixed(0) +
+      '%），大盤平均跌 ' + Math.abs(M.dn).toFixed(2) + '%，現金那一份不跟著跌。'];
+    cashC = ['另外 ' + M.nUp + ' 天上漲（佔 ' + upShare.toFixed(0) + '%），大盤平均漲 ' +
+      _swevPct(M.up, 2) + '，現金那一份也不跟著漲。'];
+  } else {
+    cashG = ['大盤的非多頭日線算不出來，這一欄排不出數字。'];
+    cashC = ['大盤的非多頭日線算不出來，這一欄排不出數字。'];
+  }
+  cashPre = '加既有部位是另一條路，要用合併後的表現才量得出來，這一頁沒有那份資料。';
+  h += row('兩檔都不加，先留現金', cashG, cashC, cashPre);
   h += '</div>';
+  // 不在這一頁的面向只講一次，不在每張卡重複（重複等於把頁面層級的話塞進指標層級）。
+  h += '<div class="set-hint">三張卡都只用這一頁量得到的四個面向。' +
+    '配息、費用率、規模、流動性沒有進這份資料，' +
+    '留現金少掉的那段配息也一樣，要另外查才算得出來。</div>';
   return h;
 }
 

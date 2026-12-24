@@ -133,11 +133,21 @@ async function fetchTwLastClose() {
     var url = 'https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&range=1mo';
     var j = await (await fetch(NEWS_GAS_URL + '?url=' + encodeURIComponent(url))).json();
     var res = j.chart.result[0], ts = res.timestamp || [];
-    var cl = res.indicators.quote[0].close || [];
+    var tpe = function (sec) { return new Date(sec * 1000 + 8 * 3600000).toISOString().slice(0, 10); };
+    // 這裡只要知道「最後一個已收盤的交易日是哪一天」，用不到收盤價本身，
+    // 所以不能拿收盤有沒有值來篩日期。^TWII 的日K 一樣會整根缺值
+    // （2026-12-22、12-23 兩天收盤皆為 null，但 meta 的報價時間證明 12/23 有開盤收盤），
+    // 原本的寫法會被這兩個空值擋掉，一路退回 12/21，害警示的累計窗口橫跨三盤。
+    // 該序列只列交易日、不含週末，拿 timestamp 當日期清單是安全的；
+    // 另外以 meta 的報價時間封頂，不讓日期超過 Yahoo 自己認定的最後一盤。
+    var cap = (res.meta && res.meta.regularMarketTime) ? tpe(res.meta.regularMarketTime) : null;
     var ds = [];
     for (var i = 0; i < ts.length; i++) {
-      if (cl[i] != null) ds.push(new Date(ts[i] * 1000 + 8 * 3600000).toISOString().slice(0, 10));
+      var d = tpe(ts[i]);
+      if (!cap || d <= cap) ds.push(d);
     }
+    if (cap && ds.indexOf(cap) < 0) ds.push(cap);   // meta 比日K 新（當日盤後日K 還沒產生）
+    ds.sort();
     var now = new Date(Date.now() + 8 * 3600000);
     var today = now.toISOString().slice(0, 10);
     var closed = now.getUTCHours() >= 14;           // 13:30 收盤，14:00 後視為已收
