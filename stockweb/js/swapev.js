@@ -32,6 +32,7 @@ async function swevLoad(force) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     _swevData = await r.json();
     _swevSecCutsCache = null;   // 換了一份資料，分位數要重算
+    _swevPerfCutsCache = null;
     _swevErr = '';
   } catch (e) {
     _swevErr = String(e && e.message || e);
@@ -144,6 +145,28 @@ function _swevSecCuts() {
   _swevSecCutsCache = { n: vals.length, all: codes.length, listedCut: cut, gap: big,
     p25: q(0.25), p50: q(0.5), p75: q(0.75), p90: q(0.9), rank: rank };
   return _swevSecCutsCache;
+}
+
+// 非多頭表現的全體分位數。給選項卡的橫條當軸的上緣用：
+// 軸的上緣若取「這兩檔的較大值」，贏的那一檔永遠貼著軸底，條長就不帶訊息，
+// 四條看起來一樣長。取全體的第 90 百分位，條長才代表「在所有 ETF 裡的位置」。
+var _swevPerfCutsCache = null;
+function _swevPerfCuts() {
+  if (_swevPerfCutsCache) return _swevPerfCutsCache;
+  var ups = [], dns = [];
+  for (var c in _swevData.perf) {
+    if (c === '_market') continue;
+    var p = _swevData.perf[c];
+    if (!p || p.short) continue;
+    if (p.up != null) ups.push(p.up);
+    if (p.dn != null) dns.push(Math.abs(p.dn));
+  }
+  var q = function (arr, x) {
+    arr.sort(function (a, b) { return a - b; });
+    return arr.length ? arr[Math.min(arr.length - 1, Math.floor(arr.length * x))] : null;
+  };
+  _swevPerfCutsCache = { n: ups.length, up90: q(ups, 0.9), dn90: q(dns, 0.9) };
+  return _swevPerfCutsCache;
 }
 
 // 一個類股近 N 個交易日的累計報酬。序列存的是萬分之一，所以要除回來。
@@ -582,7 +605,7 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
   var upShare = (M && M.n) ? (M.nUp / M.n * 100) : null;
   var dnShare = (M && M.n) ? (M.nDn / M.n * 100) : null;   // 只給留現金那張卡
 
-  var ovc = _swevOvCuts(), sec = _swevSecCuts();
+  var ovc = _swevOvCuts(), sec = _swevSecCuts(), pc = _swevPerfCuts();
 
   // 一條 bullet 前面的小橫條。數字只出現一次（條旁邊），句子接在下一行。
   // 另外加一塊圖會讓同一組數字在同一頁出現兩次，所以嵌進來不另開區塊。
@@ -605,7 +628,9 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
       '<div class="swev-obs">' + sent + '</div>';
     return h;
   }
-  var pad = function (v) { return v * 1.15; };
+  // 軸上緣取全體第 90 百分位（兩檔若超過就以較大者為準），條長才代表
+  // 「在所有 ETF 裡的位置」，而不是「這兩檔誰比較大」。
+  var top = function (p90, x, y) { return Math.max(p90 || 0, x, y) * 1.05; };
 
   // 四個面向，兩檔各自算一次。
   // 方向寫在資料裡，不在句子裡：low 代表數字小的好，high 代表大的好。
@@ -615,7 +640,7 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
       val: function (v) { return v; },
       vtxt: function (v) { return v.toFixed(1) + '%'; },
       axis: function (mv, ov) {
-        return { lo: 0, hi: pad(Math.max(mv, ov, ovc.p50 || 0)), org: 0, ref: ovc.p50 };
+        return { lo: 0, hi: top(ovc.p90, mv, ov), org: 0, ref: ovc.p50 };
       },
       say: function (me, ot, d) {
         return '跟現有持股的平均重疊 ' + me.toFixed(1) + '%，比 ' + ot.c + ' ' +
@@ -640,7 +665,7 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
       vtxt: function (v) { return Math.abs(v).toFixed(2) + '%'; },
       axis: function (mv, ov) {
         var mk = (M && M.dn != null) ? Math.abs(M.dn) : 0;
-        return { lo: 0, hi: pad(Math.max(Math.abs(mv), Math.abs(ov), mk)), org: 0,
+        return { lo: 0, hi: top(pc.dn90, Math.abs(mv), Math.abs(ov)), org: 0,
                  ref: mk || null };
       },
       say: function (me, ot, d, meP, otP) {
@@ -653,7 +678,7 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
       vtxt: function (v) { return _swevPct(v, 2); },
       axis: function (mv, ov) {
         var mk = (M && M.up != null) ? M.up : 0;
-        return { lo: 0, hi: pad(Math.max(mv, ov, mk)), org: 0, ref: mk || null };
+        return { lo: 0, hi: top(pc.up90, mv, ov), org: 0, ref: mk || null };
       },
       say: function (me, ot, d, meP, otP) {
         return '大盤上漲的日子平均跟到 ' + _swevPct(meP, 2) + '，是大盤的 ' +
@@ -760,6 +785,10 @@ function _swevOptionsHtml(a, b, e1, e2, e3) {
     '類股集中的中位數取自 ' + sec.n + ' 檔台股部位為主的 ETF（全部 ' + sec.all +
     ' 檔裡，台股名單占比低於 ' + sec.listedCut.toFixed(1) +
     '% 的全球型不納入，那條界線是 listed 排序後最大的一道斷層，不是自訂）。' +
+    '條長代表在全體 ETF 裡的位置：軸的上緣是全體第 90 百分位（重疊度 ' +
+    (ovc.p90 != null ? ovc.p90.toFixed(1) : '—') + '%、回檔 ' +
+    (pc.dn90 != null ? pc.dn90.toFixed(2) : '—') + '%、反彈 ' +
+    (pc.up90 != null ? pc.up90.toFixed(2) : '—') + '%，類股集中的軸是 0 到 100%）。' +
     '每一條各自一個軸，同一條之內比長度，跨條只比方向。<br>' +
     '三張卡都只用這一頁量得到的四個面向。' +
     '配息、費用率、規模、流動性沒有進這份資料，' +
