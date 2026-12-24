@@ -326,9 +326,10 @@ function _swevBars(rows, opt) {
       '<div class="swev-blab">' + r.lab +
       (r.sub ? '<span class="swev-sub">　' + r.sub + '</span>' : '') + '</div>' +
       '<div class="swev-btrk">' +
-      ((opt.ref != null) ? '<i class="swev-bref" style="left:' + pos(opt.ref).toFixed(2) + '%"></i>' : '') +
+      // 填充先畫，基準線後畫，理由同 _swevMini
       ((p == null) ? '' : '<i class="swev-bfill" style="left:' + l.toFixed(2) +
         '%;width:' + w.toFixed(2) + '%;background:' + (r.col || 'var(--text2)') + '"></i>') +
+      ((opt.ref != null) ? '<i class="swev-bref" style="left:' + pos(opt.ref).toFixed(2) + '%"></i>' : '') +
       '</div>' +
       '<div class="swev-bval">' + ((r.txt == null) ? '—' : r.txt) + '</div></div>';
   });
@@ -507,12 +508,13 @@ function _swevMini(v, txt, col, axis) {
   var pos = function (x) { return (x - lo) / (hi - lo) * 100; };
   var p0 = pos(axis.org == null ? 0 : axis.org);
   var h = '<div class="swev-pfc"><div class="swev-btrk">';
-  if (axis.ref != null) h += '<i class="swev-bref" style="left:' + pos(axis.ref).toFixed(2) + '%"></i>';
+  // 填充先畫，基準線後畫：基準落在填充範圍內時，先畫會被蓋掉只剩上下各 2px。
   if (v != null) {
     var p = pos(v);
     h += '<i class="swev-bfill" style="left:' + Math.min(p, p0).toFixed(2) +
       '%;width:' + Math.abs(p - p0).toFixed(2) + '%;background:' + (col || 'var(--text2)') + '"></i>';
   }
+  if (axis.ref != null) h += '<i class="swev-bref" style="left:' + pos(axis.ref).toFixed(2) + '%"></i>';
   h += '</div><div class="swev-pfv">' + txt + '</div></div>';
   return h;
 }
