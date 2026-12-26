@@ -322,8 +322,13 @@ function renderOvChg() {
     var c = String(p.code);
     return '<tr id="ocq-tr-' + c + '">' + liveRowHtml(p) + _ocqCells(p) + '</tr>';
   }).join('');
+  // wt-wrap：解掉 .inv-table-wrap 的 max-height: calc(100vh - 150px)。
+  // 十七列就超過那個上限，內框自己長出一條垂直捲軸，而頁面本來也在捲，
+  // 一張表配兩條捲軸。關注股票的其他頁籤早就是這個解法，這一頁漏掉了。
+  // 同時帶來表頭的 sticky 基準修正（.wt-wrap > ... > th 黏在 --h-chrome）
+  // 與「表格真的比容器寬才橫捲」的判斷，見 wtFitWrap。
   box.innerHTML = _ocqTotHtml() +
-    '<div class="inv-table-wrap"><table class="inv-table live-table ocq-table">' + _ocqHead() +
+    '<div class="inv-table-wrap wt-wrap"><table class="inv-table live-table ocq-table">' + _ocqHead() +
     '<tbody>' + rows + '</tbody></table></div>' +
     '<div class="detail-note">※ 這一組是把現價換成<b>掛賣參考</b>之後重算的同一批數字。' +
     '掛賣參考問的是「今天最高要漲到哪，掛在那裡才賣得掉」，是當日最高價的推估，<b>不是收盤的推估</b>，' +
@@ -332,6 +337,9 @@ function renderOvChg() {
     '個股不推估，因為夜推的輸入是隔夜的指數與期貨，個股自己的消息不在裡面。' +
     '推估在進頁時算一次，盤中不跟著每筆成交重算，要更新請按重新整理。</div>';
   if (typeof rbStreakFill === 'function') rbStreakFill(box);
+  // 這一頁二十二欄，視窗放不下時要讓表格自己橫捲：html/body 是 overflow-x: clip，
+  // 不加 wt-scroll 的話右邊幾欄會直接被切掉看不到。
+  if (typeof wtFitWrap === 'function') wtFitWrap();
 }
 
 // 盤中逐筆：只重畫那一列的左半邊與總計，推估讀快取
