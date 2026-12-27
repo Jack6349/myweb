@@ -7,6 +7,77 @@ var SIG_GAS = NEWS_GAS_URL;
 var SIG_T86_DAYS = 5;
 var _sigRows = [];   // [{code,name,nav,chip,margin,tdcc}] 供 Prompt
 
+// ═════ 折溢價門檻：逐檔自己的歷史 ═════
+// 原本兩側都是寫死的 ±1%。那個 1 沒有來源，更要緊的是一條線套在行為差很多的標的上：
+// 2026-12-27 實測 54,254 筆，|折溢價| 超過 1% 的比例，債券型 7.0%、股票型 17.8%，
+// 同一條線債券型十四天標一次、股票型六天標一次。逐檔差異又比分組更大
+// （249 檔各自的 |折溢價| p90 從 0.59 到 5.12）。所以改成每一檔用自己的歷史訂線。
+// 門檻由 nav-prem.py 每日從 etf-nav.json 的淨值與市價序列重算，寫進 data/nav-prem.json。
+// 兩側分開取（折價線 p5、溢價線 p95）而不是取絕對值：折價與溢價是兩件事，
+// 常態就溢價的標的取絕對值會把它的正常狀態算進異常裡。
+var SIG_PREM_URL = 'data/nav-prem.json';
+var _sigPrem = null, _sigPremTried = false;
+
+async function sigLoadPrem() {
+  if (_sigPrem || _sigPremTried) return _sigPrem;
+  _sigPremTried = true;
+  try {
+    var r = await fetch(SIG_PREM_URL);
+    if (!r.ok) return null;
+    var j = await r.json();
+    if (j && j.code) _sigPrem = j;
+  } catch (e) { hush('signals', e); }
+  return _sigPrem;
+}
+
+// 債券型／股票型兩大組：尾碼 B（被動債）D（主動債）算債券，其餘算股票。
+// 與 category.js 判結構的規則同一條，不另外發明。
+function _sigCoarse(code) { return /[BD]$/.test(String(code)) ? '債券型' : '股票型'; }
+
+// 這一檔該用哪一組線。回 {lo, hi, mid, n, dec, src, label}，載不到回 null。
+// src：self＝這一檔自己的歷史；cat＝同分類；grp＝債券型／股票型。
+// 退到哪一層一定要讓畫面講得出來，不能讓人以為看到的是這一檔自己的線。
+function sigPremTh(code) {
+  var d = _sigPrem;
+  if (!d) return null;
+  var c = d.code && d.code[String(code).toUpperCase()];
+  var src = c ? c.src : 'grp';
+  var base = null, label = '';
+  if (c && src === 'self') {
+    base = c;
+    label = '跟這一檔自己的 ' + c.n + ' 天比';
+  } else {
+    var cat = c && c.cat;
+    base = (src === 'cat' && cat && d.cat && d.cat[cat]) ? d.cat[cat] : null;
+    if (base) {
+      label = '這一檔只有 ' + (c.n || 0) + ' 天，不足 ' + d.minDays + ' 天，改跟同為「' + cat + '」的 ' + base.n + ' 筆比';
+    } else {
+      var g = _sigCoarse(code);
+      base = d.grp && d.grp[g];
+      if (!base) return null;
+      label = (c ? '這一檔只有 ' + (c.n || 0) + ' 天' : '這一檔沒有歷史') +
+        '，分類樣本也不夠，改跟全體' + g + '的 ' + base.n + ' 筆比';
+      src = 'grp';
+    }
+  }
+  return { lo: base.lo, hi: base.hi, mid: base.mid, n: base.n, dec: base.dec, src: src, label: label };
+}
+
+// 當下的折溢價落在那組分布的第幾百分位。dec 是 p0、p10…p100 共 11 點，中間線性內插。
+function sigPremPct(th, v) {
+  if (!th || !th.dec || v == null) return null;
+  var a = th.dec, k = a.length - 1;
+  if (v <= a[0]) return 0;
+  if (v >= a[k]) return 100;
+  for (var i = 1; i <= k; i++) {
+    if (v <= a[i]) {
+      var span = a[i] - a[i - 1];
+      return Math.round((i - 1) * 10 + (span ? (v - a[i - 1]) / span * 10 : 0));
+    }
+  }
+  return 100;
+}
+
 // ═════ L2 官方淨值 ═════
 var _sigNavMap = null, _sigNavDay = null;
 function _sigToday() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
@@ -141,7 +212,10 @@ function sigMargin(code, mgnDays) {
   if (oldest != null && oldest >= 50) {
     chg = (cur - oldest) / oldest * 100;
     var nav = sigGetNav(code);
-    overheat = chg >= 10 && nav && nav.premium != null && nav.premium > 0.3;
+    // 原本是寫死的 0.3%，跟卡片標籤的 ±1% 不同數字也沒有來源。
+    // 改用同一條溢價線：同一頁上「溢價偏高」只能有一個定義。
+    var oth = sigPremTh(code);
+    overheat = chg >= 10 && nav && nav.premium != null && nav.premium >= (oth ? oth.hi : 1);
   }
   return { cur: cur, chgPct: chg, days: series.length, overheat: overheat };
 }
@@ -222,6 +296,8 @@ async function startSignals() {
   var info = document.getElementById('sig-info');
   errEl.style.display = 'none';
   waitBegin(wrap, { key: 'signals', normalMs: 12000, label: '載入官方淨值、法人籌碼、集保週報' });
+  // 折溢價的線要先到位，卡片才畫得出比較基準。載不到不擋頁，退回 ±1% 並標明。
+  await sigLoadPrem();
 
   // 持股全部列入（ETF 與個股）
   var held = [];
@@ -304,11 +380,27 @@ async function startSignals() {
     '<div class="detail-note"><dl>' +
     '<dt>隔夜美股</dt><dd><code>成分股隔夜漲跌 × 匯率</code>，推估純美股 ETF 今日開盤方向。</dd>' +
     '<dt>ADR 隔夜</dt><dd>台股成分股在美股掛牌的 ADR 隔夜漲跌，與台股高連動。</dd>' +
-    '<dt>L2 折溢價</dt><dd>大幅折價（市價 &lt; 淨值）＝可能被錯殺；大幅溢價＝追價過熱。</dd>' +
+    '<dt>L2 折溢價</dt><dd>折價（市價 &lt; 淨值）＝可能被錯殺；溢價＝追價過熱。' +
+    (_sigPrem
+      ? '兩條線是每一檔<b>用自己的歷史</b>訂的：折價線取第 ' + _sigPrem.p.lo +
+        ' 百分位、溢價線取第 ' + _sigPrem.p.hi + ' 百分位，資料是 ' +
+        _sigPrem.win.from + '→' + _sigPrem.win.to + ' 的淨值與市價（' + _sigPrem.win.days + ' 個交易日），' +
+        '每日重算，更新於 ' + _sigPrem.saved + '。' +
+        '<br>不用同一條 ±1%，是因為各檔的常態差很多：全體 |折溢價| 的第 90 百分位，' +
+        '債券型是 0.87%、股票型是 1.62%，逐檔之間差距更大。同一條線會把常態就溢價的標的' +
+        '一直標成異常，也會讓貼著淨值走的標的永遠標不出來。' +
+        '<br>淨值沿用前值的日子不列入計算（' + _sigPrem.stale.pct + '% 的樣本）：' +
+        '那是美國休市或淨值未公告，市價動而淨值不動，算出來的偏離是淨值的延遲不是市場的偏離。' +
+        '<br>樣本不足 ' + _sigPrem.minDays + ' 天的退回同分類、再不足退回債券型／股票型，' +
+        '退到哪一層會寫在卡片上那一行。' +
+        '<br><b>它不能告訴你什麼</b>：折價不等於便宜。線只說「比這一檔自己九成五的日子更折價」，' +
+        '不說淨值本身合不合理，也不說會不會繼續折下去。真正長期的折價通常是流動性問題，' +
+        '不是錯殺。'
+      : '<b>門檻檔未載入，暫時用 ±1%</b>，那是人工設定的值，不是從資料算出來的。') + '</dd>' +
     '<dt>L3 籌碼分數</dt><dd><code>Σ 成分股權重 ×（外資 ＋ 投信 ＋ 自營商的連買賣天數）</code>，各 ±5、合計範圍 ±15，' +
       '個股視為「成分只有自己、權重 100%」，算出來就是該股自己的連買賣天數。' +
       '上限 ±5 不是人工門檻，等於查詢區間 5 個交易日（連買最多就 5 天）。' +
-    '正（紅）偏多。融資 5 日增 ≥ 10% 且溢價 → ⚠️過熱。</dd>' +
+    '正（紅）偏多。融資 5 日增 ≥ 10% 且折溢價達該檔自己的溢價線 → ⚠️過熱（與上面 L2 同一條線，同一頁不放兩個「溢價偏高」的定義）。</dd>' +
     '<dt>排序</dt><dd>分數 &gt; 0 由高到低、&lt; 0 由低到高。界線取 <b>0</b>（＝外資與投信都沒有淨連買賣），不用卡片標籤的 ±2，那個 2 是人工設定的。算不出分數的另成一段放最後，不列入排序。</dd>' +
     '<dt>TDCC 股權分散</dt><dd>千張大戶比升＝籌碼向大戶集中（偏多）；散戶比升＝轉散（警訊）。</dd>' +
     '<dt>涵蓋範圍</dt><dd>僅上市成分股，美股／債券型 ETF 籌碼不適用。</dd>' +
@@ -347,10 +439,20 @@ function sigCardHtml(h, nav, chip, mgn, tdcc, overnight, adr) {
   var navHtml;
   if (nav && nav.premium != null) {
     var pcls = nav.premium < 0 ? 'down' : (nav.premium > 0 ? 'up' : 'flat');
-    var tag = nav.premium <= -1 ? '折價（可能錯殺）' : (nav.premium >= 1 ? '溢價（追價過熱）' : '折溢價正常');
+    var pth = sigPremTh(h.code);
+    var plo = pth ? pth.lo : -1, phi = pth ? pth.hi : 1;
+    var tag = nav.premium <= plo ? '折價（可能錯殺）' : (nav.premium >= phi ? '溢價（追價過熱）' : '折溢價正常');
+    // 兩個基準一起給：一條線（它自己的 p5／p95）＋ 當下落在第幾百分位。
+    // 只給百分位看不出線在哪，只給線看不出現在離線多遠。
+    var ppct = sigPremPct(pth, nav.premium);
+    var psub = pth
+      ? pth.label + '：折價線 ' + _sigPct(plo) + '、溢價線 ' + _sigPct(phi) +
+        (ppct == null ? '' : '，現在落在第 ' + ppct + ' 百分位')
+      : '門檻檔未載入，暫用 ±1%';
     navHtml = '<div class="sig-sec"><span class="sig-label">L2 淨值錨</span>' +
       '<span>淨值 ' + nav.nav.toFixed(2) + '｜市價 ' + (nav.price != null ? nav.price.toFixed(2) : '—') +
-      '｜折溢價 <b class="' + pcls + '">' + _sigPct(nav.premium) + '</b>（' + tag + '）</span></div>';
+      '｜折溢價 <b class="' + pcls + '">' + _sigPct(nav.premium) + '</b>（' + tag + '）' +
+      '<span class="sig-sub">' + psub + '</span></span></div>';
   } else {
     navHtml = '<div class="sig-sec"><span class="sig-label">L2 淨值錨</span><span class="flat">' +
       (isEtf ? '官方淨值查無（主動式/上櫃可能不在列）' : '個股無淨值，折溢價不適用') + '</span></div>';
@@ -413,6 +515,7 @@ async function ensureSignals() {
   try {
     var positions = (_positions && _positions.length) ? _positions : await fetchBrokerPositions();
     var held = (positions || []).map(function (p) { return String(p.code).toUpperCase(); });
+    await sigLoadPrem();
     await sigEnsureNavMap();
     var t86days = await sigRecentT86(SIG_T86_DAYS);
     _sigRows = await Promise.all(held.map(async function (code) {
@@ -434,7 +537,12 @@ function signalsSummaryForPrompt() {
     var parts = [];
     if (r.overnight) parts.push('隔夜美股預估開盤' + _sigPct(r.overnight.estChangePct) + '(覆蓋' + r.overnight.coveredPct + '%)');
     else if (r.adr) parts.push('ADR隔夜偏向' + _sigPct(r.adr.bias) + '(涵蓋權重' + r.adr.coveredPct + '%)');
-    if (r.nav && r.nav.premium != null) parts.push('折溢價' + _sigPct(r.nav.premium) + (r.nav.premium <= -1 ? '(折價/可能錯殺)' : r.nav.premium >= 1 ? '(溢價/過熱)' : ''));
+    if (r.nav && r.nav.premium != null) {
+      var qth = sigPremTh(r.code), qlo = qth ? qth.lo : -1, qhi = qth ? qth.hi : 1;
+      parts.push('折溢價' + _sigPct(r.nav.premium) +
+        (r.nav.premium <= qlo ? '(折價/可能錯殺)' : r.nav.premium >= qhi ? '(溢價/過熱)' : '') +
+        (qth ? '(線 ' + _sigPct(qlo) + '/' + _sigPct(qhi) + ')' : ''));
+    }
     else parts.push('淨值N/A');
     if (r.chip) {
       var conf = r.chip.coveredPct >= 60 ? '' : (r.chip.coveredPct >= 30 ? '，低覆蓋僅供參考' : '');
