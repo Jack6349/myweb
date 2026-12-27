@@ -54,6 +54,12 @@ function sdSetView(v) {
 async function startStyleDrift(force) {
   var wrap = document.getElementById('sd-wrap');
   if (!wrap) return;
+  // 前五大的類股分佈要用換股評估那份資料（data/sector-hist.json）。
+  // 六欄說明原本把族群寫死成「全在電子供應鏈」，改成實際查分類之後就需要它。
+  // 載不到不擋頁：說明會改寫成「類股資料未載入，判斷不了」。
+  if (typeof swevLoad === 'function' && typeof _swevData !== 'undefined' && !_swevData) {
+    try { await swevLoad(); } catch (e) { hush('style-drift', e); }
+  }
   if (!_sdData || force) {
     waitBegin(wrap, { key: 'style-drift', normalMs: 10000, label: '讀取策略檢視資料' });
     try {
