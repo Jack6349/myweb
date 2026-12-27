@@ -616,7 +616,8 @@ function _ovcFixLabels() {
 
 // ── 次要資訊。不收合：收起來的話每看一檔要多點一下，而這幾個每次都要看 ──
 function _ovcFoot(r, tierCol) {
-  var volHot = (r.volX != null && r.volX >= 1.5);
+  // 放量的線取該檔自己的第 90 百分位（見 overnight.js 的 _ovVolXCut），不是寫死的 1.5 倍
+  var volHot = (r.volX != null && r.volHi != null && r.volX >= r.volHi);
   return '<div class="ovc-foot">'
     + '<span title="' + (r.basePrev || '') + ' 的收盤。這一檔所有價格都以它為基準。">前收 <b>'
       + (r.base > 0 ? _ovPx(r.base) : '—') + '</b></span>'

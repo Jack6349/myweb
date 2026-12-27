@@ -1,4 +1,6 @@
 // 股利總管 Web — 進場訊號板
+
+var RB_RATE_HI = 50;   // 成交率的唯一分界：過半＝碰得到的日子比碰不到的多
 //
 // 這一頁回答一件事：大盤跌深之後，手上的主動式 ETF 歷史上接下來會不會彈、機率多少。
 // 不回答停利（那在停損停利頁，門檻一到就提醒），也不回答成交機率（那在即時持股頁的掛單參考）。
@@ -1248,9 +1250,14 @@ function _rbSoxHtml(view) {
   html += rbSortTh(_rbFSort, 'rbFSort', 'n', '樣本 跌／漲', '左為連跌後的天數、右為上漲中；排序依今天那一邊')
     + '</tr></thead><tbody>';
 
+  // 成交率只有一條有意義的線：50%，也就是「碰得到的日子比碰不到的多」。
+  // 原本還有一段 30%～60% 的中間色，那兩個數字沒有來源：成交率不是從某個母體抽樣來的，
+  // 它是在自己挑的價格格子上算出來的，對這種格子取分位數只會把自訂換成另一種自訂。
+  // 既然推導不出第二條線，就不留第二條線，改成過半／未過半兩段。
+  // 代價：少一級顏色，掃讀時分不出 55% 和 95%，要看數字本身。
   var rate = function (v, on) {
     if (v == null) return '<span class="dm-dim">—</span>';
-    return '<span class="' + (on ? (v >= 60 ? 'bs-hi' : (v >= 30 ? 'bs-mid' : 'bs-lo')) : 'bs-off') + '">'
+    return '<span class="' + (on ? (v > RB_RATE_HI ? 'bs-hi' : 'bs-lo') : 'bs-off') + '">'
       + v.toFixed(0) + '%</span>';
   };
   var fline = function (code, name, st, g, f, isIdx) {

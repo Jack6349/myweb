@@ -983,7 +983,7 @@ function ovEstimate(code, src) {
       var c0 = (raw[bi - 1].a > 0) ? raw[bi - 1].a : raw[bi - 1].c;
       return (c0 > 0 && c1 > 0) ? (c1 / c0 - 1) * 100 : null;
     })(),
-    prem: _ovPrem(code), volX: _ovVolX(raw, act ? bi + 1 : bi),
+    prem: _ovPrem(code), volX: _ovVolX(raw, act ? bi + 1 : bi), volHi: _ovVolXCut(raw),
     act: act ? { o: act.o, l: act.l, c: act.c,
                  cPct: (act.c / base - 1) * 100, lPct: (act.l / base - 1) * 100 } : null,
     oPct: po, lPct: lMid, cPct: cMid,
@@ -1041,6 +1041,22 @@ function _ovVolX(bars, i) {
   if (a.length < 10) return null;
   var m = a.reduce(function (x, y) { return x + y; }, 0) / a.length;
   return m > 0 ? bars[i].v / m : null;
+}
+// 「這個量算不算放量」的線，取這一檔自己的第 90 百分位。
+// 原本寫死 1.5 倍。那個 1.5 沒有來源，而且各檔的量能波動差很多：
+// 成交清淡的標的天天跳到 1.5 倍，量大又穩的標的一年碰不到幾次。
+// 用自己的分布就不必替所有標的挑同一個數字，而且這裡推導得出來：
+// 母體是這一檔實際走過的每個交易日，不是自己挑的格子。
+function _ovVolXCut(bars) {
+  var a = [];
+  for (var i = 0; i < bars.length; i++) {
+    var v = _ovVolX(bars, i);
+    if (v != null) a.push(v);
+  }
+  if (a.length < 60) return null;        // 不滿 60 天，第 90 百分位只有 6 個觀測撐著，不給線
+  a.sort(function (x, y) { return x - y; });
+  var k = (a.length - 1) * 0.9, lo = Math.floor(k), hi = Math.min(lo + 1, a.length - 1);
+  return a[lo] + (a[hi] - a[lo]) * (k - lo);
 }
 // 費半要跟總覽抽屜抽同一份價。
 // 舊寫法用日線的最後一根，那一根盤中會更新、但更得比即時價慢：
@@ -1338,7 +1354,8 @@ function ovHtml(view) {
     (hasAct ? rbSortTh(_ovSort, 'ovSort', 'actC', '實際收盤', '那一天實際的收盤')
             + rbSortTh(_ovSort, 'ovSort', 'actL', '實際日內最低') : '') +
     rbSortTh(_ovSort, 'ovSort', 'prem', '折溢價', '市價相對預估淨值：正數代表買貴了。開高跳空當下容易跑到溢價') +
-    rbSortTh(_ovSort, 'ovSort', 'volX', '量能', '當日成交量 ÷ 近 20 日均量。跳空上去有沒有量跟上') +
+    rbSortTh(_ovSort, 'ovSort', 'volX', '量能', '當日成交量 ÷ 近 20 日均量。跳空上去有沒有量跟上。' +
+      '標重點的那幾格是達到該檔自己第 90 百分位的量，各檔的線不一樣') +
     (ana ? rbSortTh(_ovSort, 'ovSort', 'r2', '說明力', '這兩個訊號說明得了多少起伏；1 是完全說中、0 是完全說不中')
          + rbSortTh(_ovSort, 'ovSort', 'n', '樣本') : '') + '</tr></thead><tbody>';
   rows.forEach(function (r) {
@@ -1387,7 +1404,7 @@ function ovHtml(view) {
           + (r.act ? '<span class="ov-sub">' + pct(r.act.lPct) + '</span>' : '') + '</td>' : '') +
       '<td class="num" style="color:' + (r.prem == null ? 'var(--text3)' : _rbCol(r.prem)) + '">'
         + (r.prem == null ? '—' : pct(r.prem)) + '</td>' +
-      '<td class="num' + (r.volX != null && r.volX >= 1.5 ? ' ov-key' : '') + '">'
+      '<td class="num' + (r.volX != null && r.volHi != null && r.volX >= r.volHi ? ' ov-key' : '') + '">'
         + (r.volX == null ? '—' : r.volX.toFixed(2) + ' 倍') + '</td>' +
       (ana ? '<td class="num rs-dim">' + (r.r2 == null ? '—' : r.r2.toFixed(2)) + '</td>'
            + '<td class="num rs-dim">' + r.n + ' 天</td>' : '') + '</tr>';

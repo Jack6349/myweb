@@ -550,6 +550,11 @@ function nvApplyTab() {
 // 現在改用這一檔 ETF 自己在 T86 裡的買賣超，跟券商 App 的「三大法人」同一份資料。
 // 三家分開畫，因為主動式 ETF 的自營商部位是造市與避險，跟外資投信的方向性部位不同性質。
 var CHIP_WIN = 5;          // 一個觀察窗 = 5 個交易日
+// 自身分位的提醒切點。這個數字沒辦法「從資料推導」：分位本來就均勻分布在 0–100，
+// 所以切在哪裡決定的不是準不準，而是多久提醒一次。
+// 取 80／20 等於各佔兩成的日子，換算成每 5 個交易日各有 1 天會成立。
+// 要更少提醒就把它往外推（90／10 → 每 10 天 1 天），這是頻率的取捨，不是門檻的對錯。
+var CHIP_RANK_HI = 80, CHIP_RANK_LO = 20;
 var CHIP_SCAN_DAYS = 63;   // 往回掃幾個日曆天（約 43 個交易日）取自身分布
 var _chipRows = null, _chipBusy = false, _chipProg = '', _chipMeta = null, _chipYc = null;
 
@@ -618,6 +623,8 @@ async function loadChipBars() {
     var held = ps.map(function (x) { return String(x.code).toUpperCase(); });
     held = held.filter(function (c, k) { return held.indexOf(c) === k; });
     if (!held.length) { _chipRows = []; return; }
+    // 溢價判斷要用逐檔門檻，先確保那份檔載好。載不到就少一條判斷，不擋整頁。
+    if (typeof sigLoadPrem === 'function') { try { await sigLoadPrem(); } catch (e) { hush('news', e); } }
 
     // 流通單位數與官方折溢價跟 ETF 評比同源（當日 localStorage 快取，通常不用重抓）
     var list = {};
@@ -745,10 +752,10 @@ function _chipJudge(r, ctx) {
   var t = [];
   // 法人這 5 天的流向，跟這檔自己的歷史比
   if (r.rank != null && r.pct != null) {
-    if (r.rank >= 80) {
+    if (r.rank >= CHIP_RANK_HI) {
       t.push({ lv: 1, s: '法人買超在自身高檔',
         w: '近 5 日淨 ' + _chipN(r.pct, 2) + '% 流通量，自身分位 ' + r.rank });
-    } else if (r.rank <= 20) {
+    } else if (r.rank <= CHIP_RANK_LO) {
       t.push({ lv: 2, s: '法人賣壓在自身高檔',
         w: '近 5 日淨 ' + _chipN(r.pct, 2) + '% 流通量，自身分位 ' + r.rank });
     }
@@ -772,16 +779,23 @@ function _chipJudge(r, ctx) {
   // 分位 100 也不會變成實際賣壓，那是雜訊的分位。
   // 「融資水位低」不列：那不是發生了什麼，數字表的分位欄本來就看得到。
   var mgPct = (r.mg && r.units) ? r.mg.bal / r.units * 100 : null;
-  if (r.mgRank != null && r.mgRank >= 80 && r.mg && mgPct != null
+  if (r.mgRank != null && r.mgRank >= CHIP_RANK_HI && r.mg && mgPct != null
       && ctx.mgFloor != null && mgPct >= ctx.mgFloor) {
     t.push({ lv: 2, s: '融資水位在自身高檔',
       w: '餘額 ' + Math.round(r.mg.bal).toLocaleString('zh-TW') + ' 張（佔流通 '
         + mgPct.toFixed(2) + '%）、使用率 ' + r.mg.use + '%，60 日水位分位 ' + r.mgRank });
   }
-  // 溢價加高融資＝追價的組合
-  if (r.prem != null && r.prem >= 1 && r.mgRank != null && r.mgRank >= 80) {
+  // 溢價加高融資＝追價的組合。
+  // 溢價那一條原本是固定 1%，與籌碼淨值、每日摘要用的逐檔線不同步，
+  // 同一檔同一天兩邊會對「算不算溢價」給出不同答案。改讀同一份逐檔門檻。
+  // 門檻檔載不到就不下這個判斷，不退回 1%。
+  var cth = (typeof sigPremTh === 'function') ? sigPremTh(r.code) : null;
+  if (cth && r.prem != null && r.prem >= cth.hi && r.mgRank != null && r.mgRank >= CHIP_RANK_HI) {
+    var cpp = (typeof sigPremPct === 'function') ? sigPremPct(cth, r.prem) : null;
     t.push({ lv: 2, s: '溢價與融資同時在高檔',
-      w: '溢價 ' + _chipN(r.prem, 2) + '%、融資水位分位 ' + r.mgRank + '，買進成本高於淨值' });
+      w: '溢價 ' + _chipN(r.prem, 2) + '%（這一檔自己的溢價線 ' + _chipN(cth.hi, 2) + '%'
+        + (cpp == null ? '' : '、第 ' + cpp + ' 百分位') + '）、融資水位分位 ' + r.mgRank
+        + '，買進成本高於淨值' });
   }
   // 現金部位只對主動式有意義，而且只跟其他主動式比：
   // 被動式貼著指數跑，現金本來就壓在 1% 以下，混在一起算四分位會把它們一律標成「打完了」。
