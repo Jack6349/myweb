@@ -2350,6 +2350,96 @@ async function newsHoldingsList() {
 }
 
 // ── 產生 AI 分析 Prompt ──
+// ════════ 新聞內文抓取 ════════
+//
+// 為什麼要抓內文：原本 prompt 只給標題。台灣財經媒體的標題是為了點閱寫的，
+// 跟內文的論述常常對不上。2026-12-28 實測同一批裡的第一則：
+//   標題「川普將簽晶片法案、台股四萬年線難回！法人:CSP開始鬆動、中性看台股了」
+//   內文「台股強彈重返三萬八大關，量能不足仍須留意短線震盪，部分 CSP 及中國訂單已有鬆動」
+// 「四萬年線難回」在內文裡沒有對應論述，而內文另外附了安聯經理人講的修正原因
+// （出口管制不確定性、科技股利空、利率環境重評價）。只讀標題會同時失去
+// 論述與機制，只留下聳動的那一句。
+//
+// 為什麼不用關鍵字把標題分級：分級修不了這件事。把某個名嘴的主張標成「個人意見」，
+// 那個主張還是進去了；而反駁方同樣被標成「個人意見」，兩邊一樣重，
+// 兩邊的推理都還是不在標題裡。問題不是來源權重，是標題不承載論述。
+//
+// 每篇截斷到 NEWS_BODY_MAX：77 篇全文約 231,000 字，貼不進多數 AI 對話，
+// 而且後段大多是背景與相關報導。論述與機制幾乎都在導言。
+var NEWS_BODY_MAX = 500;      // 每篇內文取用上限（字）
+var NEWS_BODY_PAR = 6;        // 同時抓幾篇
+var _newsBody = {};           // link → {text, ok} 快取，同一次開啟不重抓
+
+// 鉅亨：網站自己在 ld+json 裡給結構化全文，不必剖析版面，改版也不容易壞。
+// description 本身已經是三條式重點摘要，先放它，再補內文開頭。
+function _newsExtractCnyes(html) {
+  var out = '';
+  var re = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g, m;
+  while ((m = re.exec(html))) {
+    var j;
+    try { j = JSON.parse(m[1]); } catch (e) { continue; }
+    var arr = j && j['@graph'] ? j['@graph'] : [j];
+    for (var i = 0; i < arr.length; i++) {
+      var n = arr[i];
+      if (!n || typeof n !== 'object') continue;
+      if (n.description && !out) out = String(n.description).replace(/&#10;/g, '｜') + '\n';
+      if (n.articleBody) return (out + String(n.articleBody)).trim();
+    }
+  }
+  return out.trim();
+}
+
+// Yahoo：沒有 articleBody，也沒有 caas-body，只能全頁抽 <p>。
+// 前幾段是網站導覽列（「首頁新聞股市運動TV…」），用兩個特徵擋掉：
+// 一是含「App 下載」這類導覽字樣，二是整段沒有標點（導覽列是選單字串串接而成）。
+function _newsExtractYahoo(html) {
+  var ps = html.match(/<p[^>]*>[\s\S]*?<\/p>/g) || [];
+  var out = [];
+  for (var i = 0; i < ps.length; i++) {
+    var t = ps[i].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
+    if (t.length < 25) continue;
+    if (/App 下載|加入 Google|設為首選|優先推薦來源|看更多|延伸閱讀/.test(t)) continue;
+    var punct = (t.match(/[，。、；：？！]/g) || []).length;
+    if (punct < 2) continue;                       // 導覽列沒有標點
+    out.push(t);
+    if (out.join('').length >= NEWS_BODY_MAX) break;
+  }
+  return out.join('\n').trim();
+}
+
+// 單篇。抓不到就回 ok:false，由呼叫端標「內文未取得」，不擋整份 prompt。
+async function _newsFetchBody(it) {
+  if (_newsBody[it.link]) return _newsBody[it.link];
+  var rec = { text: '', ok: false };
+  try {
+    var r = await fetch(NEWS_GAS_URL + '?urltext=' + encodeURIComponent(it.link));
+    if (r.ok) {
+      var html = await r.text();
+      var t = /cnyes\.com/.test(it.link) ? _newsExtractCnyes(html) : _newsExtractYahoo(html);
+      if (t && t.length >= 40) {
+        if (t.length > NEWS_BODY_MAX) t = t.slice(0, NEWS_BODY_MAX) + '…（後略）';
+        rec = { text: t, ok: true };
+      }
+    }
+  } catch (e) { hush('news', e); }
+  _newsBody[it.link] = rec;
+  return rec;
+}
+
+// 全部。NEWS_BODY_PAR 篇一批，每批結束回報進度：77 篇約 28 秒，不能沒有回饋。
+async function newsFetchBodies(onProgress) {
+  var todo = _newsItems.filter(function (x) { return x.link; });
+  var done = 0;
+  for (var i = 0; i < todo.length; i += NEWS_BODY_PAR) {
+    var batch = todo.slice(i, i + NEWS_BODY_PAR);
+    await Promise.all(batch.map(function (it) { return _newsFetchBody(it); }));
+    done += batch.length;
+    if (onProgress) onProgress(done, todo.length);
+  }
+  var ok = todo.filter(function (x) { return _newsBody[x.link] && _newsBody[x.link].ok; }).length;
+  return { total: todo.length, ok: ok };
+}
+
 async function buildNewsPrompt() {
   var now = new Date();
   var holdings = await newsHoldingsList();
@@ -2416,19 +2506,24 @@ async function buildNewsPrompt() {
   _newsItems.forEach(function (it) {
     (byQ[it.source] = byQ[it.source] || []).push(it);
   });
+  var _bodyOk = 0, _bodyTot = 0;
   var newsTxt = Object.keys(byQ).map(function (src) {
     return '【' + src + '】\n' + byQ[src].map(function (it) {
       var hm = String(it.time.getHours()).padStart(2, '0') + ':' + String(it.time.getMinutes()).padStart(2, '0');
-      return '- (' + (it.time.getMonth() + 1) + '/' + it.time.getDate() + ' ' + hm + ') ' + it.title;
-    }).join('\n');
+      var head = '- (' + (it.time.getMonth() + 1) + '/' + it.time.getDate() + ' ' + hm + ') ' + it.title;
+      if (it.link) _bodyTot++;
+      var rec = it.link ? _newsBody[it.link] : null;
+      if (rec && rec.ok) { _bodyOk++; return head + '\n  內文：' + rec.text.replace(/\n/g, '\n  '); }
+      return head + '\n  （內文未取得，以下分析不得把這一則的標題當成事實依據）';
+    }).join('\n\n');
   }).join('\n\n');
 
   return '你是一位協助退休投資人的財經分析助手。我的投資策略：以台股 ETF 領息為主、長期持有，' +
     '股息再投入時偏好低接，最需要避開的是「系統性風險下的錯誤加碼」。\n\n' +
     '今天是 ' + now.getFullYear() + '/' + (now.getMonth() + 1) + '/' + now.getDate() +
-    '。以下提供三類資訊：(A) 即時市場資料快照、(B) 我的持股清單、(C) 最近 ' + NEWS_HOURS + ' 小時財經新聞標題。' +
+    '。以下提供三類資訊：(A) 即時市場資料快照、(B) 我的持股清單、(C) 最近 ' + NEWS_HOURS + ' 小時財經新聞（標題＋內文摘錄）。' +
     '請優先依據 (A) 的量化資料判斷系統性風險（美股走勢、VIX 恐慌指數（現貨，非近月期貨）、美債殖利率、美國非投等債 HYG、美元指數、台指夜盤、匯率），' +
-    '新聞標題作為輔助佐證。\n\n' +
+    '新聞作為輔助佐證。\n\n' +
     '【評估規則】\n' +
     '1. 拒絕假精確：所有評分不要只給單一分類（高/中/低）。改以「點估計＋合理區間」表達，區間寬度反映你的不確定性；' +
     '關鍵風險改用機率＋不確定帶。註：你不是抽樣統計量，此區間是主觀不確定範圍、非統計信賴區間，據實標示即可。\n' +
@@ -2441,7 +2536,13 @@ async function buildNewsPrompt() {
     '5. (A) 裡的指標互相重疊，不可當成多個獨立證據累加。實測近 240 個交易日的日變動相關：' +
     'S&P 500 與 Nasdaq +0.96、與 VIX −0.81、與費城半導體 +0.73、與 HYG +0.68，' +
     '這五格講的是同一件事（風險偏好）；美10年殖利率與 S&P 500 只有 −0.32、與費城半導體 −0.15，' +
-    '才算獨立的第二個因子。「美股跌、VIX 漲、HYG 跌」是一個訊號，不是三個。\n\n' +
+    '才算獨立的第二個因子。「美股跌、VIX 漲、HYG 跌」是一個訊號，不是三個。\n' +
+    '6. 任何事實主張必須引自內文，不得以標題為依據。台灣財經媒體的標題是為點閱而寫，' +
+    '常與內文論述不符（實例：標題寫「台股四萬年線難回」，內文講的是「量能不足仍須留意短線震盪」，' +
+    '標題那句在內文裡沒有對應論述）。標題只能用來指出「市場正在談什麼」，不能用來斷定事情是什麼。' +
+    '標註「內文未取得」的那幾則，只能計入話題熱度，不得引用其主張。\n' +
+    '7. 同一件事常有多家媒體各寫一篇，標題不同、內文引用同一個發言。請先按內文合併同一事件，' +
+    '再評估其份量。出現次數多代表媒體關注度高，不代表證據強度高。\n\n' +
     '「只回傳」以下格式的 JSON（不要其他文字）：\n\n' +
     '```json\n{\n' +
     '  "macro_score": 0,            // 點估計，-5(系統性風險極高) ~ +5(樂觀)\n' +
@@ -2471,7 +2572,16 @@ async function buildNewsPrompt() {
         '外資股、債券成分股本來就無此資料，覆蓋率無法達 100%。覆蓋率低於約 60% 時，該分數只代表 ETF 內的台股部位，' +
         '請勿外推成整檔 ETF 的籌碼結論，也不要為了「補到 100%」而用其他資料源硬湊——那會導致訊號失真反轉。\n' +
         sigTxt + '\n\n'; }
-      out += '## (' + String.fromCharCode(sec) + ') 近 ' + NEWS_HOURS + ' 小時新聞標題（' + _newsItems.length + ' 則）\n' + newsTxt + '\n';
+      out += '## (' + String.fromCharCode(sec) + ') 近 ' + NEWS_HOURS + ' 小時新聞（' + _newsItems.length + ' 則，其中 ' +
+        _bodyOk + ' 則取到內文）\n';
+      if (_bodyOk === 0) {
+        // 全部抓不到時明講，不讓 AI 以為它看到的是內文。
+        out += '※ 內文全部抓取失敗，本節只有標題。標題不得作為任何事實主張的依據，' +
+          '本次分析的信心欄位請據此下調。\n';
+      } else if (_bodyOk < _bodyTot) {
+        out += '※ 有 ' + (_bodyTot - _bodyOk) + ' 則未取到內文，已逐則標註。那幾則只能計入話題熱度。\n';
+      }
+      out += newsTxt + '\n';
       return out;
     })();
 }
@@ -2484,6 +2594,12 @@ async function showNewsPrompt() {
   title.textContent = 'AI 分析 Prompt（貼到 AI 對話使用）';
   body.innerHTML = '<div class="modal-loading">產生中…</div>';
   modal.style.display = 'flex';
+  // 抓內文約 28 秒（77 篇、6 篇並行）。沒有進度回饋的話使用者只看到一個不動的字。
+  var el = body.querySelector('.modal-loading');
+  await newsFetchBodies(function (d, t) {
+    if (el) el.textContent = '抓取內文 ' + d + '／' + t + '…';
+  });
+  if (el) el.textContent = '組裝 prompt…';
   var prompt = await buildNewsPrompt();
   body.innerHTML =
     '<div style="display:flex;gap:10px;margin-bottom:10px">' +
