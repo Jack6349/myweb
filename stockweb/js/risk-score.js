@@ -95,6 +95,7 @@ function _rsDesc(k, what, th, unit, words) {
 function _rsColor(s) { return s == null ? 'var(--text3)' : (s === 0 ? 'var(--down)' : (s === 1 ? 'var(--accent2)' : 'var(--up)')); }
 
 var _rsCache = {}; // sym → {ts,data}；成功結果快取 3 分鐘，減少 GAS urlfetch 消耗
+var _rsSummary = null;  // 本次算出的系統性風險評分，供新聞情勢頁複核用；null＝本次未計算
 async function _rsYahoo(sym) {
   var c = _rsCache[sym];
   if (c && Date.now() - c.ts < 180000) return c.data;
@@ -292,6 +293,18 @@ async function startRiskReport(force) {
     for (var _p = 0; _p < 101; _p++) { if (total <= tot.lad[_p]) { totPct = _p; break; } }
     if (totPct == null) totPct = 100;
   }
+
+  // 把算好的結論留一份給新聞情勢頁用。那一頁原本要 AI 看著同一批數字再判一次
+  // 系統性風險，但它手上沒有各指標的歷史分布，等於用眼睛重做這裡的工作。
+  // 留這份之後，那邊的工作改成「複核」：這個量化結論有沒有新聞面的理由該調整。
+  // 只在使用者這次開過本頁時才有；沒有就由那邊自己講「本次未計算」，不要假裝有。
+  _rsSummary = {
+    total: total, max: 12, cut: RS_CUT.slice(), totPct: totPct,
+    light: light, verdict: verdict.replace(/^[^ ]+ /, ''), flag: flag,
+    rows: rows.map(function (r) { return { k: r.k, val: r.val, pct: r.pct, score: r.score }; }),
+    thSrc: RS_THD ? (RS_THD.saved || '資料檔') : '內建值',
+    at: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
+  };
 
   var tw = new Date(Date.now() + 8 * 3600000).toISOString().replace('T', ' ').slice(0, 16);
   info.innerHTML = '更新：' + tw + '（台北）' + (typeof dmPill === 'function' ? ' ' + dmPill() : '');
