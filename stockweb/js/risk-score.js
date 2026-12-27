@@ -4,7 +4,16 @@
 // 資料源：Yahoo（^VIX/^TNX/DX-Y.NYB/^SOX/^IXIC，經 GAS 代理）＋ Shioaji 台指期夜盤 TXFR1。
 
 // ── 門檻常數（回測校準後改這裡即可） ──
-var RS_TH = {
+// 六項門檻改由 data/risk-th.json 供應，risk-th.py 每日從各指標自己的歷史分布重算：
+// 黃燈取第 70 百分位、紅燈取第 90 百分位。原本那組是市場慣例值，頁面上自己標著
+// 「待 6 個月歷史回測校準」，這就是那次校準。實測六項裡有五項本來就落在 p62–p91，
+// 換成分位數是微調；真正壞掉的是信用利差的紅燈 5.0，在拿得到的資料裡永遠不會亮。
+// 信用利差因此是唯一不用 p90 的一項：FRED 公開檔封頂近三年，那三年沒有信用事件，
+// 用它的 p90 當紅燈會在平靜市場一直亮，比訂太高更糟。黃燈維持慣例的 3.5，
+// 紅燈取那個視窗真的到得了的 p99。
+// 下面這一組是資料檔載不到時頂著用的舊值，不是第二份設定：真的用到它時
+// 畫面會標「門檻用內建值」，不會安靜地退回去讓人以為看到的是校準過的結果。
+var RS_TH_FB = {
   vix:    [20, 25],     // VIX 水準（絕對值）
   vix5:   [20, 50],     // VIX 近 5 日累計漲幅%（只計上升）
   oas:    [3.5, 5.0],   // 非投等債信用利差 OAS 水準%
@@ -12,6 +21,43 @@ var RS_TH = {
   dd:     [8, 15],      // 台股距近一年高點回檔%
   night:  [1, 3]        // 台指期夜盤跌幅%
 };
+var RS_TH = RS_TH_FB;   // 載到資料檔後整組換掉
+var RS_THD = null;      // data/risk-th.json 全文；null＝還沒載或載不到
+var RS_CUT = [4, 8];    // 燈號切點；資料檔會覆蓋，並附上它們是第幾百分位
+
+async function _rsLoadTh() {
+  if (RS_THD) return RS_THD;
+  try {
+    var r = await fetch('data/risk-th.json');
+    if (!r.ok) return null;
+    var j = await r.json();
+    if (!j || !j.th) return null;
+    RS_THD = j;
+    var t = {};
+    Object.keys(RS_TH_FB).forEach(function (k) {
+      t[k] = (j.th[k] && j.th[k].lo != null) ? [j.th[k].lo, j.th[k].hi] : RS_TH_FB[k];
+    });
+    RS_TH = t;
+    if (j.total && j.total.cut && j.total.cut.length === 2) RS_CUT = j.total.cut;
+    return j;
+  } catch (e) { hush('risk-score', e); return null; }
+}
+
+// 當下的值落在這個指標自己的歷史分布第幾百分位。
+// 資料檔裡放的是 p0…p100 的 101 點階梯，不是原始序列：VIX 十年有 2,516 根，
+// 階梯 101 個數字就夠把一個值定位，整包資料小一個量級。
+function _rsPct(k, v) {
+  var d = RS_THD && RS_THD.th && RS_THD.th[k];
+  if (!d || !d.lad || v == null) return null;
+  for (var p = 0; p < 101; p++) if (v <= d.lad[p]) return p;
+  return 100;
+}
+function _rsPctTxt(k, v) {
+  var p = _rsPct(k, v);
+  return p == null ? '—' : '第 ' + p + ' 百分位';
+}
+// 門檻值現在帶小數（VIX 紅燈 27.48），整數的照整數印，不要變成 20.00
+function _rsN(v) { return v == null ? '—' : String(Math.round(v * 100) / 100); }
 // 股債同向重挫旗標：股市跌幅≥且美10年債殖利率同步漲幅≥（兩者皆達極端 → 傳統對沖失效）
 var RS_FLAG = { equityDrop: 4, yieldUp: 2 };
 // 債券型（非投等債，標的自持股偵測）信用風險兩層門檻（待 6 個月回測校準）
@@ -32,11 +78,19 @@ function _rsBondHoldings() {
 }
 
 function _rsScore(v, th) { return v == null ? null : (v < th[0] ? 0 : (v <= th[1] ? 1 : 2)); }
-// 指標說明：直接陳述量的是什麼＋各分數的數字區間（門檻取自 RS_TH，改門檻說明同步）
-function _rsDesc(what, th, unit, words) {
-  return what + '　< ' + th[0] + unit + ' ' + words[0] +
-    '｜' + th[0] + '–' + th[1] + unit + ' ' + words[1] +
-    '｜> ' + th[1] + unit + ' ' + words[2];
+// 指標說明：量的是什麼＋各分數的數字區間＋這兩個切點是怎麼來的。
+// 後面那段是刻意加的：只給 20.54 這種數字，讀的人沒辦法判斷它憑什麼是切點。
+function _rsDesc(k, what, th, unit, words) {
+  var d = RS_THD && RS_THD.th && RS_THD.th[k], src = '';
+  if (d) {
+    src = '　切點取自近 ' + d.n + ' 筆（' + d.from + '→' + d.to + '）的' +
+      (d.loQ ? '第 ' + d.loQ + ' / ' + d.hiQ + ' 百分位' : '市場慣例值 / 第 ' + d.hiQ + ' 百分位');
+  } else {
+    src = '　切點為內建值（歷史檔未載入）';
+  }
+  return what + '　< ' + _rsN(th[0]) + unit + ' ' + words[0] +
+    '｜' + _rsN(th[0]) + '–' + _rsN(th[1]) + unit + ' ' + words[1] +
+    '｜> ' + _rsN(th[1]) + unit + ' ' + words[2] + src;
 }
 function _rsColor(s) { return s == null ? 'var(--text3)' : (s === 0 ? 'var(--down)' : (s === 1 ? 'var(--accent2)' : 'var(--up)')); }
 
@@ -164,9 +218,11 @@ async function startRiskReport(force) {
     try { await ensureFeed(function (m) { info.textContent = m; }); } catch (e) { hush('risk-score', e); }
   }
 
+  // 門檻要先到位：下面六列的說明文字會引用它是第幾百分位、樣本多少。
+  // 跟行情一起併發，載不到就用內建值，不擋整頁。
   var res = await Promise.all([
     _rsYahoo('^VIX'), _rsYahoo('^TNX'), _rsYahoo('^SOX'), _rsYahoo('^IXIC'),
-    _rsNight(), _rsOAS(), _rsBars1y('^TWII')
+    _rsNight(), _rsOAS(), _rsBars1y('^TWII'), _rsLoadTh()
   ]);
   var vix = res[0], tnx = res[1], sox = res[2], ndx = res[3], night = res[4], oas = res[5];
   var twRange = _rsRange(res[6]);
@@ -184,20 +240,32 @@ async function startRiskReport(force) {
 
   // 六項「狀態型」指標。舊版六項全是單日變化，抓到的是雜訊級事件；
   // 系統性風險是持續數日到數週的狀態，用單日變化當觸發會讓核心部位被雜訊反覆打斷。
+  // 每一列多一個「歷史位置」：切點是第幾百分位算出來的，當下的值也要用同一把尺報位置，
+  // 不然讀的人只看到 17.9 與 20.54 兩個數字，仍然得自己換算現在算不算緊張。
+  // 位置用的是該指標自己的歷史分布（跟自己比），不是跟別的指標比。
   var rows = [
-    { k: 'VIX 水準', desc: _rsDesc('市場避險情緒', RS_TH.vix, '', ['平穩', '升溫', '濃厚']),
-      val: vix ? vix.value.toFixed(2) : '—', score: vix ? _rsScore(vix.value, RS_TH.vix) : null },
-    { k: 'VIX 近 5 日變化', desc: _rsDesc('恐慌情緒五日累計升幅', RS_TH.vix5, '%', ['平穩', '升溫', '急升']),
-      val: vix && vix.pct5 != null ? sp(vix.pct5, 1) : '—', score: _rsScore(vix5, RS_TH.vix5) },
-    { k: '信用利差 OAS 水準', desc: _rsDesc('非投等債要求的風險補償', RS_TH.oas, '%', ['寬鬆', '轉緊', '緊縮']),
-      val: oas ? oas.value.toFixed(2) + '%' : '—', score: oas ? _rsScore(oas.value, RS_TH.oas) : null },
-    { k: 'OAS 近 20 日變化', desc: _rsDesc('信用環境近月走向', RS_TH.oas20, 'pp', ['持平', '走闊', '急擴']),
+    { k: 'VIX 水準', desc: _rsDesc('vix', '市場避險情緒', RS_TH.vix, '', ['平穩', '升溫', '濃厚']),
+      val: vix ? vix.value.toFixed(2) : '—', pct: vix ? _rsPctTxt('vix', vix.value) : '—',
+      score: vix ? _rsScore(vix.value, RS_TH.vix) : null },
+    { k: 'VIX 近 5 日變化', desc: _rsDesc('vix5', '恐慌情緒五日累計升幅', RS_TH.vix5, '%', ['平穩', '升溫', '急升']),
+      val: vix && vix.pct5 != null ? sp(vix.pct5, 1) : '—',
+      // 分布只取上升的日子，所以下跌時沒有位置可報，印「未上升」而不是第 0 百分位
+      pct: vix5 == null ? '—' : (vix5 > 0 ? _rsPctTxt('vix5', vix5) : '未上升'),
+      score: _rsScore(vix5, RS_TH.vix5) },
+    { k: '信用利差 OAS 水準', desc: _rsDesc('oas', '非投等債要求的風險補償', RS_TH.oas, '%', ['寬鬆', '轉緊', '緊縮']),
+      val: oas ? oas.value.toFixed(2) + '%' : '—', pct: oas ? _rsPctTxt('oas', oas.value) : '—',
+      score: oas ? _rsScore(oas.value, RS_TH.oas) : null },
+    { k: 'OAS 近 20 日變化', desc: _rsDesc('oas20', '信用環境近月走向', RS_TH.oas20, 'pp', ['持平', '走闊', '急擴']),
       val: oas && oas.d20 != null ? (oas.d20 > 0 ? '+' : '') + oas.d20.toFixed(2) + 'pp' : '—',
+      pct: (oas && oas.d20 != null) ? (oas.d20 > 0 ? _rsPctTxt('oas20', oas.d20) : '未走闊') : '—',
       score: oas && oas.d20 != null ? _rsScore(Math.max(0, oas.d20), RS_TH.oas20) : null },
-    { k: '台股距一年高點', desc: _rsDesc('大盤回檔幅度', RS_TH.dd, '%', ['高檔', '回檔', '深跌']),
-      val: twRange && twRange.dd != null ? sp(twRange.dd, 1) : '—', score: _rsScore(twDrop, RS_TH.dd) },
-    { k: '台指期夜盤變化', desc: _rsDesc('台股隔夜跌幅', RS_TH.night, '%', ['平穩', '下挫', '重挫']),
-      val: nightChg != null ? sp(nightChg, 2) : '—', score: _rsScore(nightDrop, RS_TH.night) }
+    { k: '台股距一年高點', desc: _rsDesc('dd', '大盤回檔幅度', RS_TH.dd, '%', ['高檔', '回檔', '深跌']),
+      val: twRange && twRange.dd != null ? sp(twRange.dd, 1) : '—',
+      pct: twDrop == null ? '—' : _rsPctTxt('dd', twDrop), score: _rsScore(twDrop, RS_TH.dd) },
+    { k: '台指期夜盤變化', desc: _rsDesc('night', '台股隔夜跌幅', RS_TH.night, '%', ['平穩', '下挫', '重挫']),
+      val: nightChg != null ? sp(nightChg, 2) : '—',
+      pct: nightDrop == null ? '—' : (nightDrop > 0 ? _rsPctTxt('night', nightDrop) : '未下跌'),
+      score: _rsScore(nightDrop, RS_TH.night) }
   ];
 
   var total = 0, avail = 0;
@@ -208,13 +276,21 @@ async function startRiskReport(force) {
 
   // 三色燈。紅燈才進入「核心減倉評估」，符合核心只在系統性風險時減倉的原則。
   var light, verdict, vColor;
-  if (flag || total >= 8) {
+  if (flag || total >= RS_CUT[1]) {
     light = 2; vColor = 'var(--up)';
     verdict = flag ? '🔴 股債同向重挫，系統性風險，啟動核心減倉評估' : '🔴 系統性風險，啟動核心減倉評估';
-  } else if (total >= 4) {
+  } else if (total >= RS_CUT[0]) {
     light = 1; vColor = 'var(--accent2)'; verdict = '🟡 暫停加碼，觀察是否止穩';
   } else {
     light = 0; vColor = 'var(--down)'; verdict = '🟢 正常，可執行加碼計畫';
+  }
+
+  // 總分自己也有歷史分布：同一個 3 分，在六項都緊的年代與現在不是同一回事。
+  var tot = RS_THD && RS_THD.total;
+  var totPct = null;
+  if (tot && tot.lad) {
+    for (var _p = 0; _p < 101; _p++) { if (total <= tot.lad[_p]) { totPct = _p; break; } }
+    if (totPct == null) totPct = 100;
   }
 
   var tw = new Date(Date.now() + 8 * 3600000).toISOString().replace('T', ' ').slice(0, 16);
@@ -226,7 +302,9 @@ async function startRiskReport(force) {
     '<div class="rs-score-big" style="color:' + vColor + '">' + total + '<span style="font-size:16px;color:var(--text3)"> / 12</span></div>' +
     '<div class="rs-verdict-txt"><div class="rs-vlabel">建議動作</div><div style="color:' + vColor + ';font-weight:700">' + verdict + '</div>' +
     '<div style="font-size:11px;color:var(--text3);margin-top:2px">六項狀態型指標各 0–2 分' +
-    (avail < 6 ? '；' + avail + '/6 項有資料，' + (6 - avail) + ' 項暫缺' : '') + '</div>' +
+    (avail < 6 ? '；' + avail + '/6 項有資料，' + (6 - avail) + ' 項暫缺' : '') +
+    (tot ? '；這個分數在近 ' + tot.n + ' 個交易日裡' +
+      (totPct == null ? '' : '高於 ' + totPct + '% 的日子') : '') + '</div>' +
     '</div></div>';
   // 旗標（正向表列：顯示實際值與門檻比較，不用「需…≥」的反向敘述）
   var eqTxt = equityWorst != null ? sp(equityWorst, 2) : '—';
@@ -238,22 +316,52 @@ async function startRiskReport(force) {
         ' < 漲幅 ' + RS_FLAG.yieldUp + '%') +
     '</div>';
   // 指標明細（股票型系統性風險；每列附說明小字）
-  html += '<div class="sec-title">股票型系統性風險 · 指標明細</div><table class="rs-table"><thead><tr><th>指標</th><th class="num">數值</th><th class="num">得分</th></tr></thead><tbody>';
+  html += '<div class="sec-title">股票型系統性風險 · 指標明細</div><table class="rs-table"><thead><tr><th>指標</th>' +
+    '<th class="num">數值</th>' +
+    '<th class="num" title="這個數值落在該指標自己的歷史分布第幾百分位。切點也是用同一把尺訂的">歷史位置</th>' +
+    '<th class="num">得分</th></tr></thead><tbody>';
   rows.forEach(function (r) {
     html += '<tr><td>' + r.k + (r.desc ? '<div class="rs-idesc">' + r.desc + '</div>' : '') + '</td><td class="num">' + r.val + '</td>' +
+      '<td class="num" style="color:var(--text2)">' + (r.pct || '—') + '</td>' +
       '<td class="num" style="color:' + _rsColor(r.score) + ';font-weight:700">' + (r.score == null ? '—' : r.score) + '</td></tr>';
   });
   html += '</tbody></table>';
   // 對照與免責（股票區塊）
+  var cutTxt = tot
+    ? '🟢 0–' + (RS_CUT[0] - 1) + ' 正常加碼｜🟡 ' + RS_CUT[0] + '–' + (RS_CUT[1] - 1) +
+      ' 暫停加碼、觀察｜🔴 ' + RS_CUT[1] + ' 分以上啟動核心減倉評估。'
+    : '🟢 0–3 正常加碼｜🟡 4–7 暫停加碼、觀察｜🔴 8 分以上啟動核心減倉評估。';
   html += '<div class="detail-note"><dl>' +
-    '<dt>動作對照</dt><dd>🟢 0–3 正常加碼｜🟡 4–7 暫停加碼、觀察｜🔴 8 分以上啟動核心減倉評估。' +
-    '股債同向重挫直接跳紅燈。</dd>' +
+    '<dt>動作對照</dt><dd>' + cutTxt + '股債同向重挫直接跳紅燈。' +
+    (tot ? '<br>這兩個切點沒有改，因為資料說它們已經在對的位置：' +
+      tot.from + '→' + tot.to + ' 六項齊全的 ' + tot.n + ' 個交易日裡，' +
+      '黃燈以上佔 ' + tot.share[0] + '%、紅燈佔 ' + tot.share[1] + '%，' +
+      '等於黃燈切在第 ' + Math.round(100 - tot.share[0]) + ' 百分位、紅燈切在第 ' +
+      Math.round(100 - tot.share[1]) + ' 百分位。' : '') + '</dd>' +
     '<dt>得分色</dt><dd><span style="color:var(--down)">0 低</span>／' +
     '<span style="color:var(--accent2)">1 中</span>／<span style="color:var(--up)">2 高</span>。</dd>' +
     '<dt>看狀態不看單日</dt><dd>系統性風險持續數日到數週。全用單日變化會讓核心部位被雜訊反覆打斷。</dd>' +
     '<dt>資料來源</dt><dd>Yahoo（VIX／美10年債／費半／Nasdaq／台股大盤）＋ FRED（信用利差 OAS, BAMLH0A0HYM2，' +
     '延遲約 1 個交易日' + (oas && oas.date ? '，資料日 ' + oas.date : '') + '）＋ Shioaji 台指期夜盤(TXFR1)。<br>' +
-    '門檻為初始值，待 6 個月歷史回測校準。依你設定的規則自動計算，非投資建議。</dd>' +
+    '依你設定的規則自動計算，非投資建議。</dd>' +
+    '<dt>門檻怎麼來的</dt><dd>' +
+    (RS_THD
+      ? '六項的切點每日從各自的歷史分布重算：黃燈取第 ' + RS_THD.q.lo + ' 百分位、紅燈取第 ' +
+        RS_THD.q.hi + ' 百分位。取分位數不取水準值，是因為水準值會隨市場結構漂移' +
+        '（VIX 的常態區間十年來往下移），分位數不會。各項的樣本區間列在上表每一列的說明裡。' +
+        '<br><b>信用利差水準是唯一的例外</b>：' + RS_THD.oasNote +
+        '<br>所以這一項要兩個基準一起看。只看百分位，' +
+        (oas ? oas.value.toFixed(2) + '% 是這三年的高位；' : '') +
+        '只看絕對值，它在更長的歷史裡算正常。兩個基準講的是相反的故事，少一個就會誤判。' +
+        '<br>資料檔更新於 ' + RS_THD.saved + '。'
+      : '<b>歷史檔沒載到，現在用的是內建的初始門檻</b>（VIX 20/25、信用利差 3.5/5.0、' +
+        '台股回檔 8/15、夜盤 1/3）。那組是市場慣例值，不是從資料算出來的，' +
+        '得分與燈號會偏離校準後的結果。') + '</dd>' +
+    '<dt>這張表不能告訴你什麼</dt><dd>它只答「現在是不是系統性風險」，不答「要減哪一檔、減多少」，' +
+    '那是下面兩張表的事。分數高也不代表會續跌：' +
+    (tot ? '紅燈在歷史上佔 ' + tot.share[1] + '% 的日子，' : '') +
+    '它標示的是當下的緊張程度，不是方向預測。六項裡有四項是美國市場的指標，' +
+    '台股自己的事件（單一產業、匯率、本地政策）不會反映在這個分數上。</dd>' +
     '</dl></div>';
 
   // ── 表一：核心持股（只在系統性風險時減倉）──
@@ -324,7 +432,8 @@ function _rsCatBlockHtml() {
 //   2. 真要減倉時，先減哪一檔（用單因子 beta 排序）
 //
 // beta 只對台股大盤（^TWII）跑單因子迴歸，不做多因子拆解。多因子（費半／金融／匯率／信用）
-// 對「先減哪一檔」沒有額外幫助，而單因子可以直接翻成一句話：大盤跌 5% 時這檔預估跌多少。
+// 對「先減哪一檔」沒有額外幫助，而單因子可以直接翻成一句話：大盤跌某個幅度時這檔預估跌多少。
+// 那個幅度不自己訂，取台股單日跌幅的第 99 百分位（見 _rsCoreTableHtml 的 dropPct）。
 
 // 1 年日線快取（記憶體，開頁一次）。指數（^TWII）不能走 _esBarsOf，它只會試 .TW／.TWO。
 var _rsBars = {};
@@ -411,13 +520,26 @@ async function _rsCoreTableHtml(light) {
     return '<span class="' + cls + '">' + (v > 0 ? '+' : '') + v.toFixed(dp == null ? 1 : dp) + '%</span>';
   };
 
+  // 情境用的跌幅不自己訂。原本寫死 5%，那個 5 沒有來源。
+  // 改成台股自己的單日跌幅第 99 百分位：近五年真的發生過的「最壞那 1% 的日子」，
+  // 不是假設出來的數字。資料檔沒載到才退回 5。
+  var twd = RS_THD && RS_THD.twDayDrop;
+  var dropPct = (twd && twd.p99) || 5;
+  var dropTitle = twd
+    ? '大盤單日跌 ' + dropPct + '% 時，依敏感度推算的預估跌幅。'
+      + dropPct + '% 是台股 ' + twd.from + '→' + twd.to + ' 共 ' + twd.days
+      + ' 個交易日裡，' + twd.n + ' 個下跌日的第 99 百分位（第 95 百分位是 ' + twd.p95 + '%）'
+    : '大盤單日跌 ' + dropPct + '% 時，依敏感度推算的預估跌幅（歷史檔未載入，用內建值）';
+  // 回檔加碼的門檻跟上面六項同一組：黃燈那一條（第 70 百分位）
+  var dipTh = RS_TH.dd[0];
+
   var h = head + '<div class="inv-table-wrap"><table class="inv-table rs-b-table"><thead><tr>' +
     '<th>代號</th>' +
     '<th class="num" title="最新成交價；盤後為收盤價">現價</th>' +
     '<th class="num" title="相對近一年最高收盤價的回檔幅度">距一年高</th>' +
     '<th class="num" title="現價在近一年高低區間中的位置；100% 代表就在最高點、0% 在最低點">一年位階</th>' +
     '<th class="num" title="近 120 個交易日的日報酬對台股大盤迴歸；1.0 代表跟大盤同步">大盤敏感度</th>' +
-    '<th class="num" title="大盤單日跌 5% 時，依敏感度推算的預估跌幅">跌5%預估</th>' +
+    '<th class="num" title="' + dropTitle + '">跌' + _rsN(dropPct) + '%預估</th>' +
     '<th>建議</th></tr></thead><tbody>';
 
   rows.forEach(function (x) {
@@ -428,14 +550,14 @@ async function _rsCoreTableHtml(light) {
     } else if (light === 1) {
       adv = '持有，暫停加碼';
     } else {
-      adv = '持有' + (x.rg && x.rg.dd != null && x.rg.dd <= -8 ? '，已回檔可考慮加碼' : '');
+      adv = '持有' + (x.rg && x.rg.dd != null && x.rg.dd <= -dipTh ? '，已回檔可考慮加碼' : '');
     }
     h += '<tr><td>' + x.code + (x.name ? '<div class="rs-b-name">' + x.name + '</div>' : '') + '</td>' +
       '<td class="num">' + num(x.px) + '</td>' +
       '<td class="num">' + sgn(x.rg && x.rg.dd) + '</td>' +
       '<td class="num">' + (x.rg && x.rg.pos != null ? Math.round(x.rg.pos) + '%' : '—') + '</td>' +
       '<td class="num">' + (x.beta == null ? '—' : x.beta.toFixed(2)) + '</td>' +
-      '<td class="num">' + (x.beta == null ? '—' : '<span class="down">−' + (x.beta * 5).toFixed(1) + '%</span>') + '</td>' +
+      '<td class="num">' + (x.beta == null ? '—' : '<span class="down">−' + (x.beta * dropPct).toFixed(1) + '%</span>') + '</td>' +
       '<td>' + (cls ? '<span class="' + cls + '">' + adv + '</span>' : adv) + '</td></tr>';
   });
   h += '</tbody></table></div>';
@@ -443,7 +565,16 @@ async function _rsCoreTableHtml(light) {
   h += '<div class="detail-note"><dl>' +
     '<dt>大盤敏感度</dt><dd>近 120 個交易日日報酬對台股大盤的迴歸斜率。1.0＝與大盤同步，' +
     '0.6＝大盤跌 10% 時約跌 6%。要減倉時先減高的那檔。</dd>' +
-    '<dt>回檔加碼提示</dt><dd>距近一年高點回檔 8% 以上才出現。</dd>' +
+    '<dt>回檔加碼提示</dt><dd>距近一年高點回檔 ' + _rsN(dipTh) + '% 以上才出現。' +
+    (RS_THD && RS_THD.th && RS_THD.th.dd
+      ? '這個 ' + _rsN(dipTh) + '% 跟上面「台股距一年高點」的黃燈是同一條線：大盤回檔幅度在近 ' +
+        RS_THD.th.dd.n + ' 個交易日裡的第 ' + RS_THD.th.dd.loQ + ' 百分位。' +
+        '意思是「比七成的日子回得更深」，不是「跌夠了」——它只說現在便宜於多數日子，' +
+        '不說會不會再往下。' : '') + '</dd>' +
+    '<dt>跌' + _rsN(dropPct) + '%預估不是預測</dt><dd>它回答的是「如果再來一個那種等級的壞日子，' +
+    '這檔大概跟著跌多少」，用來排減倉順序，不是說它會發生。' +
+    '敏感度是近 120 日的迴歸斜率，市場結構一變它就不準；' +
+    '而且迴歸抓的是平均關係，真正的壞日子相關性會比平常高，估出來的跌幅通常偏小。</dd>' +
     (mrg ? '<dt>台股大盤</dt><dd>近一年高點 ' + Math.round(mrg.hi).toLocaleString('zh-TW') +
       '，目前 ' + Math.round(mrg.last).toLocaleString('zh-TW') + '（距高點 ' + num(mrg.dd, 1) + '%、位階 ' +
       (mrg.pos != null ? Math.round(mrg.pos) + '%' : '—') + '）。</dd>' : '') +
