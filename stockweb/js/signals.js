@@ -102,6 +102,40 @@ function sigPremPct(th, v) {
   return 100;
 }
 
+// ═════ 融資 5 日增幅門檻（data/margin-th.json，margin-hist.py 每日重算）═════
+// 原本是寫死的 10%，是這一頁最後一個沒有推導的數字。
+// 各檔的融資規模差好幾個數量級：餘額幾百張的標的進出幾十張就是 10%，
+// 餘額上萬張的要一次增兩千張才到得了，同一個百分比在兩邊的意思完全不同。
+// 改成各檔自己歷史的第 90 百分位。樣本不足就退回全市場的分布，並標明退了。
+var SIG_MGNTH_URL = 'data/margin-th.json';
+var _sigMgnTh = null, _sigMgnThTried = false;
+
+async function sigLoadMgnTh() {
+  if (_sigMgnTh || _sigMgnThTried) return _sigMgnTh;
+  _sigMgnThTried = true;
+  try {
+    var r = await fetch(SIG_MGNTH_URL);
+    if (!r.ok) return null;
+    var j = await r.json();
+    if (j && j.self) _sigMgnTh = j;
+  } catch (e) { hush('signals', e); }
+  return _sigMgnTh;
+}
+
+// 回 {hi, n, dec, src, label}，載不到回 null。src：self＝自己的歷史，all＝全市場。
+function sigMgnTh(code) {
+  var d = _sigMgnTh;
+  if (!d) return null;
+  var c = d.self && d.self[String(code).toUpperCase()];
+  if (c) {
+    return { hi: c.hi, n: c.n, dec: c.dec, src: 'self',
+      label: '跟這一檔自己的 ' + c.n + ' 筆比' };
+  }
+  if (!d.all) return null;
+  return { hi: d.all.hi, n: d.all.n, dec: d.all.dec, src: 'all',
+    label: '這一檔的樣本不足 ' + d.minDays + ' 筆，改跟全市場的 ' + d.all.n + ' 筆比' };
+}
+
 // ═════ L2 官方淨值 ═════
 var _sigNavMap = null, _sigNavDay = null;
 function _sigToday() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
@@ -181,9 +215,15 @@ function sigMargin(code, mgnDays) {
     // 原本是寫死的 0.3%，跟卡片標籤的 ±1% 不同數字也沒有來源。
     // 改用同一條溢價線：同一頁上「溢價偏高」只能有一個定義。
     var oth = sigPremTh(code);
-    overheat = chg >= 10 && nav && nav.premium != null && nav.premium >= (oth ? oth.hi : 1);
+    // 融資那一半也改成逐檔線。門檻檔載不到就不判過熱，不退回 10%：
+    // 退回去等於把這次要拿掉的東西裝回來，而且畫面會講不出它跟什麼比。
+    var mth = sigMgnTh(code);
+    overheat = mth != null && chg >= mth.hi &&
+      nav && nav.premium != null && nav.premium >= (oth ? oth.hi : 1);
   }
-  return { cur: cur, chgPct: chg, days: series.length, overheat: overheat };
+  return { cur: cur, chgPct: chg, days: series.length, overheat: overheat,
+           mth: (typeof mth === 'undefined' ? null : mth),
+           mpct: (typeof mth !== 'undefined' && mth && chg != null) ? sigPremPct(mth, chg) : null };
 }
 
 // ═════ L3-c TDCC 大戶/散戶週報 ═════
@@ -262,8 +302,9 @@ async function startSignals() {
   var info = document.getElementById('sig-info');
   errEl.style.display = 'none';
   waitBegin(wrap, { key: 'signals', normalMs: 12000, label: '載入官方淨值、法人籌碼、集保週報' });
-  // 折溢價的線要先到位，卡片才畫得出比較基準。載不到不擋頁，退回 ±1% 並標明。
+  // 折溢價與融資的線都要先到位，卡片才畫得出比較基準。載不到不擋頁，畫面會標明。
   await sigLoadPrem();
+  await sigLoadMgnTh();
 
   // 持股全部列入（ETF 與個股）
   var held = [];
@@ -363,11 +404,17 @@ async function startSignals() {
         '不說淨值本身合不合理，也不說會不會繼續折下去。真正長期的折價通常是流動性問題，' +
         '不是錯殺。'
       : '<b>門檻檔未載入，暫時用 ±1%</b>，那是人工設定的值，不是從資料算出來的。') + '</dd>' +
-    '<dt>L3 融資熱度</dt><dd>融資 5 日增 ≥ 10% 且折溢價達該檔自己的溢價線 → ⚠️過熱' +
-      '（溢價那一半與上面 L2 同一條線，同一頁不放兩個「溢價偏高」的定義）。' +
-      '<br><b>那個 10% 還是自訂的</b>，是這一頁唯一沒有推導的數字。' +
-      '融資餘額只抓最近 5 個交易日，手上沒有歷史分布，算不出「5 日增幅的第幾百分位」。' +
-      '要推導它得先排一支排程逐日累積融資餘額，累積到夠長才有分布可用。</dd>' +
+    '<dt>L3 融資熱度</dt><dd>融資增幅達該檔自己歷史的第 90 百分位，' +
+      '而且折溢價達該檔自己的溢價線 → ⚠️過熱。兩個條件都是逐檔的線，不是同一個數字套全部。' +
+      '<br>增幅的算法：最近 5 個交易日的餘額，拿第 1 天跟第 5 天比，所以實際跨 4 個交易日。' +
+      '餘額低於 50 張不算，幾十張的餘額算出來的百分比是雜訊不是籌碼。' +
+      '<br>為什麼不能用同一個百分比：各檔的融資規模差好幾個數量級。' +
+      '餘額幾百張的標的進出幾十張就是 10%，餘額上萬張的要一次增兩千張才到得了。' +
+      '同一個門檻套在兩邊，一邊天天觸發、一邊幾乎不觸發，而觸發與否跟追價的實際程度無關。' +
+      '<br>門檻來源：證交所信用交易統計，每日累積，自己的樣本不足 120 筆就退回全市場的分布並標明。' +
+      '<br>這個指標不能告訴你什麼：融資是散戶槓桿的水位，不是全部的買盤。' +
+      '法人與自有資金的買進完全不經過融資，所以融資沒增不代表沒人追價。' +
+      '它也分不出「融資增是因為看多」還是「因為現股被賣掉改用融資接」。</dd>' +
     '<dt>為什麼沒有法人籌碼了</dt><dd>原本這裡有一項「穿透成分股加權的三大法人連買賣分數」，' +
       '2026-12-02 實測對判斷沒有幫助，2026-12-27 移除。' +
       '它同時是這一頁的排序依據，等於讓一個沒有幫助的數字決定你先看到哪一檔。' +
@@ -438,7 +485,22 @@ function sigCardHtml(h, nav, mgn, tdcc, overnight, adr) {
     var mcls = mgn.chgPct == null ? 'flat' : _sigCls(mgn.chgPct, 0);
     mgnHtml = '<div class="sig-tdrow"><span>融資餘額(散戶)</span><span class="sig-tdcur">' + mgn.cur.toLocaleString('zh-TW') + ' 張</span>' +
       '<span class="' + mcls + '">' + (mgn.chgPct == null ? '—' : mgn.days + '日' + _sigPct(mgn.chgPct, 1)) +
-      (mgn.overheat ? ' <span class="sig-warn" title="融資5日增逾10%且溢價，追價買貴風險">⚠️過熱</span>' : '') + '</span></div>';
+      (mgn.overheat ? ' <span class="sig-warn" title="融資增幅達這一檔自己的高檔，而且折溢價也達自己的溢價線。'
+        + '兩件事同時成立才叫過熱，單獨一件都不算：融資增但沒溢價只是有人加槓桿，'
+        + '溢價但融資沒增是淨值落後價格。">⚠️過熱</span>' : '') +
+      // 增幅後面要講得出它跟什麼比，否則「5日+3.2%」看不出算不算高。
+      // 算不出增幅的時候不能照印門檻：2380 的融資餘額 264 天全部是 0，
+      // 那不是「樣本不足所以借全市場的線」，是這一檔根本沒有融資，
+      // 借一條線過來等於暗示它有可比的東西。
+      '<span class="sig-sub">' + (mgn.chgPct == null
+        ? (mgn.cur < 50 ? '餘額 ' + mgn.cur.toLocaleString('zh-TW')
+            + ' 張，不到 50 張的門檻，增幅會是雜訊，不判過熱'
+          : '這 5 個交易日缺餘額資料，算不出增幅')
+        : (mgn.mth
+          ? mgn.mth.label + '：增幅 ' + _sigPct(mgn.mth.hi, 1) + ' 以上算高檔'
+            + (mgn.mpct == null ? '' : '，第 ' + mgn.mpct + ' 百分位')
+          : '門檻檔未載入，這一檔不判過熱')) + '</span>' +
+      '</span></div>';
   }
   // TDCC
   var tdccHtml = '';
@@ -471,6 +533,7 @@ async function ensureSignals() {
     var positions = (_positions && _positions.length) ? _positions : await fetchBrokerPositions();
     var held = (positions || []).map(function (p) { return String(p.code).toUpperCase(); });
     await sigLoadPrem();
+    await sigLoadMgnTh();
     await sigEnsureNavMap();
     _sigRows = await Promise.all(held.map(async function (code) {
       var nav = sigGetNav(code), overnight = null, adr = null;
