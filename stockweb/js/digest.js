@@ -1,4 +1,4 @@
-// 股利總管 Web — 今日提醒（融合 L1趨勢 + L2折溢價 + L3法人籌碼 + 隔夜美股/ADR → 每檔傾向）
+// 股利總管 Web — 今日提醒（融合 L1趨勢 + L2折溢價 + 隔夜美股/ADR → 每檔傾向）
 // 時段感知：盤前突出隔夜預判、盤後突出收盤結算籌碼/趨勢、盤中收合（評估資料盤中不更新）。
 // 註：此為透明的規則式融合啟發，非精確預測；請以各檔附列的「依據」自行判讀。
 
@@ -25,10 +25,22 @@ function fuseDigest(code, trend, sig) {
       else if (on >= 2) { sell++; reasons.push(lbl + '+' + on.toFixed(1) + '%(開盤偏強)'); }
     }
   }
-  // L2 折溢價
+  // L2 折溢價：改讀訊號卡那一份逐檔門檻（data/nav-prem.json），兩頁同一條線。
+  // 原本這裡自己寫死 −0.8%／+1%，跟訊號卡的 ±1% 已經不同，改成逐檔之後差更多：
+  // 同一檔 −0.25%，在平常貼著淨值走的標的是異常折價，在平常就折價的標的是常態。
+  // 門檻檔載不到就不投這一票，不退回自訂數字——那正是這次要拿掉的東西。
+  // 理由文字附上百分位：只寫「折價 −0.25%」看不出它算不算異常。
   if (sig && sig.nav && sig.nav.premium != null) {
-    if (sig.nav.premium <= -0.8) { buy++; reasons.push('折價' + sig.nav.premium.toFixed(1) + '%(可能錯殺)'); }
-    else if (sig.nav.premium >= 1) { sell++; reasons.push('溢價+' + sig.nav.premium.toFixed(1) + '%(追價過熱)'); }
+    var dth = (typeof sigPremTh === 'function') ? sigPremTh(code) : null;
+    if (dth) {
+      var dp = sigPremPct(dth, sig.nav.premium);
+      var dpTxt = dp == null ? '' : '(自己歷史第 ' + dp + ' 百分位)';
+      if (sig.nav.premium <= dth.lo) {
+        buy++; reasons.push('折價' + sig.nav.premium.toFixed(2) + '%' + dpTxt);
+      } else if (sig.nav.premium >= dth.hi) {
+        sell++; reasons.push('溢價+' + sig.nav.premium.toFixed(2) + '%' + dpTxt);
+      }
+    }
   }
   // L3 法人籌碼：2026-12-27 移除。那個因子 2026-12-02 實測對判斷沒有幫助，
   // 訊號卡那一頁已經整項拿掉，這裡的買賣票數也跟著拿掉，不留一個只有摘要看得到的分數。
