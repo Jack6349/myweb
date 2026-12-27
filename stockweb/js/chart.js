@@ -1005,20 +1005,27 @@ function _chartDkFresh(bars, prev) {
 // 名單抓不到的時候照舊直接試抓，不要改成「一律不抓」：
 // 索引是 2026-12-28 才加的，在 daily-k 下一次跑完之前線上還沒有這個檔，
 // 當成「沒有任何靜態檔」會讓所有頁面退回券商 API，比多幾筆 404 糟得多。
-var _dkIdx = null, _dkIdxTried = false;
-async function _dkLoadIdx() {
-  if (_dkIdx || _dkIdxTried) return _dkIdx;
-  _dkIdxTried = true;
-  try {
-    var r = await fetch('data/dayk/_index.json', { cache: 'no-cache' });
-    if (!r.ok) return null;
-    var j = await r.json();
-    if (j && Array.isArray(j.codes)) {
-      _dkIdx = { saved: j.saved, set: {} };
-      j.codes.forEach(function (c) { _dkIdx.set[String(c).toUpperCase()] = 1; });
-    }
-  } catch (e) { /* 沒有索引不是錯誤 */ }
-  return _dkIdx;
+// 存的是「進行中的那個 Promise」而不是「試過了沒」。
+// 用布林旗標的話，第一個呼叫還在等網路的時候，後面同時進來的每一個都會看到
+// 「試過了、結果是 null」，於是全部退回盲抓——而需要查名單的場合正好就是
+// 一次要解十幾檔的那一刻，等於這個機制在最該生效的時候失效。
+var _dkIdxP = null;
+function _dkLoadIdx() {
+  if (_dkIdxP) return _dkIdxP;
+  _dkIdxP = (async function () {
+    var _dkIdx = null;
+    try {
+      var r = await fetch('data/dayk/_index.json', { cache: 'no-cache' });
+      if (!r.ok) return null;
+      var j = await r.json();
+      if (j && Array.isArray(j.codes)) {
+        _dkIdx = { saved: j.saved, set: {} };
+        j.codes.forEach(function (c) { _dkIdx.set[String(c).toUpperCase()] = 1; });
+      }
+    } catch (e) { /* 沒有索引不是錯誤 */ }
+    return _dkIdx;
+  })();
+  return _dkIdxP;
 }
 // true＝確定有、false＝確定沒有、null＝名單本身讀不到，照舊直接試
 async function dkHas(code) {
