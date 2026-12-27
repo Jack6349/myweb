@@ -406,7 +406,7 @@ async function startSignals() {
           };
           var parts = ['債券型', '股票型'].map(one).filter(Boolean);
           return parts.length
-            ? '退路那兩組就差很多：' + parts.join('；') + '（' + _sigPrem.saved + ' 重算）。逐檔之間差距更大。'
+            ? '光是退路那兩組就相差一倍：' + parts.join('；') + '（' + _sigPrem.saved + ' 重算）。逐檔之間差距更大。'
             : '退路那兩組的線目前讀不到。';
         })() +
         '同一條線會把常態就溢價的標的一直標成異常，也會讓貼著淨值走的標的永遠標不出來。' +
