@@ -1567,8 +1567,11 @@ function esSizeHtml(r) {
   var t = Math.round(r.size).toLocaleString('zh-TW');
   if (!r.navFb) return t;
   return '<span class="es-navfb" title="交易所的全市場 ETF 總表沒有這一檔，規模改用每日淨值檔的受益權單位數 × 當日收盤價。&#10;'
-    + '其他 ETF 是單位數 × 淨值。這一檔用收盤價代淨值，平時兩者差距在 1% 以內，'
-    + '而淨值檔落後兩到三個交易日，用舊淨值反而差更多。">' + t + '</span>';
+    // 原本寫「平時兩者差距在 1% 以內」。那句話沒有任何實測依據，連日期都沒有，
+    // 純粹是當時的印象。拿掉這個數字，留下真正站得住的那個理由：
+    // 淨值檔落後兩到三個交易日，用舊淨值算出來的規模比用當日收盤價更偏。
+    + '其他 ETF 是單位數 × 淨值。這一檔用收盤價代淨值，差距多大沒有實測過，'
+    + '之所以還是這樣算，是因為淨值檔落後兩到三個交易日，用舊淨值反而更偏。">' + t + '</span>';
 }
 function esPremHtml(r, sg) {
   if (r.prem != null || !r.navFb) return sg(r.prem);

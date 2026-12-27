@@ -137,6 +137,33 @@ function ovmLevel(x, b) {
 // ── 矩陣 ──
 function _ovmName(c) { return (typeof _esNameOf === 'function') ? (_esNameOf(c) || '') : ''; }
 function _ovmTip(c) { var n = _ovmName(c); return n ? n.replace(/"/g, '&quot;') + '｜' : ''; }
+// 「平均排中段、但單一配對很高」這件事要指得到實際的那一組，不是寫死一組代號與數字。
+// 原本寫「00922 跟 00923 那一組是全表最高的 87.9%」，2026-12-14 當時是對的，
+// 但成分股會換，名單也會變，這個數字沒有來源也不會跟著更新。
+// 回最高的那一組配對，以及那兩檔的平均各排第幾，讓那句話自己舉例。
+function _ovmTopPair(order) {
+  if (typeof hdOvPair !== 'function' || !order || order.length < 2) return null;
+  var best = null, avg = {};
+  order.forEach(function (a) { avg[a] = { sum: 0, k: 0 }; });
+  for (var i = 0; i < order.length; i++) {
+    for (var j = i + 1; j < order.length; j++) {
+      var r = hdOvPair(order[i], order[j]);
+      var v = r ? r.ov : null;          // hdOvPair 回 {ov, n}，ov 就是畫面上那個百分比
+      if (v == null || isNaN(v)) continue;
+      avg[order[i]].sum += v; avg[order[i]].k++;
+      avg[order[j]].sum += v; avg[order[j]].k++;
+      if (!best || v > best.v) best = { a: order[i], b: order[j], v: v };
+    }
+  }
+  if (!best) return null;
+  var rows = order.filter(function (c) { return avg[c].k; })
+    .map(function (c) { return { c: c, m: avg[c].sum / avg[c].k }; })
+    .sort(function (x, y) { return y.m - x.m; });
+  var rank = {};
+  rows.forEach(function (r, i) { rank[r.c] = i + 1; });
+  return { a: best.a, b: best.b, v: best.v, rank: rank[best.a], of: rows.length };
+}
+
 function _ovmHead(order) {
   var h = '<th class="ovm-corner" title="橫軸與縱軸都是持股清單，只畫左下半（右上是同一組數字鏡射）。一檔對其他人的重疊度，一半在它那一列、一半在它那一欄。點任何一個代號，整張表就照「對那一檔的重疊度」由高到低重排，再點一次回到平均排序">／</th>';
   order.forEach(function (c) {
@@ -147,8 +174,14 @@ function _ovmHead(order) {
   return h + '<th class="num ovm-h ovm-avg' + (_ovmOrder === 'avg' ? ' ovm-on' : '') + '"'
     + ' onclick="ovmSetOrder(\'avg\')"'
     + ' title="這一檔對其他每一檔的平均重疊，也是預設的排序依據。'
-    + '平均會把單一極端值攤平：00922 的平均只排中段，但它跟 00923 那一組是全表最高的 87.9%，'
-    + '要看極端值請看下面的排行榜">平均' + (_ovmOrder === 'avg' ? ' ↓' : '') + '</th>';
+    + '平均會把單一極端值攤平'
+    + (function () {
+        var t = _ovmTopPair(order);
+        if (!t) return '，單一配對的極端值請看下面的排行榜';
+        return '：目前全表最高的一組是 ' + t.a + ' 跟 ' + t.b + '（' + t.v.toFixed(1) +
+          '%），但 ' + t.a + ' 的平均只排第 ' + t.rank + '／' + t.of + '。要看極端值請看下面的排行榜';
+      })()
+    + '">平均' + (_ovmOrder === 'avg' ? ' ↓' : '') + '</th>';
 }
 function _ovmCell(a, b, bands) {
   if (a === b) return '<td class="num ovm-self" title="自己跟自己">·</td>';
