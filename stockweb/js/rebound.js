@@ -427,8 +427,11 @@ async function rbDayBars(code) {
     return (a || []).filter(function (x) { return x && x.d && x.d <= need; });
   };
   var p2 = (async function () {
-    // 1) 靜態日 K
+    // 1) 靜態日 K。先查名單（見 chart.js 的 dkHas）：個股幾乎都不在這個目錄裡，
+    //    直接抓會噴一堆 404，把 console 塞滿也白跑一趟往返。
+    //    名單讀不到時 dkHas 回 null，照舊直接試抓。
     try {
+      if (typeof dkHas === 'function' && (await dkHas(code)) === false) throw new Error('not in dayk index');
       var r = await fetch('data/dayk/' + encodeURIComponent(code) + '.json', { cache: 'no-cache' });
       if (r.ok && typeof _chartDkUnpack === 'function') {
         var b = _chartDkUnpack(await r.json());

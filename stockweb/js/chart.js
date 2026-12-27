@@ -995,8 +995,41 @@ function _chartDkFresh(bars, prev) {
   return !!(bars && bars.length && (!prev || bars[bars.length - 1].d >= prev));
 }
 
+// 靜態日 K 的名單（data/dayk/_index.json，daily-k.py 每日重寫）。
+//
+// 為什麼要先查名單：原本是直接抓 data/dayk/<code>.json、404 就改走券商 API。
+// 功能沒壞，但這個目錄只放持股與分析用的那幾十檔，個股幾乎都不在裡面，
+// 所以開一次成分股相關的頁面就噴幾十筆 404：真正的錯誤被蓋掉，
+// 而且每一筆都是一次白跑的往返。
+//
+// 名單抓不到的時候照舊直接試抓，不要改成「一律不抓」：
+// 索引是 2026-12-28 才加的，在 daily-k 下一次跑完之前線上還沒有這個檔，
+// 當成「沒有任何靜態檔」會讓所有頁面退回券商 API，比多幾筆 404 糟得多。
+var _dkIdx = null, _dkIdxTried = false;
+async function _dkLoadIdx() {
+  if (_dkIdx || _dkIdxTried) return _dkIdx;
+  _dkIdxTried = true;
+  try {
+    var r = await fetch('data/dayk/_index.json', { cache: 'no-cache' });
+    if (!r.ok) return null;
+    var j = await r.json();
+    if (j && Array.isArray(j.codes)) {
+      _dkIdx = { saved: j.saved, set: {} };
+      j.codes.forEach(function (c) { _dkIdx.set[String(c).toUpperCase()] = 1; });
+    }
+  } catch (e) { /* 沒有索引不是錯誤 */ }
+  return _dkIdx;
+}
+// true＝確定有、false＝確定沒有、null＝名單本身讀不到，照舊直接試
+async function dkHas(code) {
+  var x = await _dkLoadIdx();
+  if (!x) return null;
+  return !!x.set[String(code).toUpperCase()];
+}
+
 // 排程（daily-k.py）產出的本機靜態檔。沒有就回 null，不當成錯誤。
 async function _chartFetchStatic(code) {
+  if ((await dkHas(code)) === false) return null;      // 名單上沒有，不白跑一趟
   try {
     var r = await fetch('data/dayk/' + encodeURIComponent(code) + '.json', { cache: 'no-cache' });
     if (!r.ok) return null;
