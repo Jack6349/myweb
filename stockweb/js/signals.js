@@ -1,11 +1,18 @@
 // 股利總管 Web — 籌碼淨值評估（L2 淨值錨 + L3 籌碼行為）
 // L2：TWSE 官方淨值/市價/折溢價%（?etfnav=；大幅折價=可能錯殺、大幅溢價=追價過熱）
-// L3：T86 三大法人買賣（穿透成分股加權籌碼分數）＋ MI_MARGN 融資熱度 ＋ TDCC 大戶/散戶週變化
+// L3：MI_MARGN 融資熱度 ＋ TDCC 大戶/散戶週變化
 // 註：券商 App 的「診斷分數」為加值產品、不在 Shioaji API；此處為自算公開資料指標。
-
+//
+// 2026-12-27 移除 L3-a「穿透成分股的三大法人籌碼分數」。
+// 2026-12-02 實測那個因子對判斷沒有幫助，而它同時是這一頁的排序依據，
+// 等於讓一個沒有幫助的數字決定你先看到哪一檔。排序改用折溢價在自己歷史的百分位，
+// 那是這一頁剩下的主要訊號，而且改成逐檔之後才真的可比。
+// 連帶拿掉每天把 1MB 的 T86 整日資料存進 localStorage 這件事。
+// 新聞情勢那一頁有自己的一套三大法人顯示（_chipDay），與這裡無關，沒有動到；
+// 它用到本檔的 _sigNum 與 _sigTodayYmd，那兩個要留著。
 var SIG_GAS = NEWS_GAS_URL;
-var SIG_T86_DAYS = 5;
-var _sigRows = [];   // [{code,name,nav,chip,margin,tdcc}] 供 Prompt
+var SIG_MGN_DAYS = 5;
+var _sigRows = [];   // [{code,name,nav,margin,tdcc}] 供 Prompt
 
 // ═════ 折溢價門檻：逐檔自己的歷史 ═════
 // 原本兩側都是寫死的 ±1%。那個 1 沒有來源，更要緊的是一條線套在行為差很多的標的上：
@@ -113,68 +120,10 @@ async function sigEnsureNavMap(force) {
 }
 function sigGetNav(code) { return (_sigNavMap && _sigNavMap[String(code).toUpperCase()]) || null; }
 
-// ═════ L3-a T86 三大法人 ═════
+// 共用小工具。原本屬於 L3-a 的區塊，那一段已經移除，但這兩個函式
+// 融資餘額（下面）與新聞情勢的籌碼表（news.js 的 _chipDay）都還在用，所以留著。
 function _sigNum(s) { return parseInt(String(s).replace(/,/g, ''), 10) || 0; }
 function _sigTodayYmd() { var tw = new Date(Date.now() + 8 * 3600000); return tw.getUTCFullYear() * 10000 + (tw.getUTCMonth() + 1) * 100 + tw.getUTCDate(); }
-
-// 快取鍵 v1 → v2：v1 只存了外資與投信，漏掉自營商。
-// 實測 2026-11-06 00405A：外資＋投信 +2,133 張（看起來是買超日），
-// 加上自營商是 −37,932 張——正負相反。同一天 00981A 從 −46,530 變成 −145,747，差 3 倍。
-// 主動式 ETF 的自營商部位（造市與避險）常常比外資大，不能不算。
-async function sigFetchT86Day(ymd) {
-  var key = 't86_v2_' + ymd;
-  try { var c = localStorage.getItem(key); if (c === 'HOLIDAY') return null; if (c) return JSON.parse(c); } catch (e) {}
-  var j = null;
-  try { var r = await fetch('https://www.twse.com.tw/rwd/zh/fund/T86?date=' + ymd + '&selectType=ALLBUT0999&response=json'); j = await r.json(); } catch (e) { return null; }
-  if (!j || j.stat !== 'OK' || !Array.isArray(j.data) || !j.data.length) {
-    if (ymd < _sigTodayYmd()) { try { localStorage.setItem(key, 'HOLIDAY'); } catch (e) {} }
-    return null;
-  }
-  var map = {};
-  // [外資, 投信, 自營商合計]
-  j.data.forEach(function (row) { map[String(row[0]).trim()] = [_sigNum(row[4]), _sigNum(row[10]), _sigNum(row[11])]; });
-  try { localStorage.setItem(key, JSON.stringify(map)); } catch (e) {}
-  return map;
-}
-async function sigRecentT86(n) {
-  var out = [], now = new Date(Date.now() + 8 * 3600000);
-  for (var back = 0; back < 16 && out.length < n; back++) {
-    var d = new Date(now.getTime() - back * 86400000), dow = d.getUTCDay();
-    if (dow === 0 || dow === 6) continue;
-    var ymd = d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
-    var map = await sigFetchT86Day(ymd);
-    if (map) out.push({ ymd: ymd, map: map });
-  }
-  return out;
-}
-function _sigStreak(vals) {
-  if (!vals.length || vals[0] === 0) return 0;
-  var dir = vals[0] > 0 ? 1 : -1, n = 0;
-  for (var i = 0; i < vals.length; i++) { var v = vals[i]; if ((v > 0 ? 1 : v < 0 ? -1 : 0) !== dir) break; n++; }
-  return dir * n;
-}
-function _sigClamp5(v) { return Math.max(-5, Math.min(5, v)); }
-function sigComputeChipScore(holdings, t86days) {
-  if (!t86days.length) return null;
-  var wsum = 0, covered = 0, totalW = 0, rows = [];
-  (holdings || []).forEach(function (h) {
-    if (typeof h.weight !== 'number') return;
-    totalW += h.weight;
-    var code = String(h.code).trim();
-    if (!/^\d{4,6}[A-Z]?$/.test(code)) return;
-    var series = t86days.map(function (d) { return d.map[code]; });
-    if (series.every(function (s) { return !s; })) return;
-    var fS = _sigStreak(series.map(function (s) { return s ? s[0] : 0; }));
-    var tS = _sigStreak(series.map(function (s) { return s ? s[1] : 0; }));
-    var dS = _sigStreak(series.map(function (s) { return (s && s[2] != null) ? s[2] : 0; }));
-    var sc = _sigClamp5(fS) + _sigClamp5(tS) + _sigClamp5(dS);   // 三家各截 ±5 → −15～+15
-    wsum += h.weight * sc; covered += h.weight;
-    rows.push({ code: code, name: h.name || '', weight: h.weight, f: fS, t: tS, d: dS, impact: Math.abs(h.weight * sc) });
-  });
-  if (covered <= 0 || totalW <= 0 || covered / totalW < 0.3) return null;
-  rows.sort(function (a, b) { return b.impact - a.impact; });
-  return { score: wsum / covered, coveredPct: Math.round(covered / totalW * 100), days: t86days.length, contributors: rows.slice(0, 3) };
-}
 
 // ═════ L3-b 融資餘額 ═════
 async function sigFetchMarginDay(ymd) {
@@ -311,9 +260,8 @@ async function startSignals() {
   if (!held.length) { wrap.innerHTML = '<div class="modal-loading">無持股</div>'; return; }
 
   await sigEnsureNavMap();
-  var t86days = [], mgnDays = [];
-  try { t86days = await sigRecentT86(SIG_T86_DAYS); } catch (e) { hush('signals', e); }
-  try { mgnDays = await sigRecentMargin(SIG_T86_DAYS); } catch (e) { hush('signals', e); }
+  var mgnDays = [];
+  try { mgnDays = await sigRecentMargin(SIG_MGN_DAYS); } catch (e) { hush('signals', e); }
 
   // TDCC 週快照（距上次≥6天才重抓）
   var hist = _tdccHist();
@@ -336,44 +284,45 @@ async function startSignals() {
     } catch (e) { hush('signals', e); }
   }
 
-  info.textContent = '近 ' + (t86days.length || 0) + ' 交易日法人｜官方淨值 ' + (_sigNavMap && Object.keys(_sigNavMap).length ? '已載入' : 'N/A');
+  info.textContent = '折溢價門檻 ' + (_sigPrem ? _sigPrem.saved + ' 重算' : '未載入') +
+    '｜官方淨值 ' + (_sigNavMap && Object.keys(_sigNavMap).length ? '已載入' : 'N/A');
 
-  // 逐檔並行算成分股籌碼
+  // 逐檔並行
   _sigRows = [];
   var built = await Promise.all(held.map(async function (h) {
     var nav = sigGetNav(h.code);
     var mgn = sigMargin(h.code, mgnDays);
-    var chip = null, overnight = null, adr = null;
+    var overnight = null, adr = null;
     try {
       var parts = h.isEtf ? (await fetchEtfConstituents(h.code)).holdings : sigSelfHolding(h.code, h.name);
-      chip = sigComputeChipScore(parts, t86days);
       if (sigIsUsHolding(parts)) overnight = await sigEstNavUS(parts);
       else adr = await sigAdrBias(parts);
     } catch (e) { hush('signals', e); }
     var rec = hist[h.code] || {}; var ds = Object.keys(rec).sort().reverse();
     var tdcc = ds.length ? { cur: rec[ds[0]], prev: ds.length > 1 ? rec[ds[1]] : null, date: ds[0], prevDate: ds[1] } : null;
-    _sigRows.push({ code: h.code, name: h.name, nav: nav, chip: chip, margin: mgn, tdcc: tdcc, overnight: overnight, adr: adr });
-    return { code: h.code, score: chip ? chip.score : null, html: sigCardHtml(h, nav, chip, mgn, tdcc, overnight, adr) };
+    _sigRows.push({ code: h.code, name: h.name, nav: nav, margin: mgn, tdcc: tdcc, overnight: overnight, adr: adr });
+    // 排序鍵＝折溢價在這一檔自己的歷史分布第幾百分位。沒有淨值的（個股）排不進來。
+    var pp = (nav && nav.premium != null) ? sigPremPct(sigPremTh(h.code), nav.premium) : null;
+    return { code: h.code, score: pp, html: sigCardHtml(h, nav, mgn, tdcc, overnight, adr) };
   }));
 
-  // 排序：法人連買的在上、連賣的在後，都依強度排。
-  // 界線用 0 而不是卡片標籤的 ±2——0 是「外資與投信都沒有淨連買賣」的定義，
-  // 不是挑出來的切點；±2 是自訂的，不拿來分組。
-  // 算不出籌碼分數的（美股／債券成分 ETF）不參與排序，整組放最後並用橫線隔開。
+  // 排序：偏折價的在上、偏溢價的在後，各自依偏離程度排。
+  // 分界用第 50 百分位，那是「這一檔自己的常態」的定義，不是挑出來的切點。
+  // 折價側先，因為那一側是「可能被錯殺」，要看的是機會；溢價側是要留意的。
+  // 沒有淨值的（個股）排不進來，整組放最後並用橫線隔開。
   var scored = built.filter(function (x) { return x.score != null; });
   var unscored = built.filter(function (x) { return x.score == null; });
   scored.sort(function (a, b) {
-    var ga = a.score > 0 ? 0 : (a.score < 0 ? 1 : 2), gb = b.score > 0 ? 0 : (b.score < 0 ? 1 : 2);
+    var ga = a.score < 50 ? 0 : 1, gb = b.score < 50 ? 0 : 1;
     if (ga !== gb) return ga - gb;
-    if (ga === 0) return b.score - a.score;     // 連買：分數高的在前
-    if (ga === 1) return a.score - b.score;     // 連賣：分數低（賣最兇）的在前
-    return String(a.code).localeCompare(String(b.code), undefined, { numeric: true });
+    if (ga === 0) return a.score - b.score;     // 折價側：百分位最低（最折價）的在前
+    return b.score - a.score;                   // 溢價側：百分位最高（最溢價）的在前
   });
   unscored.sort(function (a, b) { return String(a.code).localeCompare(String(b.code), undefined, { numeric: true }); });
   var cards = scored.map(function (x) { return x.html; });
   if (unscored.length) {
     cards.push('<div class="sig-divider">以下 ' + unscored.length +
-      ' 檔算不出法人籌碼分數（美股或債券成分，無台股 T86 資料），不列入排序</div>');
+      ' 檔沒有官方淨值（個股，或主動式／上櫃不在列），算不出折溢價，不列入排序</div>');
     unscored.forEach(function (x) { cards.push(x.html); });
   }
   wrap.innerHTML = cards.join('') +
@@ -397,11 +346,18 @@ async function startSignals() {
         '不說淨值本身合不合理，也不說會不會繼續折下去。真正長期的折價通常是流動性問題，' +
         '不是錯殺。'
       : '<b>門檻檔未載入，暫時用 ±1%</b>，那是人工設定的值，不是從資料算出來的。') + '</dd>' +
-    '<dt>L3 籌碼分數</dt><dd><code>Σ 成分股權重 ×（外資 ＋ 投信 ＋ 自營商的連買賣天數）</code>，各 ±5、合計範圍 ±15，' +
-      '個股視為「成分只有自己、權重 100%」，算出來就是該股自己的連買賣天數。' +
-      '上限 ±5 不是人工門檻，等於查詢區間 5 個交易日（連買最多就 5 天）。' +
-    '正（紅）偏多。融資 5 日增 ≥ 10% 且折溢價達該檔自己的溢價線 → ⚠️過熱（與上面 L2 同一條線，同一頁不放兩個「溢價偏高」的定義）。</dd>' +
-    '<dt>排序</dt><dd>分數 &gt; 0 由高到低、&lt; 0 由低到高。界線取 <b>0</b>（＝外資與投信都沒有淨連買賣），不用卡片標籤的 ±2，那個 2 是人工設定的。算不出分數的另成一段放最後，不列入排序。</dd>' +
+    '<dt>L3 融資熱度</dt><dd>融資 5 日增 ≥ 10% 且折溢價達該檔自己的溢價線 → ⚠️過熱' +
+      '（與上面 L2 同一條線，同一頁不放兩個「溢價偏高」的定義）。</dd>' +
+    '<dt>為什麼沒有法人籌碼了</dt><dd>原本這裡有一項「穿透成分股加權的三大法人連買賣分數」，' +
+      '2026-12-02 實測對判斷沒有幫助，2026-12-27 移除。' +
+      '它同時是這一頁的排序依據，等於讓一個沒有幫助的數字決定你先看到哪一檔。' +
+      '連帶不再每天把 1MB 的法人整日資料存進瀏覽器。' +
+      '新聞情勢那一頁的三大法人表是另一套，沒有動到。</dd>' +
+    '<dt>排序</dt><dd>依折溢價在<b>該檔自己的歷史</b>第幾百分位排：偏折價的在上（最折價的最前）、' +
+      '偏溢價的在後（最溢價的最前）。界線取第 <b>50</b> 百分位，那是「這一檔自己的常態」的定義，不是挑出來的切點。' +
+      '沒有官方淨值的另成一段放最後，不列入排序。' +
+      '<br>排在最前面不代表該買：它只說這一檔目前離自己的常態最遠，' +
+      '離得遠的原因可能是錯殺，也可能是淨值還沒反映某件事。</dd>' +
     '<dt>TDCC 股權分散</dt><dd>千張大戶比升＝籌碼向大戶集中（偏多）；散戶比升＝轉散（警訊）。</dd>' +
     '<dt>涵蓋範圍</dt><dd>僅上市成分股，美股／債券型 ETF 籌碼不適用。</dd>' +
     '</dl></div>';
@@ -409,7 +365,6 @@ async function startSignals() {
 
 function _sigPct(v, dp) { return v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(dp == null ? 2 : dp) + '%'; }
 function _sigCls(v, th) { th = th || 0; return v == null ? 'flat' : (v > th ? 'up' : (v < -th ? 'down' : 'flat')); }
-function _sigStreakLabel(n, who) { return n === 0 ? who + '觀望' : who + (n > 0 ? '連買' : '連賣') + Math.abs(n) + '日'; }
 function _fmtUnits(v) { return v >= 1e8 ? (v / 1e8).toFixed(2) + '億' : (v / 1e4).toFixed(1) + '萬'; }
 function _tdRow(label, cur, prev, kind) {
   var curTxt, dTxt = '—', dcls = 'flat';
@@ -419,7 +374,7 @@ function _tdRow(label, cur, prev, kind) {
   return '<div class="sig-tdrow"><span>' + label + '</span><span class="sig-tdcur">' + curTxt + '</span><span class="' + dcls + '">' + dTxt + '</span></div>';
 }
 
-function sigCardHtml(h, nav, chip, mgn, tdcc, overnight, adr) {
+function sigCardHtml(h, nav, mgn, tdcc, overnight, adr) {
   var isEtf = /^00/.test(String(h.code || '').toUpperCase());
   // L2b 隔夜美股預估開盤 / ADR 隔夜參考
   var onHtml = '';
@@ -457,26 +412,6 @@ function sigCardHtml(h, nav, chip, mgn, tdcc, overnight, adr) {
     navHtml = '<div class="sig-sec"><span class="sig-label">L2 淨值錨</span><span class="flat">' +
       (isEtf ? '官方淨值查無（主動式/上櫃可能不在列）' : '個股無淨值，折溢價不適用') + '</span></div>';
   }
-  // L3 chip
-  var chipHtml;
-  if (chip) {
-    var sc = chip.score, ccls = _sigCls(sc, 0.75);
-    var ctag = sc > 3 ? '偏多' : (sc < -3 ? '偏空' : '中性');   // 三家合計 ±15，門檻等比例從 2 調到 3
-    var contrib = chip.contributors.map(function (c) {
-      return '<div class="sig-contrib"><span>' + c.code + ' ' + c.name + '（' + c.weight.toFixed(1) + '%）</span>' +
-        '<span><span class="' + _sigCls(c.f, 0) + '">' + _sigStreakLabel(c.f, '外') + '</span> ' +
-        '<span class="' + _sigCls(c.t, 0) + '">' + _sigStreakLabel(c.t, '投') + '</span> ' +
-        '<span class="' + _sigCls(c.d, 0) + '">' + _sigStreakLabel(c.d, '自') + '</span></span></div>';
-    }).join('');
-    var lowCov = chip.coveredPct < 60;
-    chipHtml = '<div class="sig-sec"><span class="sig-label">L3 法人籌碼</span>' +
-      '<span class="sig-score ' + ccls + '">' + (sc > 0 ? '+' : '') + sc.toFixed(1) + ' ' + ctag +
-      '<span class="sig-sub' + (lowCov ? ' sig-warn' : '') + '">覆蓋 ' + chip.coveredPct + '%' +
-      (lowCov ? ' ⚠️僅代表台股部位' : '') + '｜近' + chip.days + '日</span></span></div>' + contrib;
-  } else {
-    chipHtml = '<div class="sig-sec"><span class="sig-label">L3 法人籌碼</span><span class="flat">' +
-      (isEtf ? '成分股籌碼不適用（美股/債券成分）' : '查無本檔法人買賣超（近日無 T86 紀錄）') + '</span></div>';
-  }
   // margin
   var mgnHtml = '';
   if (mgn) {
@@ -498,7 +433,7 @@ function sigCardHtml(h, nav, chip, mgn, tdcc, overnight, adr) {
 
   return '<div class="sig-card"><div class="sig-head"><span class="sig-code">' + h.code + '</span>' +
     '<span class="sig-name">' + (h.name || '') + '</span></div>' +
-    onHtml + navHtml + chipHtml + mgnHtml + tdccHtml + '</div>';
+    onHtml + navHtml + mgnHtml + tdccHtml + '</div>';
 }
 
 // 個股沒有成分股，但本頁的各層算法都是「對一組 {code,name,weight} 做加權」。
@@ -517,17 +452,15 @@ async function ensureSignals() {
     var held = (positions || []).map(function (p) { return String(p.code).toUpperCase(); });
     await sigLoadPrem();
     await sigEnsureNavMap();
-    var t86days = await sigRecentT86(SIG_T86_DAYS);
     _sigRows = await Promise.all(held.map(async function (code) {
-      var nav = sigGetNav(code), chip = null, overnight = null, adr = null;
+      var nav = sigGetNav(code), overnight = null, adr = null;
       try {
         var parts = /^00/.test(code) ? (await fetchEtfConstituents(code)).holdings
                                      : sigSelfHolding(code, (_contracts[code] && _contracts[code].name) || '');
-        chip = sigComputeChipScore(parts, t86days);
         if (sigIsUsHolding(parts)) overnight = await sigEstNavUS(parts);
         else adr = await sigAdrBias(parts);
       } catch (e) { hush('signals', e); }
-      return { code: code, name: (_contracts[code] && _contracts[code].name) || '', nav: nav, chip: chip, overnight: overnight, adr: adr };
+      return { code: code, name: (_contracts[code] && _contracts[code].name) || '', nav: nav, overnight: overnight, adr: adr };
     }));
   } catch (e) { hush('signals', e); }
 }
@@ -544,12 +477,6 @@ function signalsSummaryForPrompt() {
         (qth ? '(線 ' + _sigPct(qlo) + '/' + _sigPct(qhi) + ')' : ''));
     }
     else parts.push('淨值N/A');
-    if (r.chip) {
-      var conf = r.chip.coveredPct >= 60 ? '' : (r.chip.coveredPct >= 30 ? '，低覆蓋僅供參考' : '');
-      parts.push('法人籌碼' + (r.chip.score > 0 ? '+' : '') + r.chip.score.toFixed(1) +
-        (r.chip.score > 3 ? '(偏多)' : r.chip.score < -3 ? '(偏空)' : '') +
-        '〔覆蓋' + r.chip.coveredPct + '%' + conf + '〕');
-    } else parts.push('籌碼不適用(外資/債券成分)');
     return '- ' + r.code + ' ' + (r.name || '') + '：' + parts.join('，');
   }).join('\n');
 }

@@ -30,11 +30,10 @@ function fuseDigest(code, trend, sig) {
     if (sig.nav.premium <= -0.8) { buy++; reasons.push('折價' + sig.nav.premium.toFixed(1) + '%(可能錯殺)'); }
     else if (sig.nav.premium >= 1) { sell++; reasons.push('溢價+' + sig.nav.premium.toFixed(1) + '%(追價過熱)'); }
   }
-  // L3 法人籌碼（覆蓋率≥50% 才採計，避免低覆蓋外推）
-  if (sig && sig.chip && sig.chip.coveredPct >= 50) {
-    if (sig.chip.score >= 2) { buy++; reasons.push('法人偏多+' + sig.chip.score.toFixed(1)); }
-    else if (sig.chip.score <= -2) { risk++; reasons.push('法人偏空' + sig.chip.score.toFixed(1)); }
-  }
+  // L3 法人籌碼：2026-12-27 移除。那個因子 2026-12-02 實測對判斷沒有幫助，
+  // 訊號卡那一頁已經整項拿掉，這裡的買賣票數也跟著拿掉，不留一個只有摘要看得到的分數。
+  // 連帶少掉的那一票：原本「法人偏多 +2 以上」算一票買進、「偏空 −2 以下」算一票風險，
+  // 門檻 ±2 與訊號卡的 ±3 本來就是兩個各自設定的數字，一起消失。
   // L1 趨勢：改用均線排列，不再用強弱分數。
   // 那個分數的九個權重與除數都是自訂的，3.5／8 又在它之上再疊兩個自訂切點。
   // 均線排列的定義是明確的（收盤>5日>20日>60日 為多頭排列，反向為空頭排列），
