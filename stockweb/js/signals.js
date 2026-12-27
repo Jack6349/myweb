@@ -12,6 +12,23 @@
 // 它用到本檔的 _sigNum 與 _sigTodayYmd，那兩個要留著。
 var SIG_GAS = NEWS_GAS_URL;
 var SIG_MGN_DAYS = 5;
+
+// 一次性清掉舊的 T86 整日快取。那個功能已經移除，不會再寫新的，
+// 但之前存進去的還佔著位子：每天一份、每份約 1MB，而 localStorage 全站共用額度，
+// 不清掉會把別的功能的快取擠掉。清完留一個旗標，之後不再掃。
+(function () {
+  try {
+    if (localStorage.getItem('t86_purged_v1')) return;
+    var dead = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf('t86_v2_') === 0) dead.push(k);
+    }
+    dead.forEach(function (k) { localStorage.removeItem(k); });
+    localStorage.setItem('t86_purged_v1', '1');
+    if (dead.length) console.info('[signals] 已清掉 ' + dead.length + ' 份舊的法人整日快取');
+  } catch (e) {}
+})();
 var _sigRows = [];   // [{code,name,nav,margin,tdcc}] 供 Prompt
 
 // ═════ 折溢價門檻：逐檔自己的歷史 ═════
