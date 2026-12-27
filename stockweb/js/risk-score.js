@@ -335,7 +335,7 @@ async function startRiskReport(force) {
     '<dt>動作對照</dt><dd>' + cutTxt + '股債同向重挫直接跳紅燈。' +
     (tot ? '<br>這兩個切點沒有改，因為資料說它們已經在對的位置：' +
       tot.from + '→' + tot.to + ' 六項齊全的 ' + tot.n + ' 個交易日裡，' +
-      '黃燈以上佔 ' + tot.share[0] + '%、紅燈佔 ' + tot.share[1] + '%，' +
+      '黃燈以上佔 ' + tot.share[0].toFixed(1) + '%、紅燈佔 ' + tot.share[1].toFixed(1) + '%，' +
       '等於黃燈切在第 ' + Math.round(100 - tot.share[0]) + ' 百分位、紅燈切在第 ' +
       Math.round(100 - tot.share[1]) + ' 百分位。' : '') + '</dd>' +
     '<dt>得分色</dt><dd><span style="color:var(--down)">0 低</span>／' +
@@ -359,7 +359,7 @@ async function startRiskReport(force) {
         '得分與燈號會偏離校準後的結果。') + '</dd>' +
     '<dt>這張表不能告訴你什麼</dt><dd>它只答「現在是不是系統性風險」，不答「要減哪一檔、減多少」，' +
     '那是下面兩張表的事。分數高也不代表會續跌：' +
-    (tot ? '紅燈在歷史上佔 ' + tot.share[1] + '% 的日子，' : '') +
+    (tot ? '紅燈在歷史上佔 ' + tot.share[1].toFixed(1) + '% 的日子，' : '') +
     '它標示的是當下的緊張程度，不是方向預測。六項裡有四項是美國市場的指標，' +
     '台股自己的事件（單一產業、匯率、本地政策）不會反映在這個分數上。</dd>' +
     '</dl></div>';
