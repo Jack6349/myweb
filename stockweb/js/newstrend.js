@@ -289,8 +289,36 @@ async function ntrShowPrompt() {
   body.innerHTML =
     '<div style="display:flex;gap:10px;margin-bottom:10px">' +
       '<button class="btn-query" onclick="copyNewsPrompt()">📋 複製全文</button>' +
+      '<button class="btn-query" onclick="ntrDownloadPrompt()">💾 下載文字檔</button>' +
       '<span id="news-copy-msg" style="font-size:13px;color:var(--text2);align-self:center"></span>' +
     '</div>' +
     '<textarea id="news-prompt-text" class="news-prompt-ta" readonly></textarea>';
   document.getElementById('news-prompt-text').value = prompt;
+}
+
+// 下載成文字檔。貼上去會被對話框的輸入長度上限截斷（Gemini 實測會斷），
+// 檔案上傳沒有這個限制，而且截斷是無聲的：使用者不會知道後面幾篇沒進去。
+// 取的是文字框裡的那一份，不重新組裝，確保下載的跟畫面上看到的是同一份。
+function ntrDownloadPrompt() {
+  var ta = document.getElementById('news-prompt-text');
+  var msg = document.getElementById('news-copy-msg');
+  if (!ta) return;
+  var now = new Date();
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  var name = '趨勢彙整-' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) +
+    '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.txt';
+  try {
+    // 不加 BOM：加了之後上傳給 AI 會在開頭多一個看不見的字元。
+    var blob = new Blob([ta.value], { type: 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    if (msg) msg.textContent = '已下載 ' + name + '（' + ta.value.length.toLocaleString() + ' 字）';
+  } catch (e) {
+    hush('ntrend', e);
+    if (msg) msg.textContent = '下載失敗，請改用複製全文';
+  }
+  if (msg) setTimeout(function () { msg.textContent = ''; }, 6000);
 }
