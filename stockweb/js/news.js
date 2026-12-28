@@ -446,7 +446,11 @@ async function _twPosMargin() {
 async function loadTwPos(force) {
   var el = document.getElementById('twpos-bar');
   if (!el) return;
-  var day = _divTwDate ? _divTwDate().iso : new Date().toISOString().slice(0, 10);
+  // 快取的鍵要分盤中與收盤後兩段。只用日期當鍵的話，盤前開過這一頁就整天不再更新，
+  // 收盤後產生的 prompt 會帶著盤前那個舊收盤價（2026-12-28 實測：線上顯示 12/24 的
+  // 38,040，當天實際收 37,870）。14:00 以後算收盤後，台股 13:30 收盤、盤後資訊稍晚才齊。
+  var day = (_divTwDate ? _divTwDate().iso : new Date().toISOString().slice(0, 10)) +
+    (new Date().getHours() >= 14 ? '-c' : '-o');
   if (!force) {
     try {
       var c = JSON.parse(localStorage.getItem(TWPOS_LS) || 'null');
