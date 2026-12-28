@@ -459,6 +459,7 @@ async function startOvChg(force) {
     // 夜推那一整套（日線、夜盤、費半、HYG、債券成交率）由進場訊號板備齊，這裡只是接過來用
     if (typeof startRebound === 'function') { try { await startRebound(force); } catch (e) { hush('ovchg', e); } }
     await _ocqFillSeries();
+    await _ocqFillLive();
     if (typeof _ovbFillBars === 'function') { try { _ovbFillBars(); } catch (e) { hush('ovchg', e); } }
     _ocqBuild();
     // 圓點的固定識別色由即時持股那一頁建。沒去過那一頁的話整排圓點會是同一個灰，
@@ -470,6 +471,37 @@ async function startOvChg(force) {
     if (w) w.done(ok);
   }
   renderOvChg();
+}
+
+// ── 今天的開高低 ──
+//
+// 推估的最後兩層都要它：掛買的盤中修正（拿開盤後的偏離再調一次中心），
+// 以及兩邊各自的封頂（日內最高不可能低於已經走出來的最高，最低同理反過來）。
+// 這份快照原本是進場訊號板那一頁在抓的，而它只在那一頁開著的時候才抓；
+// 直接從這一頁進來的話那份快照是空的，於是推估永遠停在開盤前那一版，
+// 盤中看到的數字跟九點零一分看到的一樣——看起來正常，實際上少了兩層。
+//
+// 這裡自己補一次，只補持股這十幾檔，而且只在進頁算推估前補一次：
+// 不接管那一頁的計時器，因為這一頁的推估本來就只算一次（見檔頭）。
+async function _ocqFillLive() {
+  if (typeof fetchSnapshots !== 'function') return;
+  if (typeof _ovLive === 'undefined' || !_ovLive) return;
+  var want = (_positions || []).map(function (p) { return String(p.code); })
+    .filter(function (c) { return _ocqIsEtf(c) && !_ocqIsBond(c); });
+  if (!want.length) return;
+  try {
+    var sn = await fetchSnapshots(want.map(function (c) {
+      return { exchange: (typeof _ovEx === 'function') ? _ovEx(c) : 'TSE', code: c };
+    }));
+    (sn || []).forEach(function (x) {
+      if (!x || !x.code || !(x.close > 0)) return;
+      _ovLive[String(x.code)] = {
+        px: +x.close, op: (x.open > 0 ? +x.open : null),
+        lo: (x.low > 0 ? +x.low : null), hi: (x.high > 0 ? +x.high : null),
+        d: (x.datetime || '').slice(0, 10), at: (x.datetime || '').slice(11, 19)
+      };
+    });
+  } catch (e) { hush('ovchg', e); }   // 抓不到就維持開盤前那一版，提示會寫「尚未做盤中修正」
 }
 
 // 不在夜推股票名單裡的持股（被動 ETF）要自己補日線，否則兩個基準都算不出來。
