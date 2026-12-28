@@ -2,89 +2,141 @@
 //
 // 這一頁問的是一件很窄的事：
 //
-//     「如果今天真的走到夜推給的那個掛賣價，我的帳面會變成什麼樣子？」
+//     「如果今天真的走到夜推給的那個價，我的帳面會變成什麼樣子？」
 //
-// 左半邊整組欄位與即時持股完全相同（走勢小圖拿掉），右半邊五欄是把現價換成
-// 掛賣參考之後重算的同一組數字。兩邊並排，差額就是推估的那一段。
+// 左半邊整組欄位與即時持股完全相同（走勢小圖拿掉），右半邊七欄是把現價換成
+// 推估價之後重算的同一組數字。兩邊並排，差額就是推估的那一段。
 //
-// ── 掛賣參考是什麼，不是什麼 ──
+// ── 兩個基準，問的是相反的問題 ──
 //
-// 它答的是「今天最高要漲到哪，掛在那裡才賣得掉」，是當日最高價的推估，
-// 不是收盤的推估。所以這五欄是樂觀端的情境值：照這組數字看，每一檔都會比現在好看。
-// 標題與說明一律寫「掛賣」不寫「預估價」，就是為了不讓它被讀成「明天大概會變成這樣」。
+// 掛賣參考：今天最高要漲到哪，掛在那裡才賣得掉。當日最高價的推估，樂觀端。
+// 掛買參考：今天最低要跌到哪，掛在那裡才買得到。當日最低價的推估，悲觀端。
+//
+// 總覽欄右側可以切換。切到掛買之後整張表會翻過來變難看，那是定義造成的不是算錯：
+// 一個問最高、一個問最低，本來就該一個比現價好看、一個比現價難看。
+// 兩邊都不是收盤的推估。標題與說明一律寫「掛賣／掛買」不寫「預估價」，
+// 就是為了不讓它被讀成「明天大概會變成這樣」。
+//
+// 兩邊的精細度不一樣，這件事標在價格欄的提示上：
+//   掛買有三層（開盤前的推估、開盤後依偏離做的盤中修正、再被今天已走出來的最低壓住）。
+//   掛賣只有兩層，沒有盤中修正那一層——那層的係數要另外迴歸十一個時段，
+//   借用掛買那一組會錯，因為開盤偏離傳導到最高與傳導到最低的強度本來就不同。
 //
 // ── 三種來源 ──
 //
-// 股票型（含被動 ETF）：夜推股票的掛賣參考。那一頁的名單只收主動式 ETF 與兩份
+// 股票型（含被動 ETF）：夜推股票的掛賣／掛買參考。那一頁的名單只收主動式 ETF 與兩份
 //   關注清單，所以不在名單裡的持股要另外補日線再算一次。推估是每一檔用自己的歷史
 //   各配一條迴歸，不是共用一組係數，所以套到被動 ETF 上不是拿別人的模型硬套。
-// 債券型：夜推債券沒有「掛賣參考」這個數字，它答的是「掛在前收上下各五檔各有多少
-//   機率成交」。這裡取賣出那一側成交率還過半的最高一檔，當作「掛在這裡還賣得掉」。
+// 債券型：夜推債券沒有「掛賣／掛買參考」這個數字，它答的是「掛在前收上下各五檔各有多少
+//   機率成交」。掛賣取賣出那一側成交率還過半的最高一檔，當作「掛在這裡還賣得掉」；
+//   掛買取買進那一側成交率還過半的最低一檔，當作「掛在這裡還買得到」。
 //   成交率的樣本挑法跟那一頁的卡片一致（今天 HYG 往哪邊走就用哪一邊），不足就退回全部日子。
-// 個股：不推估，五欄留空。夜推那套模型的輸入是隔夜的指數與期貨，個股自己的消息
+// 個股：兩邊都不推估，七欄留空。夜推那套模型的輸入是隔夜的指數與期貨，個股自己的消息
 //   不在裡面，硬算出來的數字看起來跟 ETF 一樣有根據，實際上沒有。
 //
 // ── 為什麼推估只算一次 ──
 //
-// 盤中每一筆成交都會重畫這張表。掛賣參考要跑一次迴歸，十幾檔逐筆重算會把畫面拖住，
-// 而它本來就是開盤前那一版，盤中只有「被今天已經走出來的最高頂住」那一層會動。
+// 盤中每一筆成交都會重畫這張表。推估要跑一次迴歸，十幾檔逐筆重算會把畫面拖住。
 // 所以進頁時算一次存起來，重畫只讀快取，要更新按重新整理。算出來的時刻標在框上。
+// 兩個基準在同一次迴歸裡一起算好，所以切換是即時的，不會再等一輪。
 
 var OCQ_SORT_LS = 'ocq_sort_v1';
 var _ocqSort = (function () {
   try { var v = localStorage.getItem(OCQ_SORT_LS); if (/^(dot|code|qty|diff|chg|pnl|prate|epx|ediff|eamt|echg|epnl|eprate)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
   return 'echgDesc';
 })();
-var _ocqEst = {};        // code → { px, kind, fill, base, off, n }
+// 看哪一邊：sell＝掛賣參考（當日最高），buy＝掛買參考（當日最低）。記住上次選的那一邊。
+var OCQ_SIDE_LS = 'ocq_side_v1';
+var _ocqSide = (function () {
+  try { var v = localStorage.getItem(OCQ_SIDE_LS); if (v === 'sell' || v === 'buy') return v; } catch (e) {}
+  return 'sell';
+})();
+// 每一邊自己的措辭。畫面上凡是寫「掛賣」的地方都從這裡取，
+// 不在各處各寫一份：寫死的話切到掛買會留下講反的句子。
+var OCQ_SD = {
+  sell: { nm: '掛賣參考', q: '今天最高要漲到哪，掛在那裡才賣得掉', what: '當日最高價的推估',
+          fill: '掛在這裡賣掉的機率', side: '上', end: '樂觀', cmp: '好看', btn: '掛賣',
+          layer: '掛賣只有開盤前那一版，再被今天已經走出來的最高頂住，沒有盤中的第三層修正：' +
+                 '那層的係數要另外迴歸十一個時段，借用掛買那一組會錯。' },
+  buy:  { nm: '掛買參考', q: '今天最低要跌到哪，掛在那裡才買得到', what: '當日最低價的推估',
+          fill: '掛在這裡買到的機率', side: '下', end: '悲觀', cmp: '難看', btn: '掛買',
+          layer: '掛買在盤中會依開盤後的偏離再修正一次，並被今天已經走出來的最低壓住，比掛賣多一層。' }
+};
+function _ocqSd() { return OCQ_SD[_ocqSide] || OCQ_SD.sell; }
+
+// 兩邊各存一份。同一次迴歸就能給出兩個價，分開存之後切換只是換讀哪一份。
+var _ocqEst = { sell: {}, buy: {} };   // side → code → { px, kind, fill, base, off, n, cal }
 var _ocqAt = '';         // 推估算出來的時刻（台北）
-var _ocqSkip = {};       // code → 沒有推估的原因
+var _ocqSkip = { sell: {}, buy: {} };  // side → code → 沒有推估的原因
 var _ocqBusy = false;
+function _ocqE(code) { return (_ocqEst[_ocqSide] || {})[String(code)] || null; }
+function _ocqWhy(code) { return (_ocqSkip[_ocqSide] || {})[String(code)] || '沒有推估值'; }
 
 function _ocqIsBond(c) { return /^00\d+[BD]$/.test(String(c)); }
 function _ocqIsEtf(c) { return /^00/.test(String(c)); }
 
-// ── 股票型的掛賣參考 ──
+// ── 股票型：一次迴歸同時給出兩邊 ──
+// 掛賣讀當日最高那一條，掛買讀當日最低那一條。兩條的樣本數不同：
+// 最高那條少了缺最高價的那幾根，所以各自帶自己的 n，不共用。
 function _ocqStkPx(code) {
   if (typeof ovEstimate !== 'function') return null;
   var r = null;
   try { r = ovEstimate(code); } catch (e) { hush('ovchg', e); }
-  if (!r || !(r.hPx > 0)) return null;
-  return { px: r.hPx, kind: 'stk', fill: r.hFill, base: r.base, n: r.hN };
+  if (!r) return null;
+  return {
+    sell: (r.hPx > 0) ? { px: r.hPx, kind: 'stk', fill: r.hFill, base: r.base, n: r.hN,
+                          cal: !!r.hRun, calTxt: r.hRun ? '已被今天走出來的最高頂住' : '' } : null,
+    buy: (r.lPx > 0) ? { px: r.lPx, kind: 'stk', fill: r.lFill, base: r.base, n: r.n,
+                         cal: !!(r.cal && r.cal.lPct != null),
+                         calTxt: (r.cal && r.cal.lPct != null) ? '已做過盤中修正' : '尚未做盤中修正' } : null
+  };
 }
 
-// ── 債券型的掛賣參考 ──
-// 階梯是由小到大排的，成交率對掛價單調遞減，所以「最後一個過半的」就是最高的那一檔。
+// ── 債券型：同一份階梯取兩頭 ──
+// 階梯是由小到大排的（離平盤越來越遠），兩側的成交率都對「離平盤的距離」單調遞減，
+// 所以兩邊都是「最後一個過半的」：賣出那側就是最高的一檔，買進那側就是最低的一檔。
 function _ocqBondPx(code) {
   if (typeof bsFill !== 'function' || typeof _ovbDir !== 'function' || typeof _ovbRef !== 'function') return null;
   var all = function () { return true; };
   var f = null;
   try { f = bsFill(code, _ovbSel(_ovbDir())) || bsFill(code, all); } catch (e) { hush('ovchg', e); }
-  if (!f || !f.sell) return null;
+  if (!f) return null;
   var ref = _ovbRef(code, f.last);
   if (!ref || !(ref.px > 0)) return null;
-  var k = -1;
-  for (var i = 0; i < f.sell.length; i++) { if (f.sell[i] >= 50) k = i; }
-  if (k < 0) return null;                 // 連平盤都不到一半的日子會碰到，等於「掛哪裡都不一定賣得掉」
-  return { px: _bsAlign(ref.px + BS_OFFS[k] * f.tick), kind: 'bnd',
-           fill: f.sell[k], base: ref.px, off: BS_OFFS[k], n: f.n };
+  // 連平盤那一檔都不到一半的日子會回 -1，等於「掛哪裡都不一定成交」，那一邊就留空。
+  var pick = function (arr, sign) {
+    if (!arr) return null;
+    var k = -1;
+    for (var i = 0; i < arr.length; i++) { if (arr[i] >= 50) k = i; }
+    if (k < 0) return null;
+    return { px: _bsAlign(ref.px + sign * BS_OFFS[k] * f.tick), kind: 'bnd',
+             fill: arr[k], base: ref.px, off: BS_OFFS[k], n: f.n };
+  };
+  return { sell: pick(f.sell, 1), buy: pick(f.buy, -1) };
 }
 
 // ── 把所有持股的推估算一輪 ──
 function _ocqBuild() {
-  _ocqEst = {}; _ocqSkip = {};
+  _ocqEst = { sell: {}, buy: {} }; _ocqSkip = { sell: {}, buy: {} };
   (_positions || []).forEach(function (p) {
     var code = String(p.code);
-    var e = null;
+    var both = null, why = '';
     if (_ocqIsBond(code)) {
-      e = _ocqBondPx(code);
-      if (!e) _ocqSkip[code] = '債券的成交率樣本不足，或今天沒有任何一個掛價的成交率過半';
+      both = _ocqBondPx(code);
+      why = '債券的成交率樣本不足，或今天沒有任何一個掛價的成交率過半';
     } else if (_ocqIsEtf(code)) {
-      e = _ocqStkPx(code);
-      if (!e) _ocqSkip[code] = '這一檔的日線或夜盤資料不足，算不出掛賣參考';
+      both = _ocqStkPx(code);
+      why = '這一檔的日線或夜盤資料不足，算不出推估價';
     } else {
-      _ocqSkip[code] = '個股不推估：夜推的輸入是隔夜的指數與期貨，個股自己的消息不在裡面';
+      why = '個股不推估：夜推的輸入是隔夜的指數與期貨，個股自己的消息不在裡面';
     }
-    if (e) _ocqEst[code] = e;
+    // 一邊算得出來、另一邊算不出來是會發生的（例如最高價那條的樣本不夠），
+    // 所以逐邊記，不是整檔一起判定。
+    ['sell', 'buy'].forEach(function (sd) {
+      var e = both ? both[sd] : null;
+      if (e) _ocqEst[sd][code] = e;
+      else _ocqSkip[sd][code] = why;
+    });
   });
   _ocqAt = new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16);
 }
@@ -115,9 +167,9 @@ function _ocqCalc(p, px) {
 
 // 這一列的五個格子
 function _ocqCells(p) {
-  var code = String(p.code), e = _ocqEst[code];
+  var code = String(p.code), e = _ocqE(code), SD = _ocqSd();
   if (!e) {
-    var why = _ocqSkip[code] || '沒有推估值';
+    var why = _ocqWhy(code);
     var blank = '<td class="num ocq-e" title="' + why + '">—</td>';
     return '<td class="num ocq-e ocq-e1" title="' + why + '">—</td>' +
       blank + blank + blank + blank + blank + blank;
@@ -126,16 +178,17 @@ function _ocqCells(p) {
   var ccls = v.chg == null ? 'flat' : colorClass(v.chg);
   var pcls = v.withDiv == null ? 'flat' : colorClass(v.withDiv);
   var tip = (e.kind === 'bnd'
-      ? '掛賣參考 ' + e.px.toFixed(2) + '（平盤上 ' + e.off + ' 檔）｜這個價的成交率 '
+      ? SD.nm + ' ' + e.px.toFixed(2) + '（平盤' + SD.side + ' ' + e.off + ' 檔）｜這個價的成交率 '
         + (e.fill == null ? '—' : Math.round(e.fill) + '%') + '，樣本 ' + (e.n || '—') + ' 天'
-      : '掛賣參考 ' + e.px.toFixed(2) + '｜掛在這裡賣掉的機率 '
-        + (e.fill == null ? '—' : Math.round(e.fill) + '%'))
+      : SD.nm + ' ' + e.px.toFixed(2) + '｜' + SD.fill + ' '
+        + (e.fill == null ? '—' : Math.round(e.fill) + '%')
+        + '，樣本 ' + (e.n || '—') + ' 天' + (e.calTxt ? '｜' + e.calTxt : ''))
     + '｜推估的前收 ' + (e.base > 0 ? e.base.toFixed(2) : '—');
   var t = ' title="' + tip + '"';
   var now = (typeof liveCalc === 'function') ? liveCalc(p).price : null;
   var dv = (now == null) ? null : e.px - now;
   var dcls = dv == null ? 'flat' : colorClass(dv);
-  var dt = ' title="掛賣參考 ' + e.px.toFixed(2) + ' － 現價 ' + (now == null ? '—' : now.toFixed(2)) + '"';
+  var dt = ' title="' + SD.nm + ' ' + e.px.toFixed(2) + ' － 現價 ' + (now == null ? '—' : now.toFixed(2)) + '"';
   return '<td class="num ocq-e ocq-e1"' + t + '>' + e.px.toFixed(2) + '</td>' +
     '<td class="num ocq-e ' + dcls + '"' + dt + '>' + (dv == null ? '—' : fmtChg(dv)) + '</td>' +
     '<td class="num ocq-e ' + ccls + '"' + t + '>' + (v.chgAmt == null ? '—' : fmtChg(v.chgAmt)) + '</td>' +
@@ -147,7 +200,7 @@ function _ocqCells(p) {
 
 // ── 排序 ──
 function _ocqVal(p, k) {
-  var code = String(p.code), e = _ocqEst[code];
+  var code = String(p.code), e = _ocqE(code);
   if (k === 'code') return String(code);
   var lv = (typeof liveCalc === 'function') ? liveCalc(p) : {};
   // 這三個不靠推估值，沒有推估的那幾檔照樣排得出來，所以放在 e 的檢查前面。
@@ -187,6 +240,27 @@ function _ocqSorted() {
   });
   return arr;
 }
+// ── 基準切換 ──
+// 兩邊在進頁時一起算好了，所以這裡只換讀哪一份再重畫，不重跑迴歸。
+function ocqSetSide(sd) {
+  if (sd !== 'sell' && sd !== 'buy') return;
+  if (sd === _ocqSide) return;
+  _ocqSide = sd;
+  try { localStorage.setItem(OCQ_SIDE_LS, sd); } catch (e) {}
+  renderOvChg();
+}
+function _ocqSideBtns() {
+  var mk = function (sd) {
+    var D = OCQ_SD[sd];
+    var tip = D.nm + '：' + D.q + '。這是' + D.end + '端，整張表的右半邊會比左邊的現價' + D.cmp +
+      '，那是定義造成的，不是算錯。' + D.layer;
+    return '<button type="button" class="ocq-sbtn' + (_ocqSide === sd ? ' on' : '') +
+      '" onclick="ocqSetSide(\'' + sd + '\')" title="' + tip.replace(/"/g, '&quot;') + '">' + D.btn + '</button>';
+  };
+  return '<span class="ocq-side"><span class="ocq-side-lb">基準</span>' +
+    mk('sell') + mk('buy') + '</span>';
+}
+
 function ocqSortCol(key) {
   _ocqSort = (_ocqSort === key + 'Desc') ? key + 'Asc' : key + 'Desc';
   try { localStorage.setItem(OCQ_SORT_LS, _ocqSort); } catch (e) {}
@@ -210,16 +284,16 @@ function _ocqTotHtml() {
     return '<span class="tt"' + (tip ? ' title="' + tip.replace(/"/g, '&quot;') + '"' : '') +
       '><span class="tt-lb">' + lb + '</span><span class="tt-v" style="color:' + c + '">' + v + '</span></span>';
   };
-  var h = '';
+  var h = '', SD = _ocqSd();
 
-  // 推估的兩個輸入擺最前面：費半那一條餵股票的掛賣參考，HYG 那一條決定債券取哪一邊的樣本。
+  // 推估的兩個輸入擺最前面：費半那一條餵股票的推估，HYG 那一條決定債券取哪一邊的樣本。
   var sx = (typeof _ovSoxLive !== 'undefined') ? _ovSoxLive : null;
   if (sx && sx.px > 0) {
     var stag = sx.at + (sx.open === true ? ' 盤中' : (sx.open === false ? ' 已收盤' : ''));
     h += tt('費半', sx.px.toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
       '<span class="tt-sub" style="color:' + cvar[colorClass(sx.r)] + '">' + fmtPct(sx.r) + '</span>' +
       '<span class="ocq-at">' + stag + '</span>', 'var(--text2)',
-      '費城半導體指數。股票那一邊的掛賣參考就是用隔夜的它與台指期夜盤推出來的。時刻是台北時間。');
+      '費城半導體指數。股票那一邊的' + SD.nm + '就是用隔夜的它與台指期夜盤推出來的。時刻是台北時間。');
   }
   var hy = (typeof _bsHyg !== 'undefined' && _bsHyg) ? _bsHyg.last : null;
   if (hy && hy.c > 0) {
@@ -260,12 +334,12 @@ function _ocqTotHtml() {
   var wpct = wtot > 0 ? wsum / wtot : null;
 
   h += tt('現值(含借)', curVal.toLocaleString('zh-TW'), 'var(--accent2)',
-    '全部持股（含借出）照掛賣參考算的現值。與頂欄那個現值同一個口徑，相減就是推估的那一段。');
+    '全部持股（含借出）照' + SD.nm + '算的現值。與頂欄那個現值同一個口徑，相減就是推估的那一段。');
   h += tt('損益', withDiv == null ? '—'
       : (withDiv >= 0 ? '+' : '') + withDiv.toLocaleString('zh-TW') +
         (wrate == null ? '' : '<span class="tt-sub">(' + (wrate > 0 ? '+' : '') + wrate.toFixed(2) + '%)</span>'),
     cvar[withDiv == null ? 'flat' : colorClass(withDiv)],
-    '含息：推估現值 − 原始成本 ＋ 已領配息。與頂欄的損益同一條式子，只有價格換成掛賣參考。');
+    '含息：推估現值 − 原始成本 ＋ 已領配息。與頂欄的損益同一條式子，只有價格換成' + SD.nm + '。');
   h += tt('漲跌', wpct == null ? '—' : fmtPct(wpct), cvar[wpct == null ? 'flat' : colorClass(wpct)],
     '以推估現值加權的漲跌幅。沒有推估值而用現價代入的那幾檔算成零變動，會把這個數字往下拉。');
 
@@ -273,12 +347,17 @@ function _ocqTotHtml() {
   if (fb) note.push(fb + ' 檔無推估，以現價代入');
   if (noPx) note.push(noPx + ' 檔連現價都沒有，未計入');
   if (_ocqAt) note.push('推估算於 ' + _ocqAt);
+  // 註記與切換鈕一起靠右：兩個都給 margin-left:auto 的話剩餘空間會被對半分，
+  // 註記會卡在中間，看起來像漏掉的一欄。
   return '<div class="ocq-tot">' + h +
-    (note.length ? '<span class="ocq-note">' + note.join('｜') + '</span>' : '') + '</div>';
+    '<span class="ocq-right">' +
+    (note.length ? '<span class="ocq-note">' + note.join('｜') + '</span>' : '') +
+    _ocqSideBtns() + '</span></div>';
 }
 
 // ── 畫面 ──
 function _ocqHead() {
+  var SD = _ocqSd();
   var dotOn = /^dot/.test(_ocqSort);
   var dotArrow = _ocqSort === 'dotAsc' ? '▲' : (_ocqSort === 'dotDesc' ? '▼' : '↕');
   return '<thead><tr>' +
@@ -299,13 +378,13 @@ function _ocqHead() {
     _ocqTh('含息獲利', 'prate') +
     // 推估區的第一欄改成價格本身：右邊那幾欄全是用它算出來的，先看到基準再看結果。
     // ocq-e1 是推估區的左框線，跟著搬到這一欄。
-    _ocqTh('※價格', 'epx', '掛賣參考價，右邊幾欄都是用它算的', 'ocq-e ocq-e1') +
+    _ocqTh('※價格', 'epx', SD.nm + '，右邊幾欄都是用它算的。' + SD.q, 'ocq-e ocq-e1') +
     // 名稱刻意不叫「價差」：左邊已經有一欄「差價」（現價 － 最後買入），
     // 兩個名字只差字序卻是不同的東西，同一列並排會誤讀。
-    _ocqTh('夜推差', 'ediff', '掛賣參考 － 現價', 'ocq-e') +
-    _ocqTh('※漲跌', 'eamt', '掛賣參考 － 昨收參考價', 'ocq-e') +
-    _ocqTh('※漲跌幅', 'echg', '（掛賣參考 － 昨收參考價）÷ 昨收參考價', 'ocq-e') +
-    '<th class="num ocq-e" title="掛賣參考 × 股數，稅費處理與左邊的現值一致">※現值</th>' +
+    _ocqTh('夜推差', 'ediff', SD.nm + ' － 現價', 'ocq-e') +
+    _ocqTh('※漲跌', 'eamt', SD.nm + ' － 昨收參考價', 'ocq-e') +
+    _ocqTh('※漲跌幅', 'echg', '（' + SD.nm + ' － 昨收參考價）÷ 昨收參考價', 'ocq-e') +
+    '<th class="num ocq-e" title="' + SD.nm + ' × 股數，稅費處理與左邊的現值一致">※現值</th>' +
     _ocqTh('※含息', 'epnl', '※現值 － 原始成本 ＋ 已領配息', 'ocq-e') +
     _ocqTh('※含息％', 'eprate', '※含息 ÷ 原始成本', 'ocq-e') +
     '</tr></thead>';
@@ -318,6 +397,7 @@ function renderOvChg() {
     box.innerHTML = '<div class="modal-loading">沒有持股，這一頁沒有東西可以算。</div>';
     return;
   }
+  var SD = _ocqSd();
   var rows = _ocqSorted().map(function (p) {
     var c = String(p.code);
     return '<tr id="ocq-tr-' + c + '">' + liveRowHtml(p) + _ocqCells(p) + '</tr>';
@@ -330,12 +410,14 @@ function renderOvChg() {
   box.innerHTML = _ocqTotHtml() +
     '<div class="inv-table-wrap wt-wrap"><table class="inv-table live-table ocq-table">' + _ocqHead() +
     '<tbody>' + rows + '</tbody></table></div>' +
-    '<div class="detail-note">※ 這一組是把現價換成<b>掛賣參考</b>之後重算的同一批數字。' +
-    '掛賣參考問的是「今天最高要漲到哪，掛在那裡才賣得掉」，是當日最高價的推估，<b>不是收盤的推估</b>，' +
-    '所以這五欄一定比左邊好看，不能當成「明天大概會變成這樣」。' +
-    'ETF 用夜推股票的掛賣參考；債券用夜推債券裡賣出成交率還過半的最高一檔；' +
+    '<div class="detail-note">※ 這一組是把現價換成<b>' + SD.nm + '</b>之後重算的同一批數字。' +
+    SD.nm + '問的是「' + SD.q + '」，是' + SD.what + '，<b>不是收盤的推估</b>，' +
+    '所以這幾欄一定比左邊' + SD.cmp + '，不能當成「明天大概會變成這樣」。' +
+    'ETF 用夜推股票的' + SD.nm + '；債券用夜推債券裡' +
+    (_ocqSide === 'sell' ? '賣出成交率還過半的最高一檔' : '買進成交率還過半的最低一檔') + '；' +
     '個股不推估，因為夜推的輸入是隔夜的指數與期貨，個股自己的消息不在裡面。' +
-    '推估在進頁時算一次，盤中不跟著每筆成交重算，要更新請按重新整理。</div>';
+    SD.layer +
+    '推估在進頁時算一次，兩個基準一起算好，切換不重算；盤中不跟著每筆成交重算，要更新請按重新整理。</div>';
   if (typeof rbStreakFill === 'function') rbStreakFill(box);
   // 這一頁二十二欄，視窗放不下時要讓表格自己橫捲：html/body 是 overflow-x: clip，
   // 不加 wt-scroll 的話右邊幾欄會直接被切掉看不到。
@@ -366,7 +448,7 @@ async function startOvChg(force) {
   var box = document.getElementById('wt-ovchg-wrap');
   if (!box) return;
   if (_ocqBusy) return;
-  if (!force && Object.keys(_ocqEst).length) { renderOvChg(); return; }
+  if (!force && (Object.keys(_ocqEst.sell).length || Object.keys(_ocqEst.buy).length)) { renderOvChg(); return; }
   _ocqBusy = true;
   var w = waitBegin(box, { key: 'ovchg', normalMs: 20000, label: '抓取夜盤與各檔日線' });
   var ok = true;
@@ -390,7 +472,7 @@ async function startOvChg(force) {
   renderOvChg();
 }
 
-// 不在夜推股票名單裡的持股（被動 ETF）要自己補日線，否則算不出掛賣參考。
+// 不在夜推股票名單裡的持股（被動 ETF）要自己補日線，否則兩個基準都算不出來。
 // 補進夜推自己那份序列快取裡，不動它的名單：名單是那一頁要畫哪幾張卡用的，
 // 多塞幾檔會讓那一頁長出使用者沒有要看的卡片。
 async function _ocqFillSeries() {

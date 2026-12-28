@@ -3728,8 +3728,20 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .ocq-tot::-webkit-scrollbar { height: 6px; }
 /* 費半與 HYG 後面的時刻／日期：壓到次要，它是「這個數字是哪一刻的」，不是數字本身 */
 .ocq-at { font-size: 11px; color: var(--text3); margin-left: 5px; }
-/* 代入與算出時刻的註記靠右，與前面的數字拉開 */
-.ocq-note { font-size: 11px; color: var(--text3); margin-left: auto; padding-left: 14px; white-space: nowrap; }
+/* 註記與基準切換鈕一起靠右。兩個各自 margin-left:auto 的話剩餘空間會被對半分，
+   註記會停在中間，看起來像漏掉的一欄，所以包成一組再推到底。 */
+.ocq-right { margin-left: auto; display: inline-flex; align-items: baseline; gap: 14px;
+  padding-left: 14px; white-space: nowrap; }
+.ocq-note { font-size: 11px; color: var(--text3); white-space: nowrap; }
+/* 基準切換：兩段式，不是單一顆按鈕。單顆的話標籤寫「掛買」會讀不出來那是現在的狀態
+   還是按下去會變成的狀態，兩段同時顯示就沒有這個歧義。 */
+.ocq-side { display: inline-flex; align-items: center; gap: 6px; }
+.ocq-side-lb { font-size: 12px; color: var(--text2); }
+.ocq-sbtn { background: transparent; border: 1px solid var(--border); color: var(--text2);
+  font-size: 12px; padding: 3px 12px; border-radius: 6px; cursor: pointer; font-family: var(--font); }
+.ocq-sbtn:hover { background: var(--bg2); }
+.ocq-sbtn.on { background: rgba(240,204,122,.14); border-color: rgba(240,204,122,.4);
+  color: var(--accent2); font-weight: 700; }
 /* 推估那五欄：整組壓一層暗底，與左邊的即時數字分開。
    不另外換字色：漲跌紅綠與含息的顏色在這五欄代表同一件事，換掉就要重學一次。 */
 .ocq-table th.ocq-e, .ocq-table td.ocq-e { background: rgba(0, 0, 0, .22); }
