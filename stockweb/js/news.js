@@ -538,7 +538,7 @@ function nvApplyTab() {
     if (b) b.classList.toggle('on', t === _nvTab);
   });
   // 趨勢分析進頁籤才抓：它要多花 2.3 秒，而且不是每次開新聞情勢都要看。
-  if (_nvTab === 'trend' && typeof trendEnter === 'function') trendEnter();
+  if (_nvTab === 'trend' && typeof ntrEnter === 'function') ntrEnter();
 }
 
 // ═════ 持股籌碼 ═════
