@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股利總管 Web</title>
-<link rel="stylesheet" href="css/app.css?v=578">
+<link rel="stylesheet" href="css/app.css?v=579">
 </head>
 <body>
 
@@ -465,6 +465,7 @@
       <button id="nv-tab-mkt" class="pv-tab" onclick="nvTab('mkt')">盤勢</button>
       <button id="nv-tab-pos" class="pv-tab" onclick="nvTab('pos')">位置與籌碼</button>
       <button id="nv-tab-news" class="pv-tab" onclick="nvTab('news')">新聞</button>
+      <button id="nv-tab-trend" class="pv-tab" onclick="nvTab('trend')">趨勢分析</button>
     </div>
     <!-- 頁籤靠左、排在「重新抓取」下方；各區塊加框區隔 -->
     <div id="nv-mkt">
@@ -478,6 +479,15 @@
     </div>
     <div id="nv-news">
       <div id="news-list" class="news-list"></div>
+    </div>
+    <!-- 趨勢分析：鉅亨標籤頁，投顧主張，刻意不併進上面那顆 AI 分析 Prompt -->
+    <div id="nv-trend">
+      <div class="tr-toolbar">
+        <button class="btn-query" onclick="ntrLoad()">↻ 重新抓取</button>
+        <button class="btn-query" onclick="ntrShowPrompt()">🤖 產生趨勢彙整 Prompt</button>
+        <span id="ntr-info" style="font-size:13px;color:var(--text2)"></span>
+      </div>
+      <div id="ntr-list" class="news-list"></div>
     </div>
   </div>
 
@@ -582,7 +592,8 @@
 <script src="js/ovcard.js?v=43"></script>
 <script src="js/ovbond.js?v=35"></script>
 <script src="js/ovchg.js?v=9"></script>
-<script src="js/news.js?v=106"></script>
+<script src="js/news.js?v=107"></script>
+<script src="js/newstrend.js?v=1"></script>
 <script src="js/price-alert.js?v=5"></script>
 <script src="js/remind.js?v=13"></script>
 <script src="js/trend.js?v=37"></script>

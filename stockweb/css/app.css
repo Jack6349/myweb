@@ -4084,3 +4084,19 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .swev-opt-l li { margin-bottom: 7px; }
 .swev-opt-l li { font-size: 13px; color: var(--text); line-height: 1.8; margin-bottom: 2px; }
 .swev-opt-l li b { color: var(--text2); font-weight: 600; }
+
+/* ── 趨勢分析頁籤 ──────────────────────────────────────────────
+   子分類篩選用兩段式按鈕，跟夜推那邊的基準切換同一個做法：
+   亮起來的是現在顯示中的，暗的是被關掉的，不會讀不出來按下去會變成什麼。 */
+.ntr-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 10px; }
+.ntr-chip { background: transparent; border: 1px solid var(--border); color: var(--text3);
+  font-size: 12px; padding: 3px 10px; border-radius: 6px; cursor: pointer; font-family: var(--font); }
+.ntr-chip:hover { background: var(--bg2); }
+.ntr-chip.on { background: rgba(240,204,122,.14); border-color: rgba(240,204,122,.4);
+  color: var(--accent2); }
+/* 標題、摘要、標籤疊成一欄：摘要兩行就夠判斷要不要點進去，再長會把一頁撐成三則。 */
+.ntr-row { align-items: flex-start; padding: 9px 4px; }
+.ntr-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ntr-sum { color: var(--text3); font-size: 12px; line-height: 1.55;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ntr-tags { color: var(--text3); font-size: 11px; opacity: .75; }

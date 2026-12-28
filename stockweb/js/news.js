@@ -526,17 +526,19 @@ var _nvTab = (function () {
   return 'mkt';
 })();
 function nvTab(k) {
-  _nvTab = /^(mkt|pos|news)$/.test(k) ? k : 'mkt';
+  _nvTab = /^(mkt|pos|news|trend)$/.test(k) ? k : 'mkt';
   try { localStorage.setItem(NV_TAB_LS, _nvTab); } catch (e) {}
   nvApplyTab();
 }
 function nvApplyTab() {
-  ['mkt', 'pos', 'news'].forEach(function (t) {
+  ['mkt', 'pos', 'news', 'trend'].forEach(function (t) {
     var pane = document.getElementById('nv-' + t);
     if (pane) pane.style.display = (t === _nvTab) ? '' : 'none';
     var b = document.getElementById('nv-tab-' + t);
     if (b) b.classList.toggle('on', t === _nvTab);
   });
+  // 趨勢分析進頁籤才抓：它要多花 2.3 秒，而且不是每次開新聞情勢都要看。
+  if (_nvTab === 'trend' && typeof trendEnter === 'function') trendEnter();
 }
 
 // ═════ 持股籌碼 ═════

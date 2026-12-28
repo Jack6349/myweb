@@ -1,0 +1,291 @@
+// 股利總管 Web — 新聞情勢／趨勢分析頁籤
+//
+// 注意：另有一支 trend.js 是「趨勢評估」那一頁（均線排列、52 週位置），跟這裡無關。
+// 兩頁名字只差一個字，所以這一支的所有名稱一律用 ntr 開頭，不跟那邊共用任何名字。
+//
+// 來源：鉅亨網「趨勢分析」標籤頁。這一頁跟現有兩條鉅亨來源不同性質：
+// 那兩條是新聞，這一批是投顧的主張，帶推薦立場，所以刻意不併進原本那份
+// AI 分析 Prompt，自己出一份，並在 Prompt 裡要求 AI 把這個性質講出來。
+//
+// 2026-12-28 實測，三件決定這一頁能做到什麼的事實：
+//   1. 這一頁是伺服器直出，不靠瀏覽器跑 JavaScript，所以經既有中繼站就能原封拿回，
+//      2.3 秒、一次 20 則。但翻頁拿回來的是同一批（?page=2 與第一頁重複率 100%），
+//      所以這一頁永遠只代表最新 20 則，頁面自己標的日期區間拿不滿。
+//   2. 清單只有月日，沒有時分。現有新聞頁的「近 24 小時」在這裡切不了，
+//      精確時間要進到單篇內文才有（內文抓回來之後才補上）。
+//   3. 清單上的投顧名稱與個股標籤在伺服器直出的版本裡是空的（那一段由瀏覽器後補），
+//      所以標籤也只能從單篇內文附帶的關鍵字欄位取。
+//
+// 鉅亨的樣式名稱（vz33yyb、tq25i3w 之類）是每次改版重新產生的亂碼，不能當定位依據。
+// 改用連結本身定位，再往上找同一則的區塊，版型小改不會壞。
+var NTR_TAG = '趨勢分析';
+var NTR_URL = 'https://news.cnyes.com/tag/' + encodeURIComponent(NTR_TAG);
+
+// 每篇內文取用上限。實測單篇全文約 900～1,500 字，取 1,500 的話絕大多數是自然結束、
+// 不是被切斷。20 篇合計約 2 萬字，貼得進多數 AI 對話。
+var NTR_BODY_MAX = 1500;
+var NTR_BODY_PAR = 6;        // 同時抓幾篇，與新聞頁同一個值
+
+var _ntrItems = [];          // {id, link, date, cat, title, summary, body, ok, at, tags}
+var _ntrLoaded = false;      // 進過這個頁籤沒有
+var _ntrBusy = false;
+var _ntrErr = '';
+var _ntrCatOff = {};         // 被關掉的子分類
+
+// ── 抓清單 ───────────────────────────────────────────────────────
+function _ntrParse(html) {
+  var doc = new DOMParser().parseFromString(html, 'text/html');
+  var out = [], seen = {};
+  Array.from(doc.querySelectorAll('a[href*="/news/id/"]')).forEach(function (a) {
+    var href = (a.getAttribute('href') || '').split('?')[0];
+    var m = href.match(/\/news\/id\/(\d+)/);
+    if (!m || seen[m[1]]) return;
+    var li = a.closest('li') || a.parentElement;
+    if (!li) return;
+    var tEl = li.querySelector('time');
+    var inner = a.querySelector('p[title]');
+    var title = (inner && inner.getAttribute('title')) || (a.textContent || '').replace(/\s+/g, ' ').trim();
+    if (title.length < 6) return;
+    // 摘要是這一則底下、不含 <time> 的最後一個 <p>。用位置而不是樣式名稱認。
+    var sum = '';
+    Array.from(li.children).forEach(function (el) {
+      if (el.tagName === 'P' && !el.querySelector('time')) {
+        var s = (el.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+        if (s.length > sum.length) sum = s;
+      }
+    });
+    seen[m[1]] = 1;
+    out.push({
+      id: m[1],
+      link: 'https://news.cnyes.com/news/id/' + m[1],
+      date: tEl ? (tEl.textContent || '').trim() : '',
+      cat: (tEl && tEl.nextElementSibling) ? (tEl.nextElementSibling.textContent || '').trim() : '',
+      title: title, summary: sum,
+      body: '', ok: false, at: '', tags: []
+    });
+  });
+  return out;
+}
+
+async function ntrLoad() {
+  if (_ntrBusy) return;
+  _ntrBusy = true;
+  _ntrErr = '';
+  var listEl = document.getElementById('ntr-list');
+  if (listEl) listEl.innerHTML = '<div class="modal-loading">抓取趨勢分析中…</div>';
+  try {
+    var r = await fetch(NEWS_GAS_URL + '?urltext=' + encodeURIComponent(NTR_URL));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var items = _ntrParse(await r.text());
+    // 0 則不等於今天沒文章：這個標籤每天都有十幾則。0 則幾乎一定是版型改了，
+    // 認不到清單。這裡要講出來，不要顯示一片空白讓人以為是沒新聞。
+    if (!items.length) throw new Error('清單解析不到任何一則，來源版型可能已變更');
+    _ntrItems = items;
+    _ntrLoaded = true;
+  } catch (e) {
+    _ntrErr = String((e && e.message) || e);
+    hush('ntrend', e);
+  }
+  _ntrBusy = false;
+  ntrRender();
+}
+
+// ── 抓內文 ───────────────────────────────────────────────────────
+// 內文、精確發布時間、關鍵字標籤都在同一份內嵌 JSON 裡，一次抓齊。
+function _ntrExtract(html) {
+  var res = { text: '', at: '', tags: [] };
+  var re = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g, m;
+  while ((m = re.exec(html))) {
+    var j;
+    try { j = JSON.parse(m[1]); } catch (e) { continue; }
+    var arr = (j && j['@graph']) ? j['@graph'] : [j];
+    for (var i = 0; i < arr.length; i++) {
+      var n = arr[i];
+      if (!n || typeof n !== 'object') continue;
+      if (n.datePublished && !res.at) res.at = String(n.datePublished);
+      if (n.keywords && !res.tags.length) {
+        res.tags = (Array.isArray(n.keywords) ? n.keywords : String(n.keywords).split(','))
+          .map(function (x) { return String(x).trim(); }).filter(Boolean).slice(0, 20);
+      }
+      if (n.articleBody && !res.text) res.text = String(n.articleBody).trim();
+    }
+  }
+  return res;
+}
+
+async function _ntrFetchBody(it) {
+  if (it.ok) return;
+  try {
+    var r = await fetch(NEWS_GAS_URL + '?urltext=' + encodeURIComponent(it.link));
+    if (!r.ok) return;
+    var x = _ntrExtract(await r.text());
+    if (x.at) it.at = x.at;
+    if (x.tags.length) it.tags = x.tags;
+    var t = x.text;
+    if (t && t.length >= 40) {
+      it.body = (t.length > NTR_BODY_MAX) ? (t.slice(0, NTR_BODY_MAX) + '…（後略）') : t;
+      it.ok = true;
+    }
+  } catch (e) { hush('ntrend', e); }
+}
+
+async function ntrFetchBodies(onProgress) {
+  var todo = _ntrItems.slice();
+  var done = 0;
+  for (var i = 0; i < todo.length; i += NTR_BODY_PAR) {
+    var batch = todo.slice(i, i + NTR_BODY_PAR);
+    await Promise.all(batch.map(function (it) { return _ntrFetchBody(it); }));
+    done += batch.length;
+    if (onProgress) onProgress(done, todo.length);
+  }
+  return { total: todo.length, ok: todo.filter(function (x) { return x.ok; }).length };
+}
+
+// ── 畫面 ─────────────────────────────────────────────────────────
+function ntrCatToggle(c) {
+  if (_ntrCatOff[c]) delete _ntrCatOff[c]; else _ntrCatOff[c] = 1;
+  ntrRender();
+}
+function _ntrShown() {
+  return _ntrItems.filter(function (x) { return !_ntrCatOff[x.cat || '其他']; });
+}
+
+function ntrRender() {
+  var listEl = document.getElementById('ntr-list');
+  var infoEl = document.getElementById('ntr-info');
+  if (!listEl) return;
+  if (_ntrErr) {
+    listEl.innerHTML = '<div class="modal-loading">抓不到趨勢分析：' + _ntrErr + '</div>';
+    if (infoEl) infoEl.textContent = '';
+    return;
+  }
+  if (!_ntrItems.length) {
+    listEl.innerHTML = '<div class="modal-loading">尚未抓取</div>';
+    return;
+  }
+  var cats = {}, order = [];
+  _ntrItems.forEach(function (x) {
+    var c = x.cat || '其他';
+    if (!cats[c]) { cats[c] = 0; order.push(c); }
+    cats[c]++;
+  });
+  var chips = order.map(function (c) {
+    return '<button type="button" class="ntr-chip' + (_ntrCatOff[c] ? '' : ' on') +
+      '" onclick="ntrCatToggle(' + JSON.stringify(c).replace(/"/g, '&quot;') + ')">' +
+      c + ' ' + cats[c] + '</button>';
+  }).join('');
+  var shown = _ntrShown();
+  var okN = _ntrItems.filter(function (x) { return x.ok; }).length;
+  if (infoEl) {
+    infoEl.textContent = '最新 ' + _ntrItems.length + ' 則' +
+      (shown.length === _ntrItems.length ? '' : '（顯示 ' + shown.length + ' 則）') +
+      (okN ? '｜已取內文 ' + okN + ' 則' : '');
+  }
+  listEl.innerHTML = '<div class="ntr-chips">' + chips + '</div>' +
+    shown.map(function (x) {
+      var hm = x.at ? (' ' + String(x.at).slice(11, 16)) : '';
+      return '<div class="news-row ntr-row">' +
+        '<span class="news-time">' + x.date + hm + '</span>' +
+        '<span class="news-src">' + (x.cat || '其他') + '</span>' +
+        '<span class="ntr-main">' +
+          '<a class="news-title" href="' + x.link + '" target="_blank" rel="noopener">' + x.title + '</a>' +
+          (x.summary ? '<span class="ntr-sum">' + x.summary + '</span>' : '') +
+          (x.tags.length ? '<span class="ntr-tags">' + x.tags.slice(0, 8).join('・') + '</span>' : '') +
+        '</span>' +
+      '</div>';
+    }).join('');
+}
+
+// 進頁籤才抓：它要多花 2.3 秒，而且不是每次開新聞情勢都要看。
+function ntrEnter() {
+  if (!_ntrLoaded && !_ntrBusy) ntrLoad();
+  else ntrRender();
+}
+
+// ── 趨勢彙整 Prompt ──────────────────────────────────────────────
+//
+// 為什麼跟原本那份分開：原本那份吃的是新聞，問的是「發生了什麼、對部位有什麼影響」。
+// 這一批是投顧的主張，問的是「誰在主張什麼、依據是什麼、彼此差在哪」。
+// 併成一份的話，20 篇帶推薦立場的文章會把新聞那邊的事實基礎灌票。
+//
+// 為什麼內文與連結兩樣都給：使用者的要求是讓 AI 自己去讀這 20 篇。實務上多數 AI 對話
+// 沒有連外讀取能力，只給連結它會自己編內容，或直接回答讀不到。而本機本來就抓得到內文。
+// 兩樣都給：有連外能力的自己去核對全文，沒有的照樣有內文可讀，兩種情況都不會空手。
+//
+// 為什麼要求 AI 自己講出資料限制：這 20 篇全是投顧文章，沒有反方的法人或學術研究，
+// 而且只涵蓋最近兩三天。不要求它講，它會把這批材料的共識寫成市場全貌。
+function ntrBuildPrompt() {
+  var items = _ntrShown();
+  var now = new Date();
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  var stamp = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) +
+    ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+  var okN = items.filter(function (x) { return x.ok; }).length;
+
+  var p = '';
+  p += '# 趨勢分析彙整\n\n';
+  p += '產生時間：' + stamp + '（台北）\n';
+  p += '材料：鉅亨網「趨勢分析」標籤頁最新 ' + items.length + ' 篇，其中 ' + okN + ' 篇附內文。\n\n';
+
+  p += '## 這批材料是什麼\n\n';
+  p += '全部是投資顧問、投信與財經媒體專欄的「主張」，不是新聞事實報導。作者多數有推薦立場，';
+  p += '文章本身就是行銷素材的一部分。請把每一句判斷當作「某某人這樣主張」，不要當作已確認的事實。\n\n';
+  p += '每一篇下面附有原文連結。如果你有連外讀取能力，請自己打開連結讀全文再彙整；';
+  p += '沒有的話就用下面附的內文，內文每篇上限 ' + NTR_BODY_MAX + ' 字，超過的標註「（後略）」。\n\n';
+
+  p += '## 要你產出什麼\n\n';
+  p += '依序寫以下六節。每一節的每一條結論後面都要標出處是第幾篇，格式如「（#3、#11）」。\n\n';
+  p += '1. **共識**：哪些判斷是多數篇都講的。每一條要寫出各篇給的依據是什麼；';
+  p += '如果某一篇只有結論沒有依據，單獨標出來，不要讓它灌進共識的票數。\n';
+  p += '2. **分歧**：同一件事上誰看多、誰看空。重點不是比數，是分歧點落在哪個環節：';
+  p += '是對事實的認知不同（例如對同一份數據的解讀），還是認知相同但推論不同。兩者要分開講。\n';
+  p += '3. **時間尺度**：分成短線（封關到元月）、中期（第一季）、長期（2027 全年）三段。';
+  p += '同一個題材在不同尺度上的說法常常相反，不要壓成一個結論。某個尺度沒有人談就寫沒有人談。\n';
+  p += '4. **被點名的族群與個股**：列出被提到的標的，各被幾篇提到，以及是被當作買進標的還是風險來源。';
+  p += '同一檔同時出現在兩邊的話要標出來。\n';
+  p += '5. **論述品質**：哪幾篇是有機制的（講得出為什麼會這樣、因果鏈完整），';
+  p += '哪幾篇只是把現象重述一遍加上結論。直接點名篇號。\n';
+  p += '6. **這批材料不能告訴你什麼**：寫出這份彙整的邊界。至少要涵蓋：';
+  p += '材料全是帶推薦立場的投顧文章、沒有反方的法人或學術研究、時間只涵蓋最近兩三天、';
+  p += '只有 20 篇且是依標籤抓取不是依重要性。\n\n';
+  p += '不要給買賣建議，不要給傾向。把各方主張與依據整理清楚就停。\n\n';
+  p += '---\n\n';
+  p += '## 原文\n\n';
+
+  items.forEach(function (x, i) {
+    p += '### #' + (i + 1) + '　' + x.title + '\n';
+    p += '- 日期：' + x.date + (x.at ? '（' + x.at + '）' : '') + '\n';
+    p += '- 分類：' + (x.cat || '其他') + '\n';
+    p += '- 連結：' + x.link + '\n';
+    if (x.tags.length) p += '- 標籤：' + x.tags.join('、') + '\n';
+    p += '\n';
+    if (x.ok) p += x.body + '\n\n';
+    else p += '（內文未取得，只有以下摘要）\n' + (x.summary || '（無摘要）') + '\n\n';
+  });
+
+  return p;
+}
+
+async function ntrShowPrompt() {
+  if (!_ntrItems.length) { alert('尚無趨勢分析資料，請先重新抓取'); return; }
+  var modal = document.getElementById('detail-modal');
+  var body = document.getElementById('detail-body');
+  var title = document.getElementById('detail-title');
+  title.textContent = '趨勢彙整 Prompt（貼到 AI 對話使用）';
+  body.innerHTML = '<div class="modal-loading">產生中…</div>';
+  modal.style.display = 'flex';
+  var el = body.querySelector('.modal-loading');
+  await ntrFetchBodies(function (d, t) {
+    if (el) el.textContent = '抓取內文 ' + d + '／' + t + '…';
+  });
+  ntrRender();   // 內文抓回來的同時補上精確時間與標籤，清單要跟著更新
+  if (el) el.textContent = '組裝 prompt…';
+  var prompt = ntrBuildPrompt();
+  body.innerHTML =
+    '<div style="display:flex;gap:10px;margin-bottom:10px">' +
+      '<button class="btn-query" onclick="copyNewsPrompt()">📋 複製全文</button>' +
+      '<span id="news-copy-msg" style="font-size:13px;color:var(--text2);align-self:center"></span>' +
+    '</div>' +
+    '<textarea id="news-prompt-text" class="news-prompt-ta" readonly></textarea>';
+  document.getElementById('news-prompt-text').value = prompt;
+}
