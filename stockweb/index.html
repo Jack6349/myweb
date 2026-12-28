@@ -456,7 +456,9 @@
 
   <!-- 新聞情勢畫面 -->
   <div id="news-view" style="display:none">
-    <div class="tr-toolbar">
+    <!-- 這一排只對「盤勢／位置與籌碼／新聞」三個頁籤有效；切到趨勢分析時隱藏，
+         那一頁有自己的抓取與 Prompt 按鈕，兩排並排會讓人按錯。 -->
+    <div class="tr-toolbar" id="news-toolbar">
       <button class="btn-query" onclick="loadNews()">↻ 重新抓取</button>
       <button class="btn-query" onclick="showNewsPrompt()">🤖 產生 AI 分析 Prompt</button>
       <span id="news-info" style="font-size:13px;color:var(--text2)"></span>
@@ -592,7 +594,7 @@
 <script src="js/ovcard.js?v=43"></script>
 <script src="js/ovbond.js?v=35"></script>
 <script src="js/ovchg.js?v=9"></script>
-<script src="js/news.js?v=108"></script>
+<script src="js/news.js?v=109"></script>
 <script src="js/newstrend.js?v=2"></script>
 <script src="js/price-alert.js?v=5"></script>
 <script src="js/remind.js?v=13"></script>
