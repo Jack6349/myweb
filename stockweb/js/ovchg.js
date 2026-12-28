@@ -308,7 +308,7 @@ function _ocqTotHtml() {
   Object.keys(_sharesMap || {}).forEach(function (code) {
     var sh = _sharesMap[code];
     if (!sh) return;
-    var e = _ocqEst[code];
+    var e = _ocqE(code);
     var r = _rows[code], c = _contracts[code];
     var live = (r && r.close != null) ? r.close : null;
     if (live == null) {
