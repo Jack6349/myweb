@@ -336,6 +336,7 @@ var _wtOpen = null;   // 目前展開明細的代號（一次一列）
 // 寬度取決於視窗大小與清單內容（雙月配要列六個月份，比季配長），兩者都會變，
 // 所以每次渲染與每次改變視窗大小都重量一次。
 function wtFreqFit() {
+  wtShellFit();
   var w = document.querySelector('#watch-wrap .wt-wrap');
   if (!w) return;
   var t = w.querySelector('table');
@@ -616,7 +617,41 @@ function wtShowTab(tab) {
   // 換股評估：資料是靜態檔（data/sector-hist.json），一次抓完不走代理，進頁就讀
   else if (tab === 'swev') { if (typeof startSwapEv === 'function') startSwapEv(false); }
   else renderWatch();
+  wtShellFit();
+  wtShellWatch();
 }
+
+// 子頁籤各自的捲動區：這一塊以上全部固定不動，捲的是這一塊。
+// 沒列進來的四個子頁籤（衛星評比、持股評比、重疊矩陣、換股評估）是多張表格，
+// 挑其中一張當捲動區，其餘會被釘在底下不能捲，比現在更難讀，所以維持整頁捲動。
+var WT_SHELL_SEL = {
+  list:   '#watch-wrap .wt-wrap',
+  near:   '#wt-near-wrap .wt-wrap',
+  bond:   '#wt-bond-wrap .wt-wrap',
+  act:    '#wt-act-wrap .wt-wrap',
+  screen: '#wt-screen-wrap > .inv-table-wrap',
+  'new':  '#wt-new-wrap > .inv-table-wrap',
+  ovchg:  '#wt-ovchg-wrap > .inv-table-wrap'
+};
+function wtShellFit() {
+  var sel = WT_SHELL_SEL[_wtTab];
+  if (sel && typeof pgShellFit === 'function') pgShellFit('watch-view', sel);
+}
+// 各子頁籤的資料是分批回來的（夜盤、日線、指標欄），表格長出來、上面的統計列才填好，
+// 捲動區的高度都要跟著重算。只盯內容增減，不盯屬性：量完要寫回高度，
+// 盯屬性會變成自己觸發自己。
+var _wtShellObs = null, _wtShellPend = 0;
+function wtShellWatch() {
+  if (_wtShellObs || typeof MutationObserver === 'undefined') return;
+  var view = document.getElementById('watch-view');
+  if (!view) return;
+  _wtShellObs = new MutationObserver(function () {
+    if (_wtShellPend) return;
+    _wtShellPend = setTimeout(function () { _wtShellPend = 0; wtShellFit(); }, 80);
+  });
+  _wtShellObs.observe(view, { childList: true, subtree: true });
+}
+window.addEventListener('resize', function () { wtShellFit(); });
 
 // 指標欄的背景補資料（排名、填息、內扣、配息頻率）。
 // 填息要逐檔抓日線，主動式 36 檔第一次進頁約一分鐘，之後當日快取。
