@@ -92,7 +92,10 @@ async function startAlerts() {
       // 趨勢徽章自己一欄，與持股庫存、即時持股、成分股曝險同一個做法。
       '<td class="inv-st-cell">'
         + (price != null && typeof rbStreakSlot === 'function' ? rbStreakSlot(code) : '') + '</td>' +
-      '<td class="inv-name">' + ((c && c.name) || names[code] || '') + '</td>' +
+      // 名稱後面的配息頻率／月份：與持股庫存同一支 _invFreqTag，括號內容完全一致。
+      // 配息紀錄尚未載入時它回空字串並自己去背景載，載完由 alFreqFill 補回這一格。
+      '<td class="inv-name" data-freq-code="' + code + '">' + ((c && c.name) || names[code] || '') +
+        (typeof _invFreqTag === 'function' ? _invFreqTag(code) : '') + '</td>' +
       costCellHtml(m ? m.avg : p.price, price) +
       '<td class="num">' + (price != null ? '<span class="rb-bpx">' + price.toFixed(2) + '</span>' : '—') + '</td>' +
       '<td class="num ' + (wrate == null ? 'flat' : (wrate >= 0 ? 'up' : 'down')) + '"' +
@@ -115,4 +118,18 @@ async function startAlerts() {
     '</dl></div>';
   wrap.innerHTML = html;
   if (typeof rbStreakFill === 'function') rbStreakFill(wrap);
+}
+
+// 配息紀錄是背景載入的，第一次畫表時多半還沒到。持股庫存那邊的做法是載完重繪整張表，
+// 這一頁不能照抄：每一列都有停利價／停損價／買進價三個輸入框，整張重繪會把正在輸入的
+// 那一格連同游標一起換掉。所以只補名稱那一格，其餘 DOM 不動，與趨勢徽章的回填同一套。
+// 由 _invEnsureDiv 載入完成時呼叫；已經有標籤的格子跳過，重複呼叫不會疊出兩個括號。
+function alFreqFill() {
+  if (typeof _invFreqTag !== 'function') return;
+  var tds = document.querySelectorAll('#al-wrap td.inv-name[data-freq-code]');
+  for (var i = 0; i < tds.length; i++) {
+    if (tds[i].querySelector('.inv-freq')) continue;
+    var tag = _invFreqTag(tds[i].getAttribute('data-freq-code'));
+    if (tag) tds[i].insertAdjacentHTML('beforeend', tag);
+  }
 }

@@ -548,6 +548,9 @@ function _invEnsureDiv() {
   startDividendEst(false).catch(function (e) { hush('inventory', e); }).then(function () {
     _invDivLoading = false;
     if (document.getElementById('inv-tbody') && document.getElementById('inv-tbody').children.length) renderInvTable();
+    // 停損停利頁也用同一份配息紀錄標名稱後面的頻率／月份。那一頁不能整張重繪
+    // （每列有輸入框，重繪會打斷正在輸入的那一格），所以呼叫它自己的回填。
+    if (typeof alFreqFill === 'function') alFreqFill();
   });
 }
 
