@@ -750,8 +750,18 @@ function invShellFit() {
   // （實測 .main-area 的 padding-bottom 10px），不扣掉頁面就還能捲那幾 px，
   // 而頁面一捲，容器跟著往上跑，表頭又會動 —— 正是這次要修掉的毛病。
   // 剩多少不預先推算：量出來多少就扣多少，外層的留白日後改了也不用跟著改這裡。
-  var over = document.documentElement.scrollHeight - window.innerHeight;
+  var over = _shellSpill();
   if (over > 0) w.style.setProperty('--inv-shell-h', Math.max(240, h - over) + 'px');
+}
+
+// 頁面到底多出多少高度。scrollHeight 是整數，差不到 1px 的溢出它看不見，
+// 但那不到 1px 照樣讓頁面捲得動，一捲表頭就跟著動（實測即時持股差 1px）。
+// 所以同時量 body 的實際下緣（帶小數），取較大的一個並無條件進位。
+function _shellSpill() {
+  var a = document.documentElement.scrollHeight - window.innerHeight;
+  var b = document.body.getBoundingClientRect().bottom + window.scrollY - window.innerHeight;
+  var over = Math.max(a, b);
+  return over > 0.01 ? Math.ceil(over) : 0;
 }
 // 合計列的高度會自己變（含稅費切換、數字變長換行、抽屜展開），不只有改變視窗大小。
 // 用 ResizeObserver 盯著它，變了就重量一次，不靠呼叫端記得。
@@ -781,7 +791,7 @@ function pgShellFit(viewId, sel) {
   box.style.setProperty('--pg-shell-h', h + 'px');
   // 外層容器自己的下留白會讓頁面還能捲那幾 px，一捲這一塊就跟著上移，表頭又會動。
   // 量出來多少扣多少，與持股庫存同一個做法。
-  var over = document.documentElement.scrollHeight - window.innerHeight;
+  var over = _shellSpill();
   if (over > 0) box.style.setProperty('--pg-shell-h', Math.max(240, h - over) + 'px');
 }
 // 哪一頁在前面就重量哪一頁，不必每一頁各掛一個監聽
