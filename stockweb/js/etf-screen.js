@@ -1667,6 +1667,7 @@ function wtFitWrap() {
 // 順序要緊：先決定表格要不要捲動（會改變容器的可視寬），
 // 等版面重排完再量明細的寬度，否則量到的是舊值。
 function wtRefit() {
+  if (typeof wtFreqFit === 'function') wtFreqFit();   // 視窗變寬變窄，配息頻率放不放得下會跟著變
   if (typeof wtFitWrap === 'function') wtFitWrap();
   setTimeout(function () {
     document.querySelectorAll('.es-detail').forEach(function (d) { var sl = d.closest('.es-dslot'); if (sl) _esFitDetail(sl, d); });

@@ -284,7 +284,7 @@ function renderWatch() {
   // 6：〔細／成〕｜代號｜趨勢｜現價｜漲跌｜移除（成份股與明細併成一格之後少一欄）
   var ncol = 6 + ((typeof ES_WCOLS !== 'undefined') ? ES_WCOLS.length : 0);
   _wtSorted(list).forEach(function (code) {
-    h += '<tr id="wt-tr-' + code + '" class="es-row' + (_wtOpen === code ? ' es-row-open' : '') + '" onclick="wtRowClick(event,\'' + code + '\')">' + _wtRowHtml(code) + '</tr>';
+    h += '<tr id="wt-tr-' + code + '" class="es-row' + (_wtOpen === code ? ' es-row-open' : '') + '" onclick="wtRowClick(event,\'' + code + '\')">' + _wtRowHtml(code, { freq: true }) + '</tr>';
     if (_wtOpen === code) h += '<tr class="es-drow"><td colspan="' + ncol + '" class="es-dslot" data-code="' + code + '"></td></tr>';
   });
   h += '</tbody></table></div>' +
@@ -324,10 +324,26 @@ function renderWatch() {
   if (keep) keep.remove();
   wrap.innerHTML = h;
   if (typeof rbStreakFill === 'function') rbStreakFill(wrap);
+  wtFreqFit();                                        // 配息頻率撐不下就收起來，要在決定捲動之前
   if (typeof wtFitWrap === 'function') wtFitWrap();   // 先定表格要不要捲動，明細才量得到正確的可視寬
   if (typeof esMountDetail === 'function') esMountDetail(wrap.querySelector('.es-dslot'), keep);
 }
 var _wtOpen = null;   // 目前展開明細的代號（一次一列）
+// 代號後面的配息頻率：放得下才顯示。
+// 這張表當初就是為了不橫向捲動才把名稱欄拿掉的，標籤如果又把它撐出捲軸，
+// 等於把省下來的寬度吐回去。所以不預先判斷，直接量：先讓標籤出現、拿掉捲動樣式，
+// 量到表格比容器寬就把標籤收起來。用 class 收合不刪節點，視窗拉寬後會自己回來。
+// 寬度取決於視窗大小與清單內容（雙月配要列六個月份，比季配長），兩者都會變，
+// 所以每次渲染與每次改變視窗大小都重量一次。
+function wtFreqFit() {
+  var w = document.querySelector('#watch-wrap .wt-wrap');
+  if (!w) return;
+  var t = w.querySelector('table');
+  if (!t) return;
+  w.classList.remove('wt-scroll', 'wt-nofreq');
+  if (t.scrollWidth > w.clientWidth + 1) w.classList.add('wt-nofreq');
+}
+
 function wtToggleDetail(code) { _wtOpen = (_wtOpen === code) ? null : code; renderWatch(); }
 function wtRowClick(ev, code) {
   if (ev && ev.target && ev.target.closest('button, a, input, .code-link')) return;
@@ -446,7 +462,12 @@ function _wtRowHtml(code, opt) {
       + '</td>' +
     '<td class="inv-code' + (lim ? ' lim-' + lim : '') + '">' + _wtHeldTag(code)
       + '<span class="code-link" title="' + (name ? name.replace(/"/g, '&quot;') + '（點代號看線圖）' : '看線圖') + '" onclick="openChartPop(\'' + code + '\')">' + code + '</span>'
-      + (opt.codeTail || '') + '</td>' +
+      + (opt.codeTail || '')
+      // 配息頻率／月份接在代號後面（與持股庫存同一支，括號內容一致）。
+      // 這張表沒有名稱欄，當初就是為了不橫向捲動才拿掉的，所以標籤掛在代號格，
+      // 而且只有主表要（opt.freq）；近期關注那張表的代號格已經有買賣標記。
+      // 掛上去之後會不會撐出橫向捲軸，交給 wtFreqFit 量完決定，不在這裡猜。
+      + (opt.freq && typeof _invFreqTag === 'function' ? _invFreqTag(code) : '') + '</td>' +
     // 徽章用精簡版（不帶天數，22px）：這幾張表當初是砲了不橫向捲動才挤出來的，
     // 完整版 34px 會超出容器。天數收到提示裡。
     '<td class="inv-st-cell">'

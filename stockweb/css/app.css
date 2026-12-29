@@ -1332,6 +1332,9 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
    表格比容器寬才會加 wt-scroll（見 wtFitWrap），所以欄位一變多就會觸發。
    這種情況下容器沒有高度上限、不會垂直捲動，黏不黏沒差，歸零就對了。 */
 .wt-wrap.wt-scroll > .inv-table > thead > tr > th { top: 0; }
+/* 關注清單主表：代號後面的配息頻率放不下就收起來（量測見 wtFreqFit）。
+   用收合不用刪節點，視窗拉寬之後同一批節點直接再出現，不必重畫整張表。 */
+.wt-wrap.wt-nofreq > .inv-table > tbody > tr > td.inv-code .inv-freq { display: none; }
 
 /* 關注股票：頁籤內工具列 */
 .wt-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text2); margin-bottom: 10px; }
