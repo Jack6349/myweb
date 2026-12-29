@@ -3757,7 +3757,14 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
   color: var(--accent2); font-weight: 700; }
 /* 推估那五欄：整組壓一層暗底，與左邊的即時數字分開。
    不另外換字色：漲跌紅綠與含息的顏色在這五欄代表同一件事，換掉就要重學一次。 */
-.ocq-table th.ocq-e, .ocq-table td.ocq-e { background: rgba(0, 0, 0, .22); }
+.ocq-table td.ocq-e { background: rgba(0, 0, 0, .22); }
+/* 表頭那一格不能用半透明：這張表的表頭是 sticky，頁面往下捲時資料列從它底下穿過，
+   半透明會讓底下那一列的數字透出來，看起來像標題和內容疊在一起。
+   左半邊的欄位沒事，因為它們吃的是 .inv-table th 的不透明底色；
+   只有推估這幾欄被這條規則蓋掉。2026-12-29 實測：表頭黏在 119，
+   00927 那一列正好捲到 119 底下，它的推估數字就浮在標題上面。
+   顏色不變，把同一層暗底先跟表頭底色混好再上，混完是不透明的。 */
+.ocq-table thead th.ocq-e { background: color-mix(in srgb, #000 22%, var(--thbg)); }
 /* 第一欄的左邊畫一條線，讓「從這裡開始是推估」有個明確的起點。
    這條線掛在自己的類別上，不用欄位序號：序號會在左半邊加減欄位時默默錯位。 */
 .ocq-table th.ocq-e1, .ocq-table td.ocq-e1 { border-left: 1px solid var(--border-strong); }
