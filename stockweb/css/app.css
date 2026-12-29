@@ -189,6 +189,26 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); min-
    兩張寬表格本來就有自己的捲動容器，不會被這行誤切。 */
 html, body { overflow-x: clip; }
 
+/* ── 捲軸：全站統一 ─────────────────────────────────────────────────
+   平常留一條很淡的痕跡，滑鼠移進捲動區域變明顯，移到滑塊本身再亮一階。
+   寬度永遠固定，不靠「平常 0、出現時 10」切換：那樣捲軸一出現內容會往左跳。
+   平常看不見不等於不佔位，所以也不需要另外留空位（scrollbar-gutter）。
+   沒有東西可捲的容器本來就不長捲軸，這幾點不會被白白吃掉。
+   滑塊用透明外框加 background-clip: padding-box 做出內縮，軌道 10 點、膠囊 6 點，
+   兩側各留 2 點呼吸，直接把滑塊設成 6 點寬會讓可點擊範圍跟著縮成 6 點。
+   :hover 在 CSS 一定會連祖先一起命中，所以頁面本身那條只要滑鼠在視窗內就是明顯的那一階，
+   淡的那一階要滑鼠移出視窗才看得到。表格、彈窗這類內層容器不受影響，行為就是預期的那樣。
+   Firefox 不吃 ::-webkit-scrollbar，退回 scrollbar-color，只有單一顏色、沒有三階變化。 */
+* { scrollbar-width: thin; scrollbar-color: rgba(67, 90, 120, .55) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb { background: rgba(67, 90, 120, .30); border-radius: 999px;
+  border: 2px solid transparent; background-clip: padding-box; }
+*:hover::-webkit-scrollbar-thumb { background: rgba(67, 90, 120, .72); background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--text3); background-clip: padding-box; }
+
 /* 功能導覽列：固定於頂欄下方，直接切換各功能頁 */
 .nav-bar { position: sticky; top: var(--h-topbar); z-index: var(--z-nav); height: var(--h-navbar);
   box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 8px 28px; background: var(--bg2); border-bottom: 1px solid var(--border); overflow-x: auto; }
