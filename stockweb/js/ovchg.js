@@ -264,6 +264,19 @@ function _ocqSideBtns() {
   return '<span class="ocq-side"><span class="ocq-side-lb">基準</span>' +
     mk('sell') + mk('buy') + '</span>';
 }
+// 重新整理：推估進頁只算一次，而其中一個輸入（費半）在美股開著的時候一直在走。
+// 進頁的時刻可能是美股剛開盤，對完整一晚的走勢來說那只是中途一個點，
+// 但畫面上它跟收盤後按出來的數字長得一模一樣。所以要給一個明確的重抓入口，
+// 而不是叫使用者重新整理整頁（那會連帶重跑其他頁籤的所有抓取）。
+// 強制重抓會清掉夜推那一套的日線快取：台股日線、台指期夜盤、費半、HYG、
+// 債券成交率全部重拿一次，兩個基準一起重算。框上的「推估算於」時刻會跟著換，
+// 那是「真的重抓了」的回執；沒換就代表抓取失敗，不用猜。
+function _ocqRefBtn() {
+  return '<button type="button" class="btn-query ocq-ref" onclick="startOvChg(true)"' +
+    ' title="重新抓取夜盤、費半、HYG 與各檔日線，兩個基準一起重算。' +
+    '美股盤中或收盤後按一次，推估才會換成最新的費半。' +
+    '框上的推估時刻會跟著換。">↻ 重新整理</button>';
+}
 
 function ocqSortCol(key) {
   _ocqSort = (_ocqSort === key + 'Desc') ? key + 'Asc' : key + 'Desc';
@@ -356,7 +369,7 @@ function _ocqTotHtml() {
   return '<div class="ocq-tot">' + h +
     '<span class="ocq-right">' +
     (note.length ? '<span class="ocq-note">' + note.join('｜') + '</span>' : '') +
-    _ocqSideBtns() + '</span></div>';
+    _ocqSideBtns() + _ocqRefBtn() + '</span></div>';
 }
 
 // ── 畫面 ──
