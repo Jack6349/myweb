@@ -2694,6 +2694,7 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
    mix＝名稱判定與配息水位對不上，底線換成警示色。 */
 .es-cbor .es-yb { border-bottom: 1px dotted var(--text3); }
 .es-cbor.mix .es-yb { border-bottom-color: var(--accent2); }
+.es-cbor-p { border-bottom: 1px dotted var(--text3); }
 /* 股利估算 展開明細頂端的整檔統計：兩行一組，與月份清單之間留一條分隔 */
 .dvs-row { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 2px 4px; font-size: 13px; }
 .dvs-row + .dvs-row { padding-bottom: 7px; border-bottom: 1px solid var(--border); margin-bottom: 7px; }

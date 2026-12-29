@@ -1196,7 +1196,14 @@ function _esConsTip(r) {
   return t;
 }
 function esConsCell(r, plain, estRef) {
-  if (plain) return r.yCons == null ? esConsNA(r) : r.yCons.toFixed(2) + '%';
+  // 債券分頁是純文字（那一頁整欄同一個水位，上色沒有分辨力）。借來的數字在那裡
+  // 一樣要看得出是借來的，不然畫面上它跟自己配過的紀錄長得一模一樣。
+  if (plain) {
+    if (r.yCons == null) return esConsNA(r);
+    var pt = r.yCons.toFixed(2) + '%';
+    return (r.consI && r.consI.few)
+      ? '<span class="es-cbor-p" title="' + _esConsTip(r) + '">' + pt + '</span>' : pt;
+  }
   if (r.yCons == null) return '<i class="es-cflag"></i>' + esConsNA(r);
   // 借來的數字不標 ↓：這一欄跟預估年配的比值就是借來的門檻本身，一定會在同一個地方
   // 觸發，標了只是把門檻換個樣子再寫一次，不是另一個發現。箭頭的位子留著，整欄才對得齊。
