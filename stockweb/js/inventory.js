@@ -731,7 +731,33 @@ function invFitWrap() {
   var sm = document.getElementById('inv-summary');
   var sh = (sm && sm.offsetParent !== null) ? sm.getBoundingClientRect().height : 0;
   w.style.setProperty('--inv-th-top', 'calc(var(--h-chrome) + ' + Math.round(sh) + 'px)');
+  invShellFit();
 }
+
+// 表格區吃滿視窗剩下的高度，讓整頁高度剛好等於一個視窗：頁面不捲，捲的是這個容器。
+// 表頭黏在容器頂端，容器頂端不動，所以表頭一點都不動（舊做法會先走掉合計列的下留白）。
+// 高度每次都現量，不寫死：合計列會在一行與兩行之間變、頂欄抽屜展開也會變，
+// 寫死的話加一行字就錯位。視窗太矮時留一個下限，不然容器會算成負的。
+function invShellFit() {
+  var w = document.querySelector('#inv-view > .inv-table-wrap');
+  if (!w) return;
+  if (w.offsetParent === null) return;          // 不在這一頁就不量，量到的是 0
+  w.classList.add('inv-shell');
+  var top = w.getBoundingClientRect().top + window.scrollY;
+  var h = Math.max(240, Math.round(window.innerHeight - top));
+  w.style.setProperty('--inv-shell-h', h + 'px');
+}
+// 合計列的高度會自己變（含稅費切換、數字變長換行、抽屜展開），不只有改變視窗大小。
+// 用 ResizeObserver 盯著它，變了就重量一次，不靠呼叫端記得。
+var _invShellObs = null;
+function invShellWatch() {
+  if (_invShellObs || typeof ResizeObserver === 'undefined') return;
+  var sm = document.getElementById('inv-summary');
+  if (!sm) return;
+  _invShellObs = new ResizeObserver(function () { invShellFit(); });
+  _invShellObs.observe(sm);
+}
+window.addEventListener('resize', function () { invShellFit(); });
 
 // 即時更新（SSE 觸發）：整表重繪，讓現值比/現值率等「跨列指標」隨任一檔跳動同步一致
 // （現值比/現值率的分母是總現值，任一檔變動都影響全部列，故不能只重繪單列）
@@ -774,6 +800,7 @@ async function startInventory() {
   _updateInvSortArrows();
   renderSummary('inv-summary');
   invFitWrap();   // 合計列這時才顯示出來，表頭要停的位置得重量一次
+  invShellWatch();   // 合計列之後自己長高變矮時，表格區的高度跟著重量
   if (typeof renderTopbarTotals === 'function') renderTopbarTotals();
   info.textContent = '已連線｜' + _positions.length + ' 檔庫存';
   _invStarted = true;

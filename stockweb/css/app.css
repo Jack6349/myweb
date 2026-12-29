@@ -292,6 +292,17 @@ html, body { overflow-x: clip; }
 /* 加上 inv-scroll 後容器本身又成了捲動容器，sticky 基準從頁面換回容器，
    偏移值會把表頭往下推進資料裡。這種情況容器沒有高度上限、不垂直捲動，歸零就對了。 */
 #inv-view > .inv-table-wrap.inv-scroll > .inv-table > thead > tr > th { top: 0; }
+/* ── 持股庫存：頁面本身不捲，表格區自己捲 ──────────────────────────
+   原本的做法是整頁捲動、表頭 sticky 停在「導覽列＋合計列」。兩個毛病：
+   一是表頭起點比停靠點低 10px（合計列的下留白），捲下去會先走完那 10px 才停，
+   2026-12-29 實測 1900 寬：起點 173、停點 163。
+   二是視窗放不下整張表時容器變成橫向捲動容器，sticky 基準從畫面換成容器，
+   而容器正跟著頁面往上跑，表頭整排捲出畫面。實測窄視窗捲到 300 時表頭在 −98。
+   改法：容器高度吃滿「視窗高 － 它自己的上緣」，整頁高度剛好等於一個視窗，
+   頁面不再捲動，捲的是容器。表頭黏在容器頂端，而容器頂端不動，所以表頭完全不動，
+   橫向也由同一個容器吃掉，不必再切換基準。高度由 invShellFit 現量，不寫死。 */
+#inv-view > .inv-table-wrap.inv-shell { height: var(--inv-shell-h); max-height: none; overflow: auto; }
+#inv-view > .inv-table-wrap.inv-shell > .inv-table > thead > tr > th { top: 0; }
 /* 22 欄 × 左右各 1px 省下 44px。不省的話表格最小寬 1598，而 1650 視窗扣掉左右留白 56
    與頁面捲軸 15 只剩 1579，差 19px 就得多一條橫向捲軸。與關注股票那三張同一個做法。 */
 #inv-view > .inv-table-wrap > .inv-table > thead > tr > th,
