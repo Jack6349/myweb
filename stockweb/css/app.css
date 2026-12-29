@@ -324,17 +324,6 @@ html, body { overflow-x: clip; }
 #inv-view > .inv-table-wrap.inv-shell { height: var(--inv-shell-h); max-height: none; overflow: auto; }
 #inv-view > .inv-table-wrap.inv-shell > .inv-table > thead > tr > th { top: 0; }
 
-/* 其餘單一列表分頁：同一套「頁面不捲、這一塊自己捲」。
-   與持股庫存的差別只在負責捲動的那一塊是誰：那一頁是表格容器本身，
-   這裡是包著表格與說明的外層，所以表頭的選擇器要分三種寫法（直接放表格、
-   包一層 inv-table-wrap、即時持股再包一層 live-col）。
-   內層原本的捲動容器要讓開，不然同一張表會出現兩層捲軸。
-   只挑外層那張表的表頭，用後代選取器會連展開明細裡的表頭一起黏住。 */
-.pg-shell { height: var(--pg-shell-h); max-height: none; overflow: auto; }
-.pg-shell .inv-table-wrap { max-height: none; overflow: visible; }
-.pg-shell > .inv-table > thead > tr > th,
-.pg-shell > .inv-table-wrap > .inv-table > thead > tr > th,
-.pg-shell > .live-col > .inv-table > thead > tr > th { top: 0; }
 /* 22 欄 × 左右各 1px 省下 44px。不省的話表格最小寬 1598，而 1650 視窗扣掉左右留白 56
    與頁面捲軸 15 只剩 1579，差 19px 就得多一條橫向捲軸。與關注股票那三張同一個做法。 */
 #inv-view > .inv-table-wrap > .inv-table > thead > tr > th,
@@ -2013,7 +2002,6 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 /* 實際除息過的月份加粗，推估的維持淡色：一眼分得出哪個發生過、哪個是推的 */
 .inv-freq b { color: var(--text2); font-weight: 700; }
 
-
 /* ── 新上市 ETF（關注股票子頁籤）── */
 /* 新上市 ETF 只有十幾列，不需要內層捲軸；.inv-table-wrap 的 max-height 是為持股庫存那種百列表格設的，
    展開一筆明細就超過，會冒出一條跟頁面捲軸並列的內層捲軸。
@@ -3143,7 +3131,6 @@ td.cost-even::after  { background: var(--caution); }   /* 打平：黃，不是�
 .ovc-lab.ovc-edge .ovc-v { font-size: 15.5px; opacity: .85; }
 .ovc-lab.ovc-base .ovc-k { color: var(--text3); }
 
-
 /* ══════ 夜推債券（掛價的成交機率）══════
    柱高是成交率，固定 0 到 100%，所有框共用，所以框跟框之間可以比高度。
    買賣兩側用 accent2 與 accent3 分，不用紅綠：那兩個色在這一站是漲跌，
@@ -4166,3 +4153,18 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .ntr-sum { color: var(--text3); font-size: 12px; line-height: 1.55;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ntr-tags { color: var(--text3); font-size: 11px; opacity: .75; }
+
+/* ══════════ 放在檔案最後：單一列表分頁的捲動區 ══════════
+   位置不能往前搬。.wt-wrap 等規則把 overflow 設回 visible，
+   權重一樣的情況下誰寫在後面誰贏，搬到前面這一段就不會生效。
+   其餘單一列表分頁：同一套「頁面不捲、這一塊自己捲」。
+   與持股庫存的差別只在負責捲動的那一塊是誰：那一頁是表格容器本身，
+   這裡是包著表格與說明的外層，所以表頭的選擇器要分三種寫法（直接放表格、
+   包一層 inv-table-wrap、即時持股再包一層 live-col）。
+   內層原本的捲動容器要讓開，不然同一張表會出現兩層捲軸。
+   只挑外層那張表的表頭，用後代選取器會連展開明細裡的表頭一起黏住。 */
+.pg-shell { height: var(--pg-shell-h); max-height: none; overflow: auto; }
+.pg-shell .inv-table-wrap { max-height: none; overflow: visible; }
+.pg-shell > .inv-table > thead > tr > th,
+.pg-shell > .inv-table-wrap > .inv-table > thead > tr > th,
+.pg-shell > .live-col > .inv-table > thead > tr > th { top: 0; }
