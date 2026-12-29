@@ -200,9 +200,12 @@ function _dtEstFallback(code, recs) {
 }
 
 // 保守年配同理：評比頁算好就用它的，沒有才自己算（取樣區間內最低一期 × 一年期數 ÷ 現價）。
-// 00996A 只配過一期，評比頁沒有它的值，但「最低一期」就是那一期，算得出來。
-// 預估有值、保守卻留空白，會讓人以為算壞了。
+//
+// 配過兩期以下的不自己算。「最低一期」在那些檔上就是最近那一期，算出來等於預估年配，
+// 等於印一個已經確定會誤導的數字。評比頁那邊改成借同類型的門檻，這裡借不到
+// （同類型的門檻要掃全市場的配息紀錄，那份資料不在這一頁），所以留空等評比頁算完。
 function _dtConsFallback(code, recs) {
+  if (recs.length <= 2) return null;
   if (!recs.length) return null;
   var px = ((typeof _rows !== 'undefined' && _rows[code] && _rows[code].close > 0) ? _rows[code].close : null)
     || ((typeof _contracts !== 'undefined' && _contracts[code] && _contracts[code].reference) || null);

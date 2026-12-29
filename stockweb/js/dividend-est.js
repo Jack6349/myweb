@@ -1461,9 +1461,12 @@ function _divEsStatHtml(code) {
     // 亮度與關注股票、ETF 評比同一把尺（評比那邊的 esYbWrap）：
     // 同一個數字在兩頁兩種亮度，切頁就讀不下去了。
     // 不給箭頭：這張卡片沒有預估年配可以對照，標了也看不出是跟什麼比。
-    + cell('保守年配', r.yCons == null ? seqNA(false)
-        : ((typeof esYbWrap === 'function') ? esYbWrap(r.yCons) : r.yCons.toFixed(2) + '%'),
-        '取樣區間內最低一期 × 一年期數 ÷ 現價：每一期都像最差那一期時的水準。'
+    + cell('保守年配', r.yCons == null
+        ? ((typeof esConsNA === 'function') ? esConsNA(r) : seqNA(false))
+        : '<span class="' + ((r.consI && r.consI.few) ? 'es-cbor' : '') + '">'
+          + ((typeof esYbWrap === 'function') ? esYbWrap(r.yCons) : r.yCons.toFixed(2) + '%') + '</span>',
+        '每一期都像最差那一期時的水準。配過 3 期以上：取樣區間內最低一期 × 一年期數 ÷ 現價；'
+        + '配過 2 期以下：自己的紀錄裡沒有高低可比，改用最近一期 × 同類型的下修門檻 × 一年期數 ÷ 現價。'
         + '&#10;字越亮級距越高，與關注股票、ETF 評比同一把尺：'
         + '10% 以下／10～15／15～20／20～25／25% 以上')
     + cell('配息走向', trend, '連升＝最近兩次以上調整都是升、轉升＝只最近一次是升、升後平＝升過但同一個金額已配 3 期以上、固定＝每期同一個數字、降後平、轉降、連降同理。小字是「現在這個金額已配幾期／取樣區間共幾期」。後面的符號是波動度：· 從未調整、～ 小、※ 大、— 期數不足')

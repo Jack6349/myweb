@@ -33,6 +33,9 @@ var ES_HY_EXTRA = /優息|股利|收益|股息/;   // category.js 的高息關�
 
 var ES_GROUP_LS = 'etf_screen_group_v1';   // 分類頁籤（高股息／市值型／債券）也記住
 var _esBase = null, _esFill = {}, _esBusy = false, _esMsg = '', _esFillBusy = {};
+// 全市場 ETF 簡稱（etf-nav.json）。保守年配的同類型門檻要掃過配息紀錄檔裡的每一檔，
+// 那份名單比表上列出來的多，光靠表上的名稱會漏掉已下市與沒成交的，門檻的分母就少了。
+var _esNames = null;
 var _esGroup = (function () { try { var g = localStorage.getItem(ES_GROUP_LS); return /^(hy|mkt|bond)$/.test(g || '') ? g : 'hy'; } catch (e) { return 'hy'; } })();
 var _esSort = (function () {
   try { var v = localStorage.getItem(ES_SORT_LS); if (/^(score|code|px|y1|yEst|yCost|y12|fill|fillDays|g6|g12|tr6|tr12|size|fee|prem)(Asc|Desc)$/.test(v || '')) return v; } catch (e) {}
@@ -238,7 +241,9 @@ async function _esNavTopUp(list, closes) {
   var j = null;
   try { var rs = await fetch('data/etf-nav.json', { cache: 'no-cache' }); j = rs.ok ? await rs.json() : null; }
   catch (e) { j = null; }
-  if (!j || !j.map) return;
+  if (!j) return;
+  _esNames = j.names || _esNames;
+  if (!j.map) return;
   var dates = (j.dates || []).map(function (s) {
     return s.length === 8 ? s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6) : s;
   });
@@ -321,6 +326,7 @@ function _esMetrics(base) {
     rows.push(r);
   });
   _esVolAssign(rows);      // 門檻要看過全部才算得出來，所以放在最後一次定
+  _esConsMismatch(rows);   // 同上：提醒的門檻取自同一批列的分布
   return rows;
 }
 
@@ -356,6 +362,152 @@ function _esDivSeq(code, per, todayIso) {
   var nx = (_esNext && _esNext[code]) || null;
   if (nx && nx.amt > 0 && nx.ex && nx.ex > todayIso) seq.push(nx.amt);
   return seq;
+}
+
+// ══════════ 配過兩期以下的保守年配：借同類型的下修幅度 ══════════
+//
+// 為什麼要兩套算法。保守年配問的是「這個配息還能掉多少」。配過三期以上的，
+// 自己的紀錄裡就有高有低，最低那一期是它自己真的走過的下限。配過兩期以下的沒有這個
+// 下限——最低一期跟最近一期往往就是同一個數字，算出來的保守年配等於預估年配。
+// 結果是新上市、配息又高的那幾檔在畫面上看起來最穩。00996A 實例：只配過一期 0.73、
+// 季配、現價 8.52，保守與預估同為 34.27%；而且因為比值剛好 100%，
+// 連「撐不住」的箭頭都不會標。那一欄在這些檔上等於沒有作用。
+//
+// 改成借同類型的下修幅度：在已經走過一整年的那些 ETF 身上，量「某一期之後的一整年裡，
+// 最低的一期剩下當期的幾成」，取同類型這個比值分布的第 25 百分位當門檻。
+// 第 25 百分位的意思是「同類裡每四檔就有一檔掉得比這更兇」，不是最壞、也不是中間值。
+//
+// 同類型怎麼分：高股息與市值型的配息政策本來就不同，混在一起算門檻會互相稀釋；
+// 配息來源再分一次，因為「錢從哪來」直接決定它掉不掉得下去——股利要看公司發多少，
+// 賣股價差要看有沒有賺到價差可以實現。兩個軸交叉出四組，債券自成一組。
+//
+// 門檻不寫死，每次開頁從配息紀錄檔現算。資料每天在長，門檻會自己跟著更新。
+var ES_CONS_FEW = 2;        // 配過幾期以下改用同類型門檻
+var ES_CONS_PCTL = 25;      // 悲觀程度：同類型分布的第幾百分位
+var ES_CONS_MINN = 20;      // 一組至少要這麼多筆觀察才拿得出門檻
+var ES_SRC_LB = { d: '股利', i: '利息', e: '平準金', c: '賣股價差', cc: '權利金', o: '其他' };
+// 權利金為主的（covered call，00406A 等）不給數字：它的配息來自賣選擇權收的權利金，
+// 跟股利、賣股價差不是同一種錢，而且目前沒有第二檔走過一整年可以當同類。
+var ES_CONS_SKIP = { cc: 1 };
+
+// 線性內插的百分位。_esPct 是「把每一列排進百分位」，方向相反，不能互用。
+function _esPctl(sorted, p) {
+  var n = sorted.length;
+  if (!n) return null;
+  if (n === 1) return sorted[0];
+  var i = (n - 1) * p / 100, lo = Math.floor(i), hi = Math.ceil(i);
+  return lo === hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+}
+// 單一筆除息紀錄的主要配息來源（占比最高的那一項）
+function _esSrcOf(rec) {
+  var p = rec && rec.pct;
+  if (!p) return null;
+  var best = null, bv = 0;
+  Object.keys(p).forEach(function (k) { var v = +p[k]; if (v > bv) { bv = v; best = k; } });
+  return bv > 0 ? best : null;
+}
+// 配息紀錄檔裡同一檔的順序不保證依日期，用之前一定要自己排一次
+function _esRecsOf(code) {
+  return ((_esMix && _esMix[code]) || [])
+    .filter(function (x) { return x && x.amt > 0 && x.ex; })
+    .sort(function (a, b) { return a.ex < b.ex ? -1 : 1; });
+}
+// 進不進門檻池。只收被動：主動式自己就是待測對象，拿它們當尺等於用答案算答案；
+// 而且主動式全部是近一兩年才上市的，走過一整年的期數本來就不夠。
+function _esConsPoolKey(code) {
+  var nm = (_esNames && _esNames[code]) || '';
+  if (!nm) return null;
+  var g = _esGroupOf(code, nm, nm);
+  if (!g) return null;
+  if (g.key === 'bond') return 'bond';
+  return (g.cat === '高息型' || g.cat === '市值型') ? g.cat : null;
+}
+// 目標標的要套哪一組。主動式借同風格的被動組，借來的會在說明裡標出來。
+function _esConsKeyOf(cat, src) {
+  if (/債$/.test(cat || '')) return { k: 'bond', lb: '債券', borrow: false };
+  var st = (cat === '高息型' || cat === '主動高息') ? '高息型'
+    : (cat === '市值型' || cat === '主動市值') ? '市值型' : null;
+  if (!st) return null;
+  return { k: st + '|' + src, lb: st + ' × ' + (ES_SRC_LB[src] || src), borrow: /^主動/.test(cat) };
+}
+// 門檻表：掃過配息紀錄檔裡每一檔的每一期，量「這一期之後一整年內最低一期 ÷ 這一期」
+var _esConsTh = null, _esConsThKey = null;
+function _esConsTable() {
+  if (!_esMix || !_esNames) return null;
+  var key = Object.keys(_esMix).length + '|' + Object.keys(_esNames).length;
+  if (_esConsTh && _esConsThKey === key) return _esConsTh;
+  var bag = {};
+  Object.keys(_esMix).forEach(function (code) {
+    var pk = _esConsPoolKey(code);
+    if (!pk) return;
+    var recs = _esRecsOf(code);
+    for (var i = 0; i < recs.length; i++) {
+      var t0 = Date.parse(recs[i].ex);
+      if (!(t0 > 0)) continue;
+      var lim = _esIso(t0 + 365 * 86400000), mn = null;
+      for (var k = i + 1; k < recs.length && recs[k].ex <= lim; k++) {
+        if (mn == null || recs[k].amt < mn) mn = recs[k].amt;
+      }
+      if (mn == null) continue;            // 這一期之後還沒滿一年：沒有可觀察的落差
+      var src = pk === 'bond' ? null : _esSrcOf(recs[i]);
+      if (pk !== 'bond' && !src) continue;  // 查不到來源組成的那幾筆不進池
+      var kk = pk === 'bond' ? 'bond' : (pk + '|' + src);
+      (bag[kk] = bag[kk] || []).push(mn / recs[i].amt);
+    }
+  });
+  var out = {};
+  Object.keys(bag).forEach(function (k) {
+    var a = bag[k].sort(function (x, y) { return x - y; });
+    if (a.length >= ES_CONS_MINN) out[k] = { r: _esPctl(a, ES_CONS_PCTL), n: a.length };
+  });
+  _esConsTh = out; _esConsThKey = key;
+  return out;
+}
+// 算保守年配。回傳 v＝數字（算不出來是 null）、few＝有沒有走借來的那一套、
+// why＝算不出來的原因（空值要說出是哪一關卡住，不能只留一條槓）。
+function _esConsCalc(r, seq, per, px, nAll) {
+  if (!seq || !seq.length || !(per > 0) || !(px > 0)) return null;
+  if (nAll > ES_CONS_FEW) return { v: Math.min.apply(null, seq) * per / px * 100, few: false };
+  var out = { v: null, few: true, n: nAll };
+  var base = seq[seq.length - 1];
+  if (!(base > 0)) return out;
+  var recs = _esRecsOf(r.code);
+  var src = recs.length ? _esSrcOf(recs[recs.length - 1]) : null;
+  out.src = src;
+  var kk = /債$/.test(r.cat || '') ? _esConsKeyOf(r.cat, src) : null;
+  if (!kk) {
+    if (!src) { out.why = '查不到最近一期的配息來源組成，配不到同類型'; return out; }
+    if (ES_CONS_SKIP[src]) {
+      out.why = (ES_SRC_LB[src] || src) + '為主的配息目前沒有第二檔走過一整年，沒有同類可借';
+      return out;
+    }
+    kk = _esConsKeyOf(r.cat, src);
+  }
+  if (!kk) { out.why = '名稱判不出是高股息還是市值型，配不到同類型'; return out; }
+  var th = (_esConsTable() || {})[kk.k];
+  if (!th) { out.why = '「' + kk.lb + '」目前不到 ' + ES_CONS_MINN + ' 筆觀察，算不出門檻'; return out; }
+  out.v = base * th.r * per / px * 100;
+  out.base = base; out.th = th.r; out.thN = th.n; out.lb = kk.lb; out.borrow = kk.borrow;
+  return out;
+}
+// 名稱判定與實際配息水位不一致的提醒。
+// 分類是看名稱判的：00996A「兆豐主動台灣豐收」沒有高息字樣，判成市值型，
+// 但年化配息 34%。借市值型那一組的門檻與借高股息那一組差了 8 個百分點，
+// 所以這個不一致會實際改變數字，不只是標註好看。
+// 提醒的門檻取自資料：被動高股息那一群「預估年配」的中位數。越過它，
+// 代表這一檔的配息水位已經站到高股息的中間位置以上。
+// 只標在借來的那幾檔上：有紀錄可算的那些不吃門檻，標了也不會改變任何數字。
+function _esConsMismatch(rows) {
+  var hy = rows.filter(function (r) { return r.cat === '高息型' && r.yEst != null; })
+    .map(function (r) { return r.yEst; }).sort(function (a, b) { return a - b; });
+  var med = _esPctl(hy, 50);
+  rows.forEach(function (r) {
+    r.consMix = null;
+    if (med == null || r.yEst == null || !(r.consI && r.consI.few && r.consI.v != null)) return;
+    if (r.cat !== '市值型' && r.cat !== '主動市值') return;
+    if (r.yEst < med) return;
+    r.consMix = { med: med, n: hy.length };
+  });
 }
 // 配息走向：看「最近一次實際調整」的方向，持平的期數不打斷走勢。
 //
@@ -508,7 +660,11 @@ function _esDerive(r, px, init) {
   var seq = per ? _esDivSeq(r.code, per, r.day) : null;
   r.seqN = seq ? seq.length : 0;
   r.volSd = seq ? _esVolSd(seq) : null;
-  r.yCons = (seq && seq.length && per) ? Math.min.apply(null, seq) * per / px * 100 : null;
+  // 配過幾期要看這一檔總共配過幾期，不是取樣區間裡有幾期：年配的檔區間裡本來就只有兩期，
+  // 但它可能已經配了十年。年配 006204 與只配過一次的 00996A 不是同一件事。
+  var nAll = _esRecsOf(r.code).length + (ann != null ? 1 : 0);
+  r.consI = _esConsCalc(r, seq, per, px, nAll);
+  r.yCons = r.consI ? r.consI.v : null;
   r.trend = seq ? _esTrend(seq) : null;
   r.hold = seq ? _esHold(seq) : null;                    // 同一個金額已配幾期
   r.y12 = r.n12 ? r.sum12 / px * 100 : 0;
@@ -1009,9 +1165,39 @@ var ES_CONS_LOW = 50;
 // 掉到預估年配的一半以下，標記欄會是整欄空的佔位。兩個都拿掉，那一頁維持純文字。
 // estRef：主動式分頁自己算一份預估年配，跟評比那一套在剛公告配息那幾天會差一期。
 // 箭頭要跟畫面上看得到的那個數字比，不然會出現「標了箭頭，旁邊兩個數字却沒差一半」。
+// 空值的原因分三層：借不到同類型時原因在算的那一步，要原原本本說出是哪一關卡住，
+// 不能退回「沒有可用的配息紀錄」——那句話是錯的，紀錄有，是沒有同類可借。
+function esConsNA(r) {
+  var ci = r.consI;
+  if (ci && ci.why) return esDash(ci.why);
+  return esSeqNA(r, false);
+}
+// 借來的數字的說明。六個環節一次講完：配過幾期、借哪一組、幾筆觀察、門檻怎麼來、
+// 怎麼算的、以及名稱判定對不對得上配息水位。
+function _esConsTip(r) {
+  var ci = r.consI;
+  var t = '這一檔只配過 ' + ci.n + ' 期，自己的紀錄裡沒有高低可比，改借同類型的下修幅度。&#10;'
+    + '同類型：' + ci.lb + '，' + ci.thN + ' 筆觀察'
+    + (ci.borrow ? '（主動式自己的期數不夠，借同風格的被動組）' : '') + '。&#10;'
+    + '門檻 ' + ci.th.toFixed(2) + '：這些 ETF 在某一期之後的一整年裡，最低一期剩下當期幾成，'
+    + '取第 ' + ES_CONS_PCTL + ' 百分位——同類裡每四檔就有一檔掉得比這更兇。&#10;'
+    + '算法：最近一期 ' + ci.base.toFixed(3) + ' × ' + ci.th.toFixed(2) + ' × 一年期數 ÷ 現價。';
+  if (r.consMix) {
+    t += '&#10;提醒：分類是看名稱判的，這一檔判成市值型，但預估年配已達被動高股息的中位數 '
+      + r.consMix.med.toFixed(2) + '%（' + r.consMix.n + ' 檔）。'
+      + '配息水位比較像高股息，而高股息那一組的門檻更低，借到的數字會比現在更保守。';
+  }
+  return t;
+}
 function esConsCell(r, plain, estRef) {
-  if (plain) return r.yCons == null ? esSeqNA(r, false) : r.yCons.toFixed(2) + '%';
-  if (r.yCons == null) return '<i class="es-cflag"></i>' + esSeqNA(r, false);
+  if (plain) return r.yCons == null ? esConsNA(r) : r.yCons.toFixed(2) + '%';
+  if (r.yCons == null) return '<i class="es-cflag"></i>' + esConsNA(r);
+  // 借來的數字不標 ↓：這一欄跟預估年配的比值就是借來的門檻本身，一定會在同一個地方
+  // 觸發，標了只是把門檻換個樣子再寫一次，不是另一個發現。箭頭的位子留著，整欄才對得齊。
+  if (r.consI && r.consI.few) {
+    return '<i class="es-cflag"></i><span class="es-cbor' + (r.consMix ? ' mix' : '')
+      + '" title="' + _esConsTip(r) + '">' + esYbWrap(r.yCons) + '</span>';
+  }
   var est = (estRef != null) ? estRef : r.yEst;
   var ratio = (est > 0) ? r.yCons / est * 100 : null;
   var low = (ratio != null && ratio < ES_CONS_LOW);
@@ -1031,7 +1217,12 @@ var ES_COLS = [
   ['y1', '單次配', 'amtpct', '最近一期每股配息金額（含已公告未除息）與它的單次殖利率。&#10;兩個數字是同一筆錢，與「預估年配」同一個基準。&#10;金額標黃色＝已公告、還沒除息'],
   ['yEst', '預估年配', 'yld', '趨勢：最近一期（含已公告未除息）× 一年期數 ÷ 現價。配息調高調低都會立刻反映。&#10;這一欄一律用現價，回答的是「現在買進能領多少」。手上這些實際領多少看右邊的「成本年配」' + ES_YB_TIP_E],
   ['yCost', '成本年配', 'ycost', '最近一期 × 一年期數 ÷ 成本均價：我手上這些一年實際領多少。&#10;未持股留「—」，那一格本來就沒有答案。&#10;與左邊的「預估年配」是不同的問題：那一欄問現在買進能領多少，這一欄問已經買的現在領多少。&#10;成本是還原過的（券商記的已經扣掉領過的配息），與庫存頁同一個數字'],
-  ['yCons', '保守年配', 'cons', '風險：取樣區間內最低一期 × 一年期數 ÷ 現價。&#10;回答「每一期都像最差那一期時，用現在的價格買進是多少」。&#10;區間：年配 2 年、半年配與季配 1 年、雙月配與月配 6 個月' + ES_YB_TIP_C],
+  ['yCons', '保守年配', 'cons', '風險：回答「每一期都像最差那一期時，用現在的價格買進是多少」。&#10;'
+    + '配過 3 期以上：取樣區間內最低一期 × 一年期數 ÷ 現價。'
+    + '區間是年配 2 年、半年配與季配 1 年、雙月配與月配 6 個月。&#10;'
+    + '配過 2 期以下：自己的紀錄裡沒有高低可比，改用最近一期 × 同類型的下修門檻 × 一年期數 ÷ 現價，'
+    + '數字帶虛線底線，滑上去看借的是哪一組。&#10;'
+    + '門檻每次開頁從配息紀錄現算，不是寫死的數字' + ES_YB_TIP_C],
   ['trend', '配息走向', 'trend',
     '看最近一次實際調整的方向，持平的期數不打斷走勢：&#10;'
     + '連升＝最近兩次以上調整都是升、轉升＝只最近一次是升、&#10;'
