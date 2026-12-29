@@ -1276,7 +1276,12 @@ async function _esLoadFreq() {
     return fetch(u, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
   };
   try {
-    var r = await Promise.all([get('data/etf-freq.json'), get('data/etf-div-mix.json'), get('data/etf-div-next.json')]);
+    // 全市場簡稱一起抓。規模那一關也會抓同一個檔並順手記下來，但那一關在
+    // 全市場規模讀取失敗、改用上次成功結果的那些日子不會跑到；保守年配的同類型門檻
+    // 沒有簡稱就整個算不出來，所以這裡自己補一次，不靠另一關有沒有跑過。
+    var r = await Promise.all([get('data/etf-freq.json'), get('data/etf-div-mix.json'),
+      get('data/etf-div-next.json'), _esNames ? Promise.resolve(null) : get('data/etf-nav.json')]);
+    if (r[3] && r[3].names) _esNames = r[3].names;
     _esFreq = (r[0] && r[0].map) || {};
     _esFreqDay = (r[0] && r[0].updated) || null;   // 名單的日期，用來說明「為什麼沒有這一檔」
     _esMix = (r[1] && r[1].map) || {};
