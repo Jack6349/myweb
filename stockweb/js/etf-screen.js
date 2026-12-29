@@ -441,14 +441,20 @@ function _esConsTable() {
     var pk = _esConsPoolKey(code);
     if (!pk) return;
     var recs = _esRecsOf(code);
+    var endIso = recs.length ? recs[recs.length - 1].ex : null;
     for (var i = 0; i < recs.length; i++) {
       var t0 = Date.parse(recs[i].ex);
       if (!(t0 > 0)) continue;
-      var lim = _esIso(t0 + 365 * 86400000), mn = null;
+      var lim = _esIso(t0 + 365 * 86400000);
+      // 一整年要整年都看得到才算數。只看得到半年的那幾期能挑的期數本來就少，
+      // 挑出來的最低值自然不會低，整組門檻會被最近幾期墊高——實測墊了 0.28，
+      // 市值型 × 賣股價差從 0.51 變成 0.79，等於把悲觀值算成了樂觀值。
+      if (!endIso || endIso < lim) break;
+      var mn = null;
       for (var k = i + 1; k < recs.length && recs[k].ex <= lim; k++) {
         if (mn == null || recs[k].amt < mn) mn = recs[k].amt;
       }
-      if (mn == null) continue;            // 這一期之後還沒滿一年：沒有可觀察的落差
+      if (mn == null) continue;            // 整年之內一期都沒配：沒有可觀察的落差
       var src = pk === 'bond' ? null : _esSrcOf(recs[i]);
       if (pk !== 'bond' && !src) continue;  // 查不到來源組成的那幾筆不進池
       var kk = pk === 'bond' ? 'bond' : (pk + '|' + src);
