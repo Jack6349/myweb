@@ -507,11 +507,24 @@ html, body { overflow-x: clip; }
 .digest-reasons { color: var(--text2); font-size: 12px; min-width: 0; }
 .digest-none { color: var(--text3); font-size: 13px; padding: 6px 0; }
 
-/* ── 停損停利：觸發整列反底色（紅=賣、綠=買）；蓋過 hover ── */
-/* 停損停利：只標代號格，兩頁一致。
-   整列鋪底色會把現價、損益那些要讀的數字壓在色塊上，同時觸發兩三檔時整個表像壞掉。 */
-.inv-table tr.alert-sell td.inv-code, .live-table tr.alert-sell td.inv-code { background: rgba(255,70,70,.30) !important; }
-.inv-table tr.alert-buy  td.inv-code, .live-table tr.alert-buy  td.inv-code { background: rgba(30,200,90,.28) !important; }
+/* ── 停損停利：觸發標一格（紅=賣、綠=買）；蓋過 hover ── */
+/* 不鋪整列：會把現價、損益那些要讀的數字壓在色塊上，同時觸發兩三檔時整個表像壞掉。
+   原本兩頁都標代號格，但代號格已經有漲跌停的實心底色，而這裡的底色帶 !important，
+   同時發生時漲跌停整個被蓋掉，看不出來。兩頁改成各標各的： */
+
+/* 持股庫存：底色移到名稱格。代號格讓回給漲跌停與成本方向直條。 */
+.inv-table tr.alert-sell td.inv-name { background: rgba(255,70,70,.30) !important; }
+.inv-table tr.alert-buy  td.inv-name { background: rgba(30,200,90,.28) !important; }
+
+/* 即時持股沒有名稱欄（那張表是盤中掃數字用的，加一欄會把右邊的數字推出畫面），
+   所以留在代號格，但改成粗邊框、不填滿，底色仍然屬於漲跌停。
+   邊框用 inset box-shadow 不用 border：border 會把格子撐寬，整欄左緣變鋸齒。
+   三層是為了漲停＋停利同時發生：紅框畫在紅底上會消失，
+   內外各夾一道背景色的細線，任何底色下都讀得出形狀。 */
+.live-table tr.alert-sell td.inv-code {
+  box-shadow: inset 0 0 0 1px var(--bg), inset 0 0 0 3px rgba(255,70,70,.95), inset 0 0 0 4px var(--bg); }
+.live-table tr.alert-buy td.inv-code {
+  box-shadow: inset 0 0 0 1px var(--bg), inset 0 0 0 3px rgba(30,200,90,.95), inset 0 0 0 4px var(--bg); }
 .al-table .al-in, .wn-table .al-in { width: 68px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; padding: 4px 6px; border-radius: 6px; text-align: right; font-family: var(--font); }
 .al-table .al-in:focus, .wn-table .al-in:focus { border-color: var(--accent); outline: none; }
 .al-table th.al-red, .wn-table th.al-red { color: var(--up); }
