@@ -124,6 +124,7 @@ function renderTrendTable() {
   });
   html += '</tbody></table></div>';
   wrap.innerHTML = html;
+  if (typeof pgShellFit === 'function') pgShellFit('trend-view', '#trend-wrap');
 }
 
 // ── ETF 成分股趨勢（隨選展開）──

@@ -186,6 +186,7 @@ function renderLiveTables() {
   if (typeof rbStreakFill === 'function') rbStreakFill(box);
   liveChartLoadAll();
   _lcStartTimer();
+  if (typeof pgShellFit === 'function') pgShellFit('live-view', '#live-cols');
 }
 
 // 即時更新（SSE 觸發）：整表重建並依目前排序即時重排（13 檔重排為微秒級，成本可忽略）

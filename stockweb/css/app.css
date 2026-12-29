@@ -323,6 +323,18 @@ html, body { overflow-x: clip; }
    橫向也由同一個容器吃掉，不必再切換基準。高度由 invShellFit 現量，不寫死。 */
 #inv-view > .inv-table-wrap.inv-shell { height: var(--inv-shell-h); max-height: none; overflow: auto; }
 #inv-view > .inv-table-wrap.inv-shell > .inv-table > thead > tr > th { top: 0; }
+
+/* 其餘單一列表分頁：同一套「頁面不捲、這一塊自己捲」。
+   與持股庫存的差別只在負責捲動的那一塊是誰：那一頁是表格容器本身，
+   這裡是包著表格與說明的外層，所以表頭的選擇器要分三種寫法（直接放表格、
+   包一層 inv-table-wrap、即時持股再包一層 live-col）。
+   內層原本的捲動容器要讓開，不然同一張表會出現兩層捲軸。
+   只挑外層那張表的表頭，用後代選取器會連展開明細裡的表頭一起黏住。 */
+.pg-shell { height: var(--pg-shell-h); max-height: none; overflow: auto; }
+.pg-shell .inv-table-wrap { max-height: none; overflow: visible; }
+.pg-shell > .inv-table > thead > tr > th,
+.pg-shell > .inv-table-wrap > .inv-table > thead > tr > th,
+.pg-shell > .live-col > .inv-table > thead > tr > th { top: 0; }
 /* 22 欄 × 左右各 1px 省下 44px。不省的話表格最小寬 1598，而 1650 視窗扣掉左右留白 56
    與頁面捲軸 15 只剩 1579，差 19px 就得多一條橫向捲軸。與關注股票那三張同一個做法。 */
 #inv-view > .inv-table-wrap > .inv-table > thead > tr > th,

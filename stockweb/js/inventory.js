@@ -765,6 +765,31 @@ function invShellWatch() {
 }
 window.addEventListener('resize', function () { invShellFit(); });
 
+// 其餘單一列表分頁共用同一套：上面全部固定，捲的是底下那一塊。
+// 沒有跟持股庫存合成一支，是因為持股庫存那一頁已經驗過也上線了，
+// 它的容器就是表格容器本身，這裡的容器是「包著表格與說明的那一層」，
+// 選擇器不同，硬合會讓已經好的那一頁跟著變動。兩邊的量法一樣，改動要一起改。
+// viewId 是分頁容器，sel 是該分頁裡要負責捲動的那一塊。
+function pgShellFit(viewId, sel) {
+  var view = document.getElementById(viewId);
+  if (!view || view.style.display === 'none') return;
+  var box = view.querySelector(sel);
+  if (!box || box.offsetParent === null) return;
+  box.classList.add('pg-shell');
+  var top = box.getBoundingClientRect().top + window.scrollY;
+  var h = Math.max(240, Math.round(window.innerHeight - top));
+  box.style.setProperty('--pg-shell-h', h + 'px');
+  // 外層容器自己的下留白會讓頁面還能捲那幾 px，一捲這一塊就跟著上移，表頭又會動。
+  // 量出來多少扣多少，與持股庫存同一個做法。
+  var over = document.documentElement.scrollHeight - window.innerHeight;
+  if (over > 0) box.style.setProperty('--pg-shell-h', Math.max(240, h - over) + 'px');
+}
+// 哪一頁在前面就重量哪一頁，不必每一頁各掛一個監聽
+var PG_SHELL_PAGES = [['alerts-view', '#al-wrap'], ['trend-view', '#trend-wrap'], ['live-view', '#live-cols']];
+window.addEventListener('resize', function () {
+  PG_SHELL_PAGES.forEach(function (x) { pgShellFit(x[0], x[1]); });
+});
+
 // 即時更新（SSE 觸發）：整表重繪，讓現值比/現值率等「跨列指標」隨任一檔跳動同步一致
 // （現值比/現值率的分母是總現值，任一檔變動都影響全部列，故不能只重繪單列）
 // 以 setTimeout 節流（~120ms）合併連續 tick：至多每 120ms 重繪一次、且讀取當下最新報價；
