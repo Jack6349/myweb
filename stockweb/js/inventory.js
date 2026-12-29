@@ -738,20 +738,24 @@ function invFitWrap() {
 // 表頭黏在容器頂端，容器頂端不動，所以表頭一點都不動（舊做法會先走掉合計列的下留白）。
 // 高度每次都現量，不寫死：合計列會在一行與兩行之間變、頂欄抽屜展開也會變，
 // 寫死的話加一行字就錯位。視窗太矮時留一個下限，不然容器會算成負的。
+// 捲動區的最低高度。視窗矮、表格上下的固定區塊又多時，扣到最後可能只剩這麼點，
+// 低於這個值表格會短到看不出是表格。原本設 240，實測新上市 ETF 在 650 高的視窗
+// 會卡在這個下限、頁面因此還捲得動 37px；降到 120 之後頁面才真的不捲。
+var PG_SHELL_MIN = 120;
 function invShellFit() {
   var w = document.querySelector('#inv-view > .inv-table-wrap');
   if (!w) return;
   if (w.offsetParent === null) return;          // 不在這一頁就不量，量到的是 0
   w.classList.add('inv-shell');
   var top = w.getBoundingClientRect().top + window.scrollY;
-  var h = Math.max(240, Math.round(window.innerHeight - top));
+  var h = Math.max(PG_SHELL_MIN, Math.round(window.innerHeight - top));
   w.style.setProperty('--inv-shell-h', h + 'px');
   // 容器上緣加容器高度等於視窗高，頁面理論上剛好不捲。實際上外層還有自己的下留白
   // （實測 .main-area 的 padding-bottom 10px），不扣掉頁面就還能捲那幾 px，
   // 而頁面一捲，容器跟著往上跑，表頭又會動 —— 正是這次要修掉的毛病。
   // 剩多少不預先推算：量出來多少就扣多少，外層的留白日後改了也不用跟著改這裡。
   var over = _shellSpill();
-  if (over > 0) w.style.setProperty('--inv-shell-h', Math.max(240, h - over) + 'px');
+  if (over > 0) w.style.setProperty('--inv-shell-h', Math.max(PG_SHELL_MIN, h - over) + 'px');
 }
 
 // 頁面到底多出多少高度。scrollHeight 是整數，差不到 1px 的溢出它看不見，
@@ -787,12 +791,12 @@ function pgShellFit(viewId, sel) {
   if (!box || box.offsetParent === null) return;
   box.classList.add('pg-shell');
   var top = box.getBoundingClientRect().top + window.scrollY;
-  var h = Math.max(240, Math.round(window.innerHeight - top));
+  var h = Math.max(PG_SHELL_MIN, Math.round(window.innerHeight - top));
   box.style.setProperty('--pg-shell-h', h + 'px');
   // 外層容器自己的下留白會讓頁面還能捲那幾 px，一捲這一塊就跟著上移，表頭又會動。
   // 量出來多少扣多少，與持股庫存同一個做法。
   var over = _shellSpill();
-  if (over > 0) box.style.setProperty('--pg-shell-h', Math.max(240, h - over) + 'px');
+  if (over > 0) box.style.setProperty('--pg-shell-h', Math.max(PG_SHELL_MIN, h - over) + 'px');
 }
 // 捲動區上面那些區塊（工具列、合計列）是後來才填內容的，第一次量的時候可能還沒出現，
 // 等它們長出來就把捲動區往下推，而捲動區的高度沒跟著縮，頁面就又捲得動了。
