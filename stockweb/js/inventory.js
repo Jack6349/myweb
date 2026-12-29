@@ -746,6 +746,12 @@ function invShellFit() {
   var top = w.getBoundingClientRect().top + window.scrollY;
   var h = Math.max(240, Math.round(window.innerHeight - top));
   w.style.setProperty('--inv-shell-h', h + 'px');
+  // 容器上緣加容器高度等於視窗高，頁面理論上剛好不捲。實際上外層還有自己的下留白
+  // （實測 .main-area 的 padding-bottom 10px），不扣掉頁面就還能捲那幾 px，
+  // 而頁面一捲，容器跟著往上跑，表頭又會動 —— 正是這次要修掉的毛病。
+  // 剩多少不預先推算：量出來多少就扣多少，外層的留白日後改了也不用跟著改這裡。
+  var over = document.documentElement.scrollHeight - window.innerHeight;
+  if (over > 0) w.style.setProperty('--inv-shell-h', Math.max(240, h - over) + 'px');
 }
 // 合計列的高度會自己變（含稅費切換、數字變長換行、抽屜展開），不只有改變視窗大小。
 // 用 ResizeObserver 盯著它，變了就重量一次，不靠呼叫端記得。
