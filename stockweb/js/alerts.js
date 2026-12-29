@@ -118,7 +118,7 @@ async function startAlerts() {
     '</dl></div>';
   wrap.innerHTML = html;
   if (typeof rbStreakFill === 'function') rbStreakFill(wrap);
-  if (typeof pgShellFit === 'function') pgShellFit('alerts-view', '#al-wrap');
+  if (typeof pgShellFit === 'function') { pgShellFit('alerts-view', '#al-wrap'); pgShellWatch('alerts-view', '#al-wrap'); }
 }
 
 // 配息紀錄是背景載入的，第一次畫表時多半還沒到。持股庫存那邊的做法是載完重繪整張表，

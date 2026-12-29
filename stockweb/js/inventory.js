@@ -794,6 +794,24 @@ function pgShellFit(viewId, sel) {
   var over = _shellSpill();
   if (over > 0) box.style.setProperty('--pg-shell-h', Math.max(240, h - over) + 'px');
 }
+// 捲動區上面那些區塊（工具列、合計列）是後來才填內容的，第一次量的時候可能還沒出現，
+// 等它們長出來就把捲動區往下推，而捲動區的高度沒跟著縮，頁面就又捲得動了。
+// 實測即時持股：合計列 73px 晚一步出現，頁面因此多出 73px 可捲。
+// 盯著捲動區「上面」那幾塊，變了就重量。捲動區自己不盯，不然會跟自己打架。
+var _pgShellObs = {};
+function pgShellWatch(viewId, sel) {
+  if (_pgShellObs[viewId] || typeof ResizeObserver === 'undefined') return;
+  var view = document.getElementById(viewId);
+  if (!view) return;
+  var box = view.querySelector(sel);
+  if (!box) return;
+  var top = box;                                   // 捲動區在分頁裡的那一層，要排除
+  while (top && top.parentElement !== view) top = top.parentElement;
+  var ob = new ResizeObserver(function () { pgShellFit(viewId, sel); });
+  [].forEach.call(view.children, function (c) { if (c !== top) ob.observe(c); });
+  _pgShellObs[viewId] = ob;
+}
+
 // 哪一頁在前面就重量哪一頁，不必每一頁各掛一個監聽
 var PG_SHELL_PAGES = [['alerts-view', '#al-wrap'], ['trend-view', '#trend-wrap'], ['live-view', '#live-cols']];
 window.addEventListener('resize', function () {
