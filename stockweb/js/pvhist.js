@@ -24,7 +24,7 @@
 var PV_SHOW = 90;              // 抓與存的交易日數（序列長度）
 var PV_WINS = [90, 30];        // 可選的顯示窗格（交易日），皆由同一份序列取尾段
 var PV_BACK_DAYS = 150;        // 往前抓幾個日曆天（要蓋過 90 個交易日）
-var PV_LS = 'pv_hist_v4';   // v4：序列多了逐日買進／賣出／除息，舊快取作廢
+var PV_LS = 'pv_hist_v5';   // v5：建倉批次補回了被截掉的零股，舊快取的整條現值偏低
 var PV_WIN_LS = 'pv_win';   // 記住選的窗格：每次開抽屜都退回 90 天會一直要重按
 
 var _pvOpen = false, _pvData = null, _pvLoading = false, _pvErr = '';

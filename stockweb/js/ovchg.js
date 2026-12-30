@@ -272,7 +272,7 @@ function _ocqSideBtns() {
 // 債券成交率全部重拿一次，兩個基準一起重算。框上的「推估算於」時刻會跟著換，
 // 那是「真的重抓了」的回執；沒換就代表抓取失敗，不用猜。
 function _ocqRefBtn() {
-  return '<button type="button" class="btn-query ocq-ref" onclick="startOvChg(true)"' +
+  return '<button type="button" class="ocq-sbtn ocq-ref" onclick="startOvChg(true)"' +
     ' title="重新抓取夜盤、費半、HYG 與各檔日線，兩個基準一起重算。' +
     '美股盤中或收盤後按一次，推估才會換成最新的費半。' +
     '框上的推估時刻會跟著換。">↻ 重新整理</button>';

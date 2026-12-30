@@ -237,6 +237,26 @@ async function loadBrokerPositionsFull(say) {
           pz.direction = 'Buy';
           pz.lent = true;                        // 出借中（總覽的「借出」欄用）
           console.log('[positions] ' + pz.code + ' 依建倉明細補回出借/匯撥中 ' + (pz.lentShares / 1000) + ' 張（共 ' + dq + ' 張）');
+        } else if (detShares > 0 && pz.quantity > detShares) {
+          // 零股：建倉明細的股數被截成整張。實測 2380，餘額 9,680 股、明細只回 9 張，
+          // 而那一筆的成本 307,122 是全部 9,680 股的，所以被截掉的只有股數欄。
+          // 餘額比明細多出來的那一段就是那些零股。
+          //
+          // 不補的話，凡是拿建倉明細逐日重算的地方都會少算這幾百股：
+          // 總現值走勢整條線偏低（實測 2026-12-30 偏低 9,792 元，正好是 680 股 × 14.40），
+          // 配息估算也會把這些零股當成不存在。頭欄的總計取的是幫商餘額，沒有這個問題，
+          // 兩邊因此對不起來。
+          //
+          // 按各批股數比例分摊：零股真正的買進日券商沒給，只能假設它跟整張一起買。
+          // 只有一批建倉的檔（目前唯一一檔）沒有誤差；將來出現多批建倉又有零股的檔，
+          // 歷史那一段會有小幅偏差。最後一批吃掉餘數，相加才會剛好等於餘額。
+          var odd = pz.quantity - detShares, ls = _lotsMap[String(pz.code)] || [], acc = 0;
+          ls.forEach(function (l, i) {
+            var add = (i === ls.length - 1) ? (odd - acc) : Math.round(odd * l.shares / detShares);
+            acc += add;
+            l.shares += add;
+          });
+          if (ls.length) console.log('[positions] ' + pz.code + ' 明細只到整張，補回零股 ' + odd + ' 股');
         }
       } catch (e) { console.warn('[positions] ' + pz.code + ' 明細補償失敗', e); }
     }));

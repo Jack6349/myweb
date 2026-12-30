@@ -3794,10 +3794,11 @@ td.inv-code.code-cost.cost-even::before  { background: var(--caution); }
 .ocq-sbtn:hover { background: var(--bg2); }
 .ocq-sbtn.on { background: rgba(240,204,122,.14); border-color: rgba(240,204,122,.4);
   color: var(--accent2); font-weight: 700; }
-/* 重新整理跟基準鈕排同一排，所以要跟它同高：
-   btn-query 原本是 13px/7px 的查詢鈕尺寸，直接放進來會比旁邊兩顆高一截，
-   那一排的基線就歪了。只改尺寸不改配色：顏色是全站查詢鈕的語彙。 */
-.ocq-ref { font-size: 12px; padding: 3px 12px; border-radius: 6px; }
+/* 重新整理排在基準鈕旁邊，所以不能用全站查詢鈕的金色：
+   這一排裡金色已經被「現在看的是哪一邊」占走了，再來一顆金的，
+   一眼掃過去會以為「挂賣」跟「重新整理」是同一組兩選一。
+   所以它走未選中那一顆的中性樣子，永遠不會亮起來，左邊另外拉開一段分組。 */
+.ocq-ref { margin-left: 4px; }
 /* 推估那五欄：整組壓一層暗底，與左邊的即時數字分開。
    不另外換字色：漲跌紅綠與含息的顏色在這五欄代表同一件事，換掉就要重學一次。 */
 .ocq-table td.ocq-e { background: rgba(0, 0, 0, .22); }
